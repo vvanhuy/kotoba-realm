@@ -25,7 +25,7 @@ const TEXT = {
   topicAll: '全部主題',
   topicCustom: '自創',
   noMatch: '找不到符合的咒語',
-  noBrokenHint: '目前沒有破損頁！戰鬥中答錯或盒 1–2 的咒語會顯示於此。',
+  noBrokenHint: '目前沒有破損頁！戰鬥中答錯或熟練度盒 1–2 的咒語會顯示於此。',
   noCollectedHint: '目前尚未收集任何咒語，快去與魔物戰鬥解鎖吧！',
   noCustomHint: '還沒有自創咒語，點擊上方「自創咒語」即可新增自己的單字卡。',
   flipHint: '點擊卡片或按 Space 翻面',
@@ -35,7 +35,9 @@ const TEXT = {
   speakWordBtn: '發音',
   speakExampleBtn: '朗讀例句',
   unseenBadge: '尚未習得',
-  boxPrefix: '熟練盒',
+  boxPrefix: '熟練度盒',
+  miniBoxPrefix: '盒',
+  miniNewBadge: '新',
   customBadge: '自創',
   statSeen: '遇見',
   statCorrect: '答對',
@@ -82,6 +84,7 @@ export function openGrimoire(profile, options = {}) {
   let showAddForm = false;
   let formError = '';
   let formDraft = { word: '', zh: '', pos: 'n.', example: '' };
+  let isComposing = false;
   let closed = false;
 
   function getFilteredData() {
@@ -148,7 +151,7 @@ export function openGrimoire(profile, options = {}) {
       if (showAddForm) {
         showAddForm = false;
         formError = '';
-        render();
+        renderForm();
       } else {
         closeOverlay();
       }
@@ -158,36 +161,217 @@ export function openGrimoire(profile, options = {}) {
     if (isTypingTarget(document.activeElement)) return;
 
     if (ev.code === 'Space' || ev.key === ' ') {
-      if (document.activeElement?.tagName === 'BUTTON') return;
+      if (
+        document.activeElement?.tagName === 'BUTTON' ||
+        document.activeElement?.id === 'kr-grimoire-flip-card'
+      ) {
+        return;
+      }
       ev.preventDefault();
       flipCard();
     } else if (ev.key === 'ArrowLeft') {
-      const { filtered } = getFilteredData();
-      if (filtered.length > 1) {
+      const data = getFilteredData();
+      if (data.filtered.length > 1) {
         ev.preventDefault();
-        currentIndex = (currentIndex - 1 + filtered.length) % filtered.length;
+        currentIndex = (currentIndex - 1 + data.filtered.length) % data.filtered.length;
         isFlipped = false;
         audio.sfx('click');
-        render();
+        renderResults(data);
       }
     } else if (ev.key === 'ArrowRight') {
-      const { filtered } = getFilteredData();
-      if (filtered.length > 1) {
+      const data = getFilteredData();
+      if (data.filtered.length > 1) {
         ev.preventDefault();
-        currentIndex = (currentIndex + 1) % filtered.length;
+        currentIndex = (currentIndex + 1) % data.filtered.length;
         isFlipped = false;
         audio.sfx('click');
-        render();
+        renderResults(data);
       }
     }
   }
 
-  function render({ preserveSearchFocus = false } = {}) {
-    const prevSelectionStart = preserveSearchFocus
-      ? container.querySelector('#kr-grimoire-search')?.selectionStart ?? null
-      : null;
+  function renderForm() {
+    const formSlot = container.querySelector('#kr-grimoire-form-slot');
+    const toggleBtn = container.querySelector('#kr-grimoire-toggle-add');
+    if (toggleBtn) {
+      toggleBtn.textContent = showAddForm ? TEXT.cancelAddBtn : `＋ ${TEXT.addBtn}`;
+    }
+    if (!formSlot) return;
 
-    const { filtered, statsById, customIds, presentTopics } = getFilteredData();
+    if (!showAddForm) {
+      formSlot.innerHTML = '';
+      return;
+    }
+
+    formSlot.innerHTML = `
+      <section class="card grimoire-form-card" aria-labelledby="kr-add-card-heading">
+        <h3 class="section-title" id="kr-add-card-heading">✨ ${esc(TEXT.formTitle)}</h3>
+        <form id="kr-add-card-form" novalidate>
+          <div class="grimoire-form-grid">
+            <div class="grimoire-form-field">
+              <label class="form-label" for="kr-card-word">${esc(TEXT.wordLabel)}</label>
+              <input id="kr-card-word" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.wordPlaceholder)}" value="${esc(formDraft.word)}" />
+            </div>
+            <div class="grimoire-form-field">
+              <label class="form-label" for="kr-card-zh">${esc(TEXT.zhLabel)}</label>
+              <input id="kr-card-zh" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.zhPlaceholder)}" value="${esc(formDraft.zh)}" />
+            </div>
+            <div class="grimoire-form-field">
+              <label class="form-label" for="kr-card-pos">${esc(TEXT.posLabel)}</label>
+              <select id="kr-card-pos" class="text-input">
+                ${ALLOWED_POS.map(
+                  (p) => `<option value="${esc(p)}" ${formDraft.pos === p ? 'selected' : ''}>${esc(p)}</option>`,
+                ).join('')}
+              </select>
+            </div>
+            <div class="grimoire-form-field">
+              <label class="form-label" for="kr-card-example">${esc(TEXT.exampleLabel)}</label>
+              <input id="kr-card-example" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.examplePlaceholder)}" value="${esc(formDraft.example)}" />
+            </div>
+          </div>
+          ${formError ? `<p class="grimoire-form-error" id="kr-add-card-error">${esc(formError)}</p>` : ''}
+          <div class="grimoire-form-actions">
+            <button type="button" class="btn-ghost" id="kr-add-card-cancel">${esc(TEXT.cancelAddBtn)}</button>
+            <button type="submit" class="btn-primary">${esc(TEXT.submitCard)}</button>
+          </div>
+        </form>
+      </section>
+    `;
+
+    const wordInput = formSlot.querySelector('#kr-card-word');
+    const zhInput = formSlot.querySelector('#kr-card-zh');
+    const posSelect = formSlot.querySelector('#kr-card-pos');
+    const exampleInput = formSlot.querySelector('#kr-card-example');
+
+    wordInput?.addEventListener('input', () => {
+      formDraft.word = wordInput.value;
+    });
+    zhInput?.addEventListener('input', () => {
+      formDraft.zh = zhInput.value;
+    });
+    posSelect?.addEventListener('change', () => {
+      formDraft.pos = posSelect.value;
+    });
+    exampleInput?.addEventListener('input', () => {
+      formDraft.example = exampleInput.value;
+    });
+
+    formSlot.querySelector('#kr-add-card-cancel')?.addEventListener('click', () => {
+      audio.sfx('click');
+      showAddForm = false;
+      formError = '';
+      renderForm();
+    });
+
+    formSlot.querySelector('#kr-add-card-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      try {
+        const added = addUserCard(profile.id, {
+          word: formDraft.word,
+          zh: formDraft.zh,
+          pos: formDraft.pos,
+          example: formDraft.example,
+        });
+        audio.sfx('levelup');
+        toast(TEXT.cardAddedToast);
+        formDraft = { word: '', zh: '', pos: 'n.', example: '' };
+        formError = '';
+        showAddForm = false;
+        statusFilter = 'custom';
+        topicFilter = 'all';
+        searchQuery = '';
+        const updatedList = getFilteredData().filtered;
+        const idx = updatedList.findIndex((c) => c.id === added.id);
+        currentIndex = idx >= 0 ? idx : Math.max(0, updatedList.length - 1);
+        isFlipped = false;
+        onCardAdded?.(added);
+        render();
+      } catch (err) {
+        formError = err?.message || '新增失敗';
+        toast(formError);
+        renderForm();
+      }
+    });
+  }
+
+  function renderFilters(presentTopics) {
+    const statusRow = container.querySelector('#kr-grimoire-status-row');
+    const topicRow = container.querySelector('#kr-grimoire-topic-row');
+
+    const filterButtons = [
+      { id: 'all', label: TEXT.filterAll },
+      { id: 'collected', label: TEXT.filterCollected },
+      { id: 'broken', label: TEXT.filterBroken },
+      { id: 'custom', label: TEXT.filterCustom },
+    ];
+
+    if (statusRow) {
+      statusRow.innerHTML = filterButtons
+        .map(
+          (f) => `
+            <button
+              type="button"
+              class="grimoire-pill-btn ${statusFilter === f.id ? 'is-active' : ''}"
+              data-status-filter="${esc(f.id)}"
+              aria-pressed="${statusFilter === f.id ? 'true' : 'false'}"
+            >
+              ${esc(f.label)}
+            </button>
+          `,
+        )
+        .join('');
+
+      statusRow.querySelectorAll('[data-status-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.sfx('click');
+          statusFilter = btn.dataset.statusFilter;
+          currentIndex = 0;
+          isFlipped = false;
+          render();
+        });
+      });
+    }
+
+    if (topicRow) {
+      topicRow.innerHTML = `
+        <button
+          type="button"
+          class="grimoire-pill-btn is-topic ${topicFilter === 'all' ? 'is-active' : ''}"
+          data-topic-filter="all"
+          aria-pressed="${topicFilter === 'all' ? 'true' : 'false'}"
+        >
+          ${esc(TEXT.topicAll)}
+        </button>
+        ${presentTopics
+          .map(
+            (t) => `
+              <button
+                type="button"
+                class="grimoire-pill-btn is-topic ${topicFilter === t ? 'is-active' : ''}"
+                data-topic-filter="${esc(t)}"
+                aria-pressed="${topicFilter === t ? 'true' : 'false'}"
+              >
+                ${esc(topicLabel(t))}
+              </button>
+            `,
+          )
+          .join('')}
+      `;
+
+      topicRow.querySelectorAll('[data-topic-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.sfx('click');
+          topicFilter = btn.dataset.topicFilter;
+          currentIndex = 0;
+          isFlipped = false;
+          render();
+        });
+      });
+    }
+  }
+
+  function renderResults(precomputedData = null) {
+    const { filtered, statsById, customIds } = precomputedData || getFilteredData();
     if (filtered.length === 0) {
       currentIndex = 0;
     } else if (currentIndex >= filtered.length) {
@@ -196,6 +380,14 @@ export function openGrimoire(profile, options = {}) {
       currentIndex = 0;
     }
 
+    const countEl = container.querySelector('#kr-grimoire-count');
+    if (countEl) {
+      countEl.textContent = `${TEXT.countPrefix} ${filtered.length} ${TEXT.countSuffix}`;
+    }
+
+    const resultsRoot = container.querySelector('#kr-grimoire-results');
+    if (!resultsRoot) return;
+
     const activeCard = filtered[currentIndex] || null;
     const activeStat = activeCard
       ? statsById.get(activeCard.id) || { box: 1, seen: 0, correct: 0, wrong: 0 }
@@ -203,13 +395,6 @@ export function openGrimoire(profile, options = {}) {
     const activeIsCustom = activeCard
       ? Boolean(activeCard.isCustom) || customIds.has(activeCard.id)
       : false;
-
-    const filterButtons = [
-      { id: 'all', label: TEXT.filterAll },
-      { id: 'collected', label: TEXT.filterCollected },
-      { id: 'broken', label: TEXT.filterBroken },
-      { id: 'custom', label: TEXT.filterCustom },
-    ];
 
     const emptyMessage = searchQuery.trim()
       ? TEXT.noMatch
@@ -308,43 +493,6 @@ export function openGrimoire(profile, options = {}) {
       `
       : `<div class="grimoire-empty" id="kr-grimoire-empty">${esc(emptyMessage)}</div>`;
 
-    const addFormHtml = showAddForm
-      ? `
-        <section class="card grimoire-form-card" aria-labelledby="kr-add-card-heading">
-          <h3 class="section-title" id="kr-add-card-heading">✨ ${esc(TEXT.formTitle)}</h3>
-          <form id="kr-add-card-form" novalidate>
-            <div class="grimoire-form-grid">
-              <div class="grimoire-form-field">
-                <label class="form-label" for="kr-card-word">${esc(TEXT.wordLabel)}</label>
-                <input id="kr-card-word" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.wordPlaceholder)}" value="${esc(formDraft.word)}" />
-              </div>
-              <div class="grimoire-form-field">
-                <label class="form-label" for="kr-card-zh">${esc(TEXT.zhLabel)}</label>
-                <input id="kr-card-zh" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.zhPlaceholder)}" value="${esc(formDraft.zh)}" />
-              </div>
-              <div class="grimoire-form-field">
-                <label class="form-label" for="kr-card-pos">${esc(TEXT.posLabel)}</label>
-                <select id="kr-card-pos" class="text-input">
-                  ${ALLOWED_POS.map(
-                    (p) => `<option value="${esc(p)}" ${formDraft.pos === p ? 'selected' : ''}>${esc(p)}</option>`,
-                  ).join('')}
-                </select>
-              </div>
-              <div class="grimoire-form-field">
-                <label class="form-label" for="kr-card-example">${esc(TEXT.exampleLabel)}</label>
-                <input id="kr-card-example" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.examplePlaceholder)}" value="${esc(formDraft.example)}" />
-              </div>
-            </div>
-            ${formError ? `<p class="grimoire-form-error" id="kr-add-card-error">${esc(formError)}</p>` : ''}
-            <div class="grimoire-form-actions">
-              <button type="button" class="btn-ghost" id="kr-add-card-cancel">${esc(TEXT.cancelAddBtn)}</button>
-              <button type="submit" class="btn-primary">${esc(TEXT.submitCard)}</button>
-            </div>
-          </form>
-        </section>
-      `
-      : '';
-
     const listHtml =
       filtered.length > 0
         ? `
@@ -365,7 +513,7 @@ export function openGrimoire(profile, options = {}) {
                         <span class="grimoire-mini-zh">${esc(card.zh)}</span>
                       </span>
                       <span class="grimoire-chip ${st.seen > 0 && st.box <= 2 ? 'is-weak' : ''}">
-                        ${st.seen > 0 ? `B${st.box}` : 'NEW'}
+                        ${st.seen > 0 ? `${esc(TEXT.miniBoxPrefix)}${st.box}` : esc(TEXT.miniNewBadge)}
                       </span>
                     </button>
                   `;
@@ -376,6 +524,59 @@ export function openGrimoire(profile, options = {}) {
         `
         : '';
 
+    resultsRoot.innerHTML = `${stageHtml}${listHtml}`;
+
+    // Bind flip card & TTS
+    const flipEl = resultsRoot.querySelector('#kr-grimoire-flip-card');
+    flipEl?.addEventListener('click', flipCard);
+    flipEl?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        flipCard();
+      }
+    });
+
+    resultsRoot.querySelector('#kr-grimoire-speak-word')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (activeCard) speak(activeCard.word);
+    });
+    resultsRoot.querySelector('#kr-grimoire-speak-example')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (activeCard?.example) speak(activeCard.example);
+    });
+
+    // Bind navigation
+    resultsRoot.querySelector('#kr-grimoire-flip-btn')?.addEventListener('click', flipCard);
+    resultsRoot.querySelector('#kr-grimoire-prev')?.addEventListener('click', () => {
+      if (filtered.length <= 1) return;
+      audio.sfx('click');
+      currentIndex = (currentIndex - 1 + filtered.length) % filtered.length;
+      isFlipped = false;
+      renderResults();
+    });
+    resultsRoot.querySelector('#kr-grimoire-next')?.addEventListener('click', () => {
+      if (filtered.length <= 1) return;
+      audio.sfx('click');
+      currentIndex = (currentIndex + 1) % filtered.length;
+      isFlipped = false;
+      renderResults();
+    });
+
+    // Bind mini list selection
+    resultsRoot.querySelectorAll('[data-card-index]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.cardIndex);
+        if (!Number.isInteger(idx)) return;
+        audio.sfx('click');
+        currentIndex = idx;
+        isFlipped = false;
+        renderResults();
+      });
+    });
+  }
+
+  function mountShell() {
     container.hidden = false;
     container.innerHTML = `
       <div class="grimoire-overlay" role="dialog" aria-modal="true" aria-label="${esc(TEXT.title)}">
@@ -384,13 +585,13 @@ export function openGrimoire(profile, options = {}) {
             <div class="grimoire-title-group">
               <h2 class="grimoire-title">
                 <span>📖 ${esc(TEXT.title)}</span>
-                <span class="grimoire-count">${esc(TEXT.countPrefix)} ${filtered.length} ${esc(TEXT.countSuffix)}</span>
+                <span class="grimoire-count" id="kr-grimoire-count"></span>
               </h2>
               <p class="grimoire-sub">${esc(TEXT.subtitle)}</p>
             </div>
             <div class="grimoire-header-actions">
               <button type="button" class="btn-primary" id="kr-grimoire-toggle-add">
-                ${showAddForm ? esc(TEXT.cancelAddBtn) : `＋ ${esc(TEXT.addBtn)}`}
+                ＋ ${esc(TEXT.addBtn)}
               </button>
               <button type="button" class="btn-secondary" id="kr-grimoire-close">
                 ${esc(TEXT.backBtn)}
@@ -398,7 +599,7 @@ export function openGrimoire(profile, options = {}) {
             </div>
           </header>
 
-          ${addFormHtml}
+          <div id="kr-grimoire-form-slot"></div>
 
           <section class="card grimoire-controls">
             <label class="sr-only" for="kr-grimoire-search">${esc(TEXT.searchLabel)}</label>
@@ -411,56 +612,15 @@ export function openGrimoire(profile, options = {}) {
               value="${esc(searchQuery)}"
             />
 
-            <div class="grimoire-filter-row" role="group" aria-label="篩選條件">
-              ${filterButtons
-                .map(
-                  (f) => `
-                    <button
-                      type="button"
-                      class="grimoire-pill-btn ${statusFilter === f.id ? 'is-active' : ''}"
-                      data-status-filter="${esc(f.id)}"
-                      aria-pressed="${statusFilter === f.id ? 'true' : 'false'}"
-                    >
-                      ${esc(f.label)}
-                    </button>
-                  `,
-                )
-                .join('')}
-            </div>
-
-            <div class="grimoire-topic-row" role="group" aria-label="主題篩選">
-              <button
-                type="button"
-                class="grimoire-pill-btn is-topic ${topicFilter === 'all' ? 'is-active' : ''}"
-                data-topic-filter="all"
-                aria-pressed="${topicFilter === 'all' ? 'true' : 'false'}"
-              >
-                ${esc(TEXT.topicAll)}
-              </button>
-              ${presentTopics
-                .map(
-                  (t) => `
-                    <button
-                      type="button"
-                      class="grimoire-pill-btn is-topic ${topicFilter === t ? 'is-active' : ''}"
-                      data-topic-filter="${esc(t)}"
-                      aria-pressed="${topicFilter === t ? 'true' : 'false'}"
-                    >
-                      ${esc(topicLabel(t))}
-                    </button>
-                  `,
-                )
-                .join('')}
-            </div>
+            <div class="grimoire-filter-row" id="kr-grimoire-status-row" role="group" aria-label="篩選條件"></div>
+            <div class="grimoire-topic-row" id="kr-grimoire-topic-row" role="group" aria-label="主題篩選"></div>
           </section>
 
-          ${stageHtml}
-          ${listHtml}
+          <div id="kr-grimoire-results"></div>
         </div>
       </div>
     `;
 
-    // Bind header buttons
     container.querySelector('#kr-grimoire-close')?.addEventListener('click', () => {
       audio.sfx('click');
       closeOverlay();
@@ -469,152 +629,43 @@ export function openGrimoire(profile, options = {}) {
       audio.sfx('click');
       showAddForm = !showAddForm;
       formError = '';
-      render();
+      renderForm();
     });
 
-    // Bind search
     const searchInput = container.querySelector('#kr-grimoire-search');
-    if (preserveSearchFocus && searchInput) {
-      searchInput.focus();
-      if (prevSelectionStart !== null) {
-        searchInput.setSelectionRange(prevSelectionStart, prevSelectionStart);
-      }
-    }
-    searchInput?.addEventListener('input', () => {
+    const applySearch = () => {
+      if (!searchInput) return;
       searchQuery = searchInput.value;
       currentIndex = 0;
       isFlipped = false;
-      render({ preserveSearchFocus: true });
+      renderResults();
+    };
+    searchInput?.addEventListener('compositionstart', () => {
+      isComposing = true;
     });
-
-    // Bind status & topic filters
-    container.querySelectorAll('[data-status-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audio.sfx('click');
-        statusFilter = btn.dataset.statusFilter;
-        currentIndex = 0;
-        isFlipped = false;
-        render();
-      });
+    searchInput?.addEventListener('compositionend', () => {
+      isComposing = false;
+      applySearch();
     });
-    container.querySelectorAll('[data-topic-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audio.sfx('click');
-        topicFilter = btn.dataset.topicFilter;
-        currentIndex = 0;
-        isFlipped = false;
-        render();
-      });
+    searchInput?.addEventListener('input', (ev) => {
+      if (isComposing || ev.isComposing) return;
+      applySearch();
     });
+  }
 
-    // Bind flip card & TTS
-    const flipEl = container.querySelector('#kr-grimoire-flip-card');
-    flipEl?.addEventListener('click', flipCard);
-    flipEl?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        flipCard();
-      }
-    });
-
-    container.querySelector('#kr-grimoire-speak-word')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      if (activeCard) speak(activeCard.word);
-    });
-    container.querySelector('#kr-grimoire-speak-example')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      if (activeCard?.example) speak(activeCard.example);
-    });
-
-    // Bind navigation
-    container.querySelector('#kr-grimoire-flip-btn')?.addEventListener('click', flipCard);
-    container.querySelector('#kr-grimoire-prev')?.addEventListener('click', () => {
-      if (filtered.length <= 1) return;
-      audio.sfx('click');
-      currentIndex = (currentIndex - 1 + filtered.length) % filtered.length;
-      isFlipped = false;
-      render();
-    });
-    container.querySelector('#kr-grimoire-next')?.addEventListener('click', () => {
-      if (filtered.length <= 1) return;
-      audio.sfx('click');
-      currentIndex = (currentIndex + 1) % filtered.length;
-      isFlipped = false;
-      render();
-    });
-
-    // Bind mini list selection
-    container.querySelectorAll('[data-card-index]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.cardIndex);
-        if (!Number.isInteger(idx)) return;
-        audio.sfx('click');
-        currentIndex = idx;
-        isFlipped = false;
-        render();
-      });
-    });
-
-    // Bind Add Custom Card form
-    if (showAddForm) {
-      const wordInput = container.querySelector('#kr-card-word');
-      const zhInput = container.querySelector('#kr-card-zh');
-      const posSelect = container.querySelector('#kr-card-pos');
-      const exampleInput = container.querySelector('#kr-card-example');
-
-      wordInput?.addEventListener('input', () => {
-        formDraft.word = wordInput.value;
-      });
-      zhInput?.addEventListener('input', () => {
-        formDraft.zh = zhInput.value;
-      });
-      posSelect?.addEventListener('change', () => {
-        formDraft.pos = posSelect.value;
-      });
-      exampleInput?.addEventListener('input', () => {
-        formDraft.example = exampleInput.value;
-      });
-
-      container.querySelector('#kr-add-card-cancel')?.addEventListener('click', () => {
-        audio.sfx('click');
-        showAddForm = false;
-        formError = '';
-        render();
-      });
-
-      container.querySelector('#kr-add-card-form')?.addEventListener('submit', (ev) => {
-        ev.preventDefault();
-        try {
-          const added = addUserCard(profile.id, {
-            word: formDraft.word,
-            zh: formDraft.zh,
-            pos: formDraft.pos,
-            example: formDraft.example,
-          });
-          audio.sfx('levelup');
-          toast(TEXT.cardAddedToast);
-          formDraft = { word: '', zh: '', pos: 'n.', example: '' };
-          formError = '';
-          showAddForm = false;
-          statusFilter = 'custom';
-          topicFilter = 'all';
-          searchQuery = '';
-          const updatedList = getFilteredData().filtered;
-          const idx = updatedList.findIndex((c) => c.id === added.id);
-          currentIndex = idx >= 0 ? idx : Math.max(0, updatedList.length - 1);
-          isFlipped = false;
-          onCardAdded?.(added);
-          render();
-        } catch (err) {
-          formError = err?.message || '新增失敗';
-          toast(formError);
-          render();
-        }
-      });
+  function render() {
+    renderForm();
+    const data = getFilteredData();
+    renderFilters(data.presentTopics);
+    const searchInput = container.querySelector('#kr-grimoire-search');
+    if (searchInput && !isComposing && searchInput.value !== searchQuery) {
+      searchInput.value = searchQuery;
     }
+    renderResults(data);
   }
 
   document.addEventListener('keydown', handleKeyDown);
+  mountShell();
   render();
 
   return {
