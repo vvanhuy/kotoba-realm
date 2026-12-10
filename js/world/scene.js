@@ -89,6 +89,13 @@ function cancelScheduledFrame(rt) {
   }
 }
 
+function clearResumeInputTimer(rt) {
+  if (rt && rt.resumeInputTimer !== null) {
+    clearTimeout(rt.resumeInputTimer);
+    rt.resumeInputTimer = null;
+  }
+}
+
 function scheduleFrame(rt) {
   if (!rt || rt.paused || rt.disposed || rt.rafId !== null) return;
   rt.lastFrameAt = performance.now();
@@ -272,6 +279,7 @@ export function initWorld(canvas, profile) {
     paused: false,
     disposed: false,
     rafId: null,
+    resumeInputTimer: null,
     lastFrameAt: performance.now(),
     input: null,
     onResize: null,
@@ -352,6 +360,7 @@ export function initWorld(canvas, profile) {
 
 export function pauseWorld() {
   if (!runtime || runtime.disposed) return;
+  clearResumeInputTimer(runtime);
   runtime.paused = true;
   runtime.moveTarget = null;
   runtime.pendingInteract = null;
@@ -362,9 +371,18 @@ export function pauseWorld() {
 
 export function resumeWorld() {
   if (!runtime || runtime.disposed) return;
-  runtime.paused = false;
-  runtime.input?.setEnabled(true);
-  runtime.renderer.render(runtime.scene, runtime.camera);
+  const rt = runtime;
+  clearResumeInputTimer(rt);
+  rt.paused = false;
+  rt.input?.setEnabled(false);
+  rt.renderer.render(rt.scene, rt.camera);
+  // Delay re-enabling canvas input briefly so double-clicks closing overlays do not bleed into the 3D world.
+  rt.resumeInputTimer = setTimeout(() => {
+    rt.resumeInputTimer = null;
+    if (!rt.paused && !rt.disposed) {
+      rt.input?.setEnabled(true);
+    }
+  }, 300);
 }
 
 export function isWorldPaused() {
@@ -393,6 +411,7 @@ export function disposeWorld() {
   const rt = runtime;
   runtime = null;
   rt.disposed = true;
+  clearResumeInputTimer(rt);
   cancelScheduledFrame(rt);
   rt.input?.dispose();
   if (rt.onResize) {

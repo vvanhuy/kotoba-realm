@@ -33,7 +33,7 @@ const TEXT = {
   weakEmpty: '目前沒有常錯單字！去挑戰魔物累積學習紀錄吧。',
   wrongPrefix: '錯誤',
   wrongSuffix: '次',
-  boxPrefix: '盒',
+  boxPrefix: '熟練度盒',
   speakBtn: '發音',
   mentorBtn: '導師的建議',
   mentorCloseBtn: '收起建議',

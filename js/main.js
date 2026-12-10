@@ -182,24 +182,30 @@ function renderHud() {
     if (!currentProfile) return;
     clearDialogueTimer();
     pauseWorld();
-    openGrimoire(currentProfile, {
+    const handle = openGrimoire(currentProfile, {
       container: overlayRoot,
       onClose() {
         resumeWorld();
       },
     });
+    if (!handle) {
+      resumeWorld();
+    }
   });
   hudRoot.querySelector('#kr-hud-status')?.addEventListener('click', () => {
     audio.sfx('click');
     if (!currentProfile) return;
     clearDialogueTimer();
     pauseWorld();
-    openStatus(currentProfile, {
+    const handle = openStatus(currentProfile, {
       container: overlayRoot,
       onClose() {
         resumeWorld();
       },
     });
+    if (!handle) {
+      resumeWorld();
+    }
   });
   hudRoot.querySelector('#kr-hud-settings')?.addEventListener('click', () => {
     audio.sfx('click');
@@ -399,7 +405,7 @@ function openQuickSettings() {
 function startBattleFlow(monsterId) {
   if (!currentProfile) return;
   pauseWorld();
-  openBattle(monsterId, currentProfile, {
+  const handle = openBattle(monsterId, currentProfile, {
     container: overlayRoot,
     onEnd(result) {
       if (result?.profile) {
@@ -412,6 +418,9 @@ function startBattleFlow(monsterId) {
       resumeWorld();
     },
   });
+  if (!handle) {
+    resumeWorld();
+  }
 }
 
 function handleWorldInteract(event) {
@@ -476,7 +485,7 @@ function handleWorldInteract(event) {
       speaker: TEXT.mentorName,
       icon: '🧙',
       lines: [
-        `${currentProfile.name}，記住言靈之境的法則：越不熟練的單字（盒 1），答對時能轉化為雙倍經驗值！`,
+        `${currentProfile.name}，記住言靈之境的法則：越不熟練的單字（熟練度盒 1），答對時能轉化為雙倍經驗值！`,
         '詞彙題在前 40% 時間內迅速作答會觸發「暴擊 ×2」，連續答對 4 題還會自動詠唱補血咒語。',
         '就算不小心答錯也沒關係，我會在戰鬥中為你解析正確答案與例句。',
       ],

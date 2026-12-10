@@ -340,7 +340,7 @@
 .quick-slider {
   width: 100%;
   accent-color: var(--gold);
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .quick-modal-actions {
