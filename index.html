@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>言靈之境 Kotoba Realm</title>
+  <script>
+    if (window.location.protocol === 'file:') {
+      document.documentElement.classList.add('kr-file-blocked');
+      document.addEventListener('DOMContentLoaded', function () {
+        var notice = document.getElementById('kr-file-protocol-notice');
+        if (notice) notice.hidden = false;
+      });
+    }
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -19,6 +28,14 @@
   <link rel="stylesheet" href="./css/battle.css" />
 </head>
 <body>
+  <main id="kr-file-protocol-notice" class="kr-file-protocol-notice" role="alert" hidden>
+    <section class="card kr-file-protocol-card">
+      <div class="kr-file-protocol-icon" aria-hidden="true">⚠️</div>
+      <h1 class="kr-file-protocol-title">言靈之境 Kotoba Realm</h1>
+      <p class="kr-file-protocol-msg">請雙擊 啟動遊戲.bat（Windows）或 start.command（macOS）開啟遊戲</p>
+      <p class="kr-file-protocol-sub">本遊戲使用瀏覽器 ES 模組與本機 AI，無法直接以檔案（file://）方式開啟。詳細步驟請參閱 說明.txt。</p>
+    </section>
+  </main>
   <canvas id="world-canvas" class="world-canvas" aria-label="言靈之境 3D 世界" hidden></canvas>
   <div id="hud-root" class="hud-root" hidden></div>
   <div id="screen-root" class="screen-root"></div>

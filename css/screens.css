@@ -1230,3 +1230,51 @@
   color: var(--text-muted);
   margin-top: 10px;
 }
+
+/* file:// protocol warning screen (USB launcher guard) */
+.kr-file-blocked body > *:not(#kr-file-protocol-notice) {
+  display: none !important;
+}
+
+.kr-file-protocol-notice {
+  min-height: 100vh;
+  width: 100%;
+  padding: 24px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kr-file-protocol-card {
+  width: 100%;
+  max-width: 540px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-color: var(--gold);
+}
+
+.kr-file-protocol-icon {
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.kr-file-protocol-title {
+  margin: 0;
+  font-size: 1.35rem;
+  color: var(--gold);
+}
+
+.kr-file-protocol-msg {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.kr-file-protocol-sub {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
