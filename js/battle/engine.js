@@ -1,0 +1,163 @@
+// Pure battle engine: HP, Leitner-based damage, combo, crit, weakness, healing, and boss phases.
+// Must NOT import DOM or Three.js.
+
+const COMBO_TABLE = [1, 1, 1.5, 2, 3];
+const DAMAGE_CAP_RATIO = 0.3;
+const CRIT_TIME_RATIO = 0.4;
+const HEAL_STREAK_STEP = 4;
+const HEAL_AMOUNT = 15;
+const DEFAULT_PLAYER_MAX_HP = 100;
+
+export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp }) {
+  const safeBox = Math.min(5, Math.max(1, Math.floor(Number(box) || 1)));
+  const safeStreak = Math.max(0, Math.floor(Number(streak) || 0));
+  const safeMaxHp = Math.max(1, Number(maxHp) || 1);
+
+  const base = 10 + 5 * safeBox;
+  const combo = COMBO_TABLE[Math.min(safeStreak, COMBO_TABLE.length - 1)];
+  const weakMult = Number(weakness) > 0 ? Number(weakness) : 1;
+  const critMult = fast ? 2 : 1;
+
+  const raw = Math.round(base * combo * weakMult * critMult);
+  const cap = Math.ceil(DAMAGE_CAP_RATIO * safeMaxHp);
+  return Math.min(raw, cap);
+}
+
+export function phaseOf(state) {
+  if (state?.monster && state.monster.isBoss === false) {
+    return 1;
+  }
+  const maxHp = Math.max(1, Number(state?.enemyMaxHp ?? state?.monster?.maxHp) || 1);
+  const hp = Math.max(0, Number(state?.enemyHp) || 0);
+  const ratio = hp / maxHp;
+
+  if (ratio > 0.6) return 1;
+  if (ratio > 0.3) return 2;
+  return 3;
+}
+
+export function createBattle(monsterDef, playerHp = DEFAULT_PLAYER_MAX_HP) {
+  const safeEnemyMax = Math.max(1, Number(monsterDef?.maxHp) || 1);
+  const safePlayerHp = Math.max(1, Number(playerHp) || DEFAULT_PLAYER_MAX_HP);
+
+  return {
+    monster: { ...monsterDef },
+    enemyHp: safeEnemyMax,
+    enemyMaxHp: safeEnemyMax,
+    playerHp: safePlayerHp,
+    playerMaxHp: Math.max(DEFAULT_PLAYER_MAX_HP, safePlayerHp),
+    streak: 0,
+    maxStreak: 0,
+    turn: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    phase: 1,
+    lastDamage: 0,
+    status: 'ongoing',
+  };
+}
+
+function activeWeaknessFor(state) {
+  const phaseDef = state?.monster?.phases?.[state.phase];
+  if (phaseDef && Object.prototype.hasOwnProperty.call(phaseDef, 'weakTo')) {
+    return phaseDef.weakTo;
+  }
+  return state?.monster?.weakTo ?? null;
+}
+
+export function answer(
+  state,
+  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0 } = {},
+) {
+  if (!state || state.status !== 'ongoing') {
+    return { state: state ? { ...state } : state, events: [] };
+  }
+
+  const nextTurn = (state.turn || 0) + 1;
+  const events = [];
+
+  if (!correct) {
+    const counterDamage = Math.max(0, Number(state.monster?.counterDamage) || 0);
+    const nextPlayerHp = Math.max(0, state.playerHp - counterDamage);
+    events.push('counter');
+
+    const status = nextPlayerHp <= 0 ? 'lose' : 'ongoing';
+    if (status === 'lose') {
+      events.push('lose');
+    }
+
+    return {
+      state: {
+        ...state,
+        playerHp: nextPlayerHp,
+        streak: 0,
+        turn: nextTurn,
+        wrongCount: (state.wrongCount || 0) + 1,
+        lastDamage: 0,
+        status,
+      },
+      events,
+    };
+  }
+
+  // Hint level >= 2 breaks combo per design section 6.2
+  const brokeCombo = Number(hintLevel) >= 2;
+  const effectiveStreak = brokeCombo ? 0 : state.streak || 0;
+
+  const weakTarget = activeWeaknessFor(state);
+  const weakness = questionType && weakTarget && questionType === weakTarget ? 3 : 1;
+
+  const fast =
+    typeof limitMs === 'number' &&
+    limitMs > 0 &&
+    typeof elapsedMs === 'number' &&
+    elapsedMs >= 0 &&
+    elapsedMs <= limitMs * CRIT_TIME_RATIO;
+
+  const damage = damageFor({
+    box,
+    streak: effectiveStreak,
+    weakness,
+    fast,
+    maxHp: state.enemyMaxHp,
+  });
+
+  const nextEnemyHp = Math.max(0, state.enemyHp - damage);
+  events.push('hit');
+  if (fast) events.push('crit');
+  if (weakness > 1) events.push('weak');
+
+  const nextStreak = brokeCombo ? 0 : (state.streak || 0) + 1;
+  const nextMaxStreak = Math.max(state.maxStreak || 0, nextStreak);
+
+  let nextPlayerHp = state.playerHp;
+  if (nextStreak > 0 && nextStreak % HEAL_STREAK_STEP === 0) {
+    nextPlayerHp = Math.min(state.playerMaxHp || DEFAULT_PLAYER_MAX_HP, state.playerHp + HEAL_AMOUNT);
+    events.push('heal');
+  }
+
+  const nextPhase = phaseOf({ ...state, enemyHp: nextEnemyHp });
+  let status = 'ongoing';
+  if (nextEnemyHp <= 0) {
+    status = 'win';
+    events.push('win');
+  } else if (nextPhase !== state.phase) {
+    events.push('phase');
+  }
+
+  return {
+    state: {
+      ...state,
+      enemyHp: nextEnemyHp,
+      playerHp: nextPlayerHp,
+      streak: nextStreak,
+      maxStreak: nextMaxStreak,
+      turn: nextTurn,
+      correctCount: (state.correctCount || 0) + 1,
+      phase: nextPhase,
+      lastDamage: damage,
+      status,
+    },
+    events,
+  };
+}
