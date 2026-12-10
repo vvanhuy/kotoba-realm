@@ -1,0 +1,131 @@
+// Safe localStorage wrapper, per-profile keys, attempt history, and Leitner stats.
+
+import { PROFILE_PREFIX, LIMITS } from './config.js';
+
+function getStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function profileKey(profileId, name) {
+  return `${PROFILE_PREFIX}${profileId}.${name}`;
+}
+
+export function load(key, fallback) {
+  const ls = getStorage();
+  if (!ls) return fallback;
+  try {
+    const raw = ls.getItem(key);
+    if (raw === null || raw === undefined) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export function save(key, value) {
+  const ls = getStorage();
+  if (!ls) return false;
+  try {
+    ls.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function defaultCardStat() {
+  return { box: LIMITS.minBox, seen: 0, correct: 0, wrong: 0 };
+}
+
+function loadCardStatsMap(profileId) {
+  const raw = load(profileKey(profileId, 'cardStats'), {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+export function getCardStat(profileId, cardId) {
+  const statsMap = loadCardStatsMap(profileId);
+  const entry = statsMap[cardId];
+  if (!entry || typeof entry !== 'object') {
+    return defaultCardStat();
+  }
+  const box = Number.isInteger(entry.box)
+    ? Math.min(LIMITS.maxBox, Math.max(LIMITS.minBox, entry.box))
+    : LIMITS.minBox;
+  return {
+    box,
+    seen: Number.isFinite(entry.seen) ? entry.seen : 0,
+    correct: Number.isFinite(entry.correct) ? entry.correct : 0,
+    wrong: Number.isFinite(entry.wrong) ? entry.wrong : 0,
+  };
+}
+
+export function recordAttempt(profileId, attempt) {
+  const isCorrect = Boolean(attempt?.correct);
+  const cardId = attempt?.cardId;
+
+  const statsMap = loadCardStatsMap(profileId);
+  const prev = cardId ? getCardStat(profileId, cardId) : defaultCardStat();
+  const nextBox = isCorrect
+    ? Math.min(LIMITS.maxBox, prev.box + 1)
+    : LIMITS.minBox;
+
+  if (cardId) {
+    statsMap[cardId] = {
+      box: nextBox,
+      seen: prev.seen + 1,
+      correct: prev.correct + (isCorrect ? 1 : 0),
+      wrong: prev.wrong + (isCorrect ? 0 : 1),
+    };
+    save(profileKey(profileId, 'cardStats'), statsMap);
+  }
+
+  const attemptsKey = profileKey(profileId, 'attempts');
+  const rawAttempts = load(attemptsKey, []);
+  const attempts = Array.isArray(rawAttempts) ? rawAttempts : [];
+  attempts.push({
+    ...attempt,
+    correct: isCorrect,
+    at: attempt?.at || new Date().toISOString(),
+  });
+
+  const trimmed =
+    attempts.length > LIMITS.maxAttempts
+      ? attempts.slice(-LIMITS.maxAttempts)
+      : attempts;
+  save(attemptsKey, trimmed);
+
+  return { box: nextBox };
+}
+
+export function getAttempts(profileId, filter) {
+  const raw = load(profileKey(profileId, 'attempts'), []);
+  const attempts = Array.isArray(raw) ? raw : [];
+
+  if (!filter) return [...attempts];
+  if (typeof filter === 'function') return attempts.filter(filter);
+
+  return attempts.filter((item) => {
+    if (filter.cardId !== undefined && item.cardId !== filter.cardId) {
+      return false;
+    }
+    if (filter.type !== undefined && item.type !== filter.type) {
+      return false;
+    }
+    if (filter.correct !== undefined && Boolean(item.correct) !== filter.correct) {
+      return false;
+    }
+    if (filter.since !== undefined) {
+      const itemTime = Date.parse(item.at);
+      const sinceTime =
+        typeof filter.since === 'number' ? filter.since : Date.parse(filter.since);
+      if (Number.isNaN(itemTime) || itemTime < sinceTime) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
