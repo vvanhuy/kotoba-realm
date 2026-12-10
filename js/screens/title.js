@@ -20,14 +20,16 @@ const TEXT = {
   title: '言靈之境',
   tagline: '以英文咒語驅散沉默迷霧，從 F 級見習冒險者踏上言靈師之路。',
   profilesHeading: '冒險者名冊',
-  emptyProfiles: '目前尚無存檔角色，請於右側建立新角色或匯入存檔。',
+  emptyProfiles: '目前尚無存檔角色，請於下方建立新角色或匯入存檔。',
   startAdventure: '開始冒險',
   importSave: '匯入存檔',
   importSuccess: '存檔匯入成功！',
   importError: '存檔格式錯誤',
   noProfileSelected: '請先選擇或建立一位角色',
   deleteBtn: '刪除',
-  deleteConfirm: '確認刪除？',
+  deleteConfirmPrompt: '確定要刪除此角色與所有學習紀錄嗎？',
+  deleteCancel: '取消',
+  deleteConfirm: '確認刪除',
   deletedToast: '已刪除角色存檔',
   createHeading: '建立新角色',
   nameLabel: '角色名稱（1–12 字）',
@@ -59,7 +61,7 @@ const TEXT = {
     {
       icon: '🏘️',
       scene: '抵達起始之村',
-      speaker: '冒險公會指引',
+      speaker: '冒險者公會指引',
       line: '當你睜開雙眼，已置身於「起始之村」。從 F 級新人出發，用英文咒語擊退魔物吧！',
     },
   ],
@@ -87,6 +89,19 @@ export function renderChibiSvg(hair, outfit) {
 export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
   let selectedId = getActive()?.id || listProfiles()[0]?.id || null;
   let pendingDeleteId = null;
+  let pendingDeleteArmedAt = 0;
+  let deleteArmTimer = null;
+
+  const DELETE_ARM_MS = 450;
+
+  function clearPendingDelete() {
+    pendingDeleteId = null;
+    pendingDeleteArmedAt = 0;
+    if (deleteArmTimer !== null) {
+      clearTimeout(deleteArmTimer);
+      deleteArmTimer = null;
+    }
+  }
 
   const formState = {
     name: '',
@@ -166,6 +181,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
   }
 
   function startWithProfile(profile) {
+    clearPendingDelete();
     unlockAudioOnce();
     if (!profile.introSeen) {
       renderIntro(profile);
@@ -196,33 +212,57 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
               const isConfirmingDelete = p.id === pendingDeleteId;
 
               return `
-                <div class="profile-item ${isSelected ? 'is-selected' : ''}" data-profile-id="${esc(p.id)}">
-                  <button
-                    type="button"
-                    class="profile-select-btn"
-                    data-action="select"
-                    data-id="${esc(p.id)}"
-                    aria-pressed="${isSelected ? 'true' : 'false'}"
-                  >
-                    <span class="chibi-badge">${renderChibiSvg(p.hair, p.outfit)}</span>
-                    <span class="profile-info">
-                      <span class="profile-name-row">
-                        <span class="profile-name">${esc(p.name)}</span>
-                        <span class="rank-badge">${esc(rank)}${esc(TEXT.rankPrefix)}</span>
+                <div class="profile-item-wrap">
+                  <div class="profile-item ${isSelected ? 'is-selected' : ''}" data-profile-id="${esc(p.id)}">
+                    <button
+                      type="button"
+                      class="profile-select-btn"
+                      data-action="select"
+                      data-id="${esc(p.id)}"
+                      aria-pressed="${isSelected ? 'true' : 'false'}"
+                    >
+                      <span class="chibi-badge">${renderChibiSvg(p.hair, p.outfit)}</span>
+                      <span class="profile-info">
+                        <span class="profile-name-row">
+                          <span class="profile-name">${esc(p.name)}</span>
+                          <span class="rank-badge">${esc(rank)}${esc(TEXT.rankPrefix)}</span>
+                        </span>
+                        <span class="profile-meta">
+                          ${esc(job.icon)} ${esc(job.name)} · ${esc(TEXT.levelPrefix)}${level} · ${p.xp} ${esc(TEXT.xpUnit)}
+                        </span>
                       </span>
-                      <span class="profile-meta">
-                        ${esc(job.icon)} ${esc(job.name)} · ${esc(TEXT.levelPrefix)}${level} · ${p.xp} ${esc(TEXT.xpUnit)}
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="${isConfirmingDelete ? 'btn-danger' : 'btn-ghost'} profile-delete-btn"
-                    data-action="delete"
-                    data-id="${esc(p.id)}"
-                  >
-                    ${esc(isConfirmingDelete ? TEXT.deleteConfirm : TEXT.deleteBtn)}
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-ghost profile-delete-btn"
+                      data-action="delete-request"
+                      data-id="${esc(p.id)}"
+                      aria-expanded="${isConfirmingDelete ? 'true' : 'false'}"
+                    >
+                      ${esc(TEXT.deleteBtn)}
+                    </button>
+                  </div>
+                  ${
+                    isConfirmingDelete
+                      ? `<div class="profile-delete-bar" role="region" aria-label="${esc(TEXT.deleteConfirm)}">
+                          <span class="profile-delete-prompt">${esc(TEXT.deleteConfirmPrompt)}</span>
+                          <div class="profile-delete-bar-actions">
+                            <button type="button" class="btn-ghost" data-action="delete-cancel" data-id="${esc(p.id)}">
+                              ${esc(TEXT.deleteCancel)}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-danger"
+                              data-action="delete-confirm"
+                              data-id="${esc(p.id)}"
+                              ${performance.now() < pendingDeleteArmedAt ? 'disabled' : ''}
+                            >
+                              ${esc(TEXT.deleteConfirm)}
+                            </button>
+                          </div>
+                        </div>`
+                      : ''
+                  }
                 </div>
               `;
             })
@@ -380,29 +420,55 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
     };
     updatePreviewText();
 
-    // Profile selection & 2-step delete
+    // Profile selection & 2-step delete (separate confirmation bar + arming cooldown)
     container.querySelectorAll('[data-action="select"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedId = btn.dataset.id;
-        pendingDeleteId = null;
+        clearPendingDelete();
         setActive(selectedId);
         render();
       });
     });
 
-    container.querySelectorAll('[data-action="delete"]').forEach((btn) => {
+    container.querySelectorAll('[data-action="delete-request"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.id;
         if (pendingDeleteId === id) {
-          deleteProfile(id);
-          pendingDeleteId = null;
-          if (selectedId === id) selectedId = null;
-          toast(TEXT.deletedToast);
+          clearPendingDelete();
           render();
-        } else {
-          pendingDeleteId = id;
-          render();
+          return;
         }
+        clearPendingDelete();
+        pendingDeleteId = id;
+        pendingDeleteArmedAt = performance.now() + DELETE_ARM_MS;
+        render();
+        deleteArmTimer = setTimeout(() => {
+          deleteArmTimer = null;
+          if (pendingDeleteId !== id) return;
+          const confirmBtn = container.querySelector('[data-action="delete-confirm"]');
+          if (confirmBtn && confirmBtn.dataset.id === id) {
+            confirmBtn.disabled = false;
+          }
+        }, DELETE_ARM_MS);
+      });
+    });
+
+    container.querySelectorAll('[data-action="delete-cancel"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        clearPendingDelete();
+        render();
+      });
+    });
+
+    container.querySelectorAll('[data-action="delete-confirm"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        if (pendingDeleteId !== id || performance.now() < pendingDeleteArmedAt) return;
+        deleteProfile(id);
+        clearPendingDelete();
+        if (selectedId === id) selectedId = null;
+        toast(TEXT.deletedToast);
+        render();
       });
     });
 
@@ -430,7 +496,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
         const raw = await file.text();
         const imported = importSave(raw);
         selectedId = imported.id;
-        pendingDeleteId = null;
+        clearPendingDelete();
         toast(TEXT.importSuccess);
         render();
       } catch (err) {
