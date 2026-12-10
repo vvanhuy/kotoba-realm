@@ -79,3 +79,49 @@ export function applyResult(profile, { box, correct, hintLevel = 0, skill } = {}
     rankUp: RANK_ORDER[nextRank] > RANK_ORDER[prevRank],
   };
 }
+
+export function applyBossClear(profile, monster) {
+  const prevBosses = Array.isArray(profile?.bossesDefeated)
+    ? [...profile.bossesDefeated]
+    : [];
+
+  if (!monster || !monster.isBoss || typeof monster.id !== 'string' || !monster.id) {
+    return {
+      profile: { ...profile, bossesDefeated: prevBosses },
+      firstClear: false,
+      rankUp: false,
+      hintScrollsGained: 0,
+      title: null,
+    };
+  }
+
+  if (prevBosses.includes(monster.id)) {
+    return {
+      profile: { ...profile, bossesDefeated: prevBosses },
+      firstClear: false,
+      rankUp: false,
+      hintScrollsGained: 0,
+      title: null,
+    };
+  }
+
+  const prevRank = rankOf(profile?.xp, prevBosses);
+  const nextBosses = [...prevBosses, monster.id];
+  const scrollReward = Number.isFinite(monster.rewards?.hintScrolls)
+    ? Math.max(0, Math.floor(monster.rewards.hintScrolls))
+    : 3;
+  const nextProfile = {
+    ...profile,
+    bossesDefeated: nextBosses,
+    hintScrolls: (Number(profile?.hintScrolls) || 0) + scrollReward,
+  };
+  const nextRank = rankOf(nextProfile.xp, nextBosses);
+
+  return {
+    profile: nextProfile,
+    firstClear: true,
+    rankUp: RANK_ORDER[nextRank] > RANK_ORDER[prevRank],
+    hintScrollsGained: scrollReward,
+    title: monster.rewards?.title || '見習言靈師',
+  };
+}

@@ -4,6 +4,7 @@ import {
   makeMeaningQuestion,
   makeOrderQuestion,
   isOrderCorrect,
+  isAnswerCorrect,
   makeTalkQuestion,
   pickQuestionCard,
 } from '../js/battle/questions.js';
@@ -102,4 +103,28 @@ test('talk question has 3 distinct options with answer inside and dialogues bank
   assert.equal(q.options.length, 3);
   assert.equal(new Set(q.options).size, 3);
   assert.ok(q.options.includes(q.answer));
+});
+
+test('isAnswerCorrect evaluates meaning, talk, and order questions cleanly', () => {
+  const meaningQ = { type: 'meaning', answer: 'shield', options: ['shield', 'sword', 'bow', 'helm'] };
+  assert.equal(isAnswerCorrect(meaningQ, 'shield'), true);
+  assert.equal(isAnswerCorrect(meaningQ, ' shield '), true);
+  assert.equal(isAnswerCorrect(meaningQ, 'sword'), false);
+  assert.equal(isAnswerCorrect(meaningQ, null), false);
+
+  const talkQ = {
+    type: 'talk',
+    taunt: 'Silence!',
+    answer: 'My words will break your spell!',
+    options: ['My words will break your spell!', 'No.', 'Wait.'],
+  };
+  assert.equal(isAnswerCorrect(talkQ, 'My words will break your spell!'), true);
+  assert.equal(isAnswerCorrect(talkQ, 'No.'), false);
+  assert.equal(isAnswerCorrect(talkQ, 123), false);
+
+  const orderQ = { type: 'order', answer: 'Jimmy was born in January', ending: '.' };
+  assert.equal(isAnswerCorrect(orderQ, ['jimmy', 'was', 'born', 'in', 'January']), true);
+  assert.equal(isAnswerCorrect(orderQ, ['Jimmy', 'was', 'born', 'in', 'january']), false);
+  assert.equal(isAnswerCorrect(orderQ, 'Jimmy was born in January.'), true);
+  assert.equal(isAnswerCorrect(null, 'shield'), false);
 });

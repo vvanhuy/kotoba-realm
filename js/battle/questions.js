@@ -123,6 +123,31 @@ export function isOrderCorrect(tokens, answer) {
   return true;
 }
 
+export function isAnswerCorrect(question, given) {
+  if (!question || typeof question !== 'object') return false;
+
+  if (question.type === 'order') {
+    if (Array.isArray(given)) {
+      return isOrderCorrect(given, question.answer);
+    }
+    if (typeof given === 'string') {
+      const clean = given.trim().replace(TRAILING_PUNCT_RE, '').trim();
+      const tokens = clean ? clean.split(/\s+/).filter(Boolean) : [];
+      return isOrderCorrect(tokens, question.answer);
+    }
+    return false;
+  }
+
+  if (question.type === 'meaning' || question.type === 'talk') {
+    if (typeof given !== 'string' || typeof question.answer !== 'string') {
+      return false;
+    }
+    return given.trim() === question.answer.trim();
+  }
+
+  return false;
+}
+
 export function makeTalkQuestion(rng = Math.random) {
   const idx = Math.floor(rng() * BOSS_DIALOGUES.length) % BOSS_DIALOGUES.length;
   const entry = BOSS_DIALOGUES[idx];

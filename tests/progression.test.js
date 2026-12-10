@@ -5,6 +5,7 @@ import {
   levelOf,
   rankOf,
   applyResult,
+  applyBossClear,
 } from '../js/core/progression.js';
 
 test('xpFor computes XP from Leitner box, correctness, and hint level', () => {
@@ -99,4 +100,51 @@ test('applyResult adds XP to the matching skill stat and reports levelUp and ran
   assert.equal(resWrong.profile.xp, 140);
   assert.equal(resWrong.levelUp, false);
   assert.equal(resWrong.rankUp, false);
+});
+
+test('applyBossClear awards first-clear boss rewards, promotes rank to B, and is idempotent without mutating input', () => {
+  const boss = {
+    id: 'boss1',
+    isBoss: true,
+    rewards: { title: '見習言靈師', hintScrolls: 3 },
+  };
+  const slime = {
+    id: 'slime',
+    isBoss: false,
+  };
+  const baseProfile = {
+    id: 'p_boss_test',
+    name: '勇者',
+    xp: 420,
+    hintScrolls: 2,
+    bossesDefeated: [],
+  };
+
+  // Non-boss produces no boss reward
+  const nonBossRes = applyBossClear(baseProfile, slime);
+  assert.equal(nonBossRes.firstClear, false);
+  assert.equal(nonBossRes.rankUp, false);
+  assert.equal(nonBossRes.hintScrollsGained, 0);
+  assert.deepEqual(nonBossRes.profile.bossesDefeated, []);
+
+  // First boss clear promotes D -> B, adds boss1 and +3 hintScrolls
+  const firstRes = applyBossClear(baseProfile, boss);
+  assert.equal(firstRes.firstClear, true);
+  assert.equal(firstRes.rankUp, true);
+  assert.equal(firstRes.hintScrollsGained, 3);
+  assert.equal(firstRes.title, '見習言靈師');
+  assert.deepEqual(firstRes.profile.bossesDefeated, ['boss1']);
+  assert.equal(firstRes.profile.hintScrolls, 5);
+  assert.equal(rankOf(firstRes.profile.xp, firstRes.profile.bossesDefeated), 'B');
+  // Input profile is not mutated
+  assert.deepEqual(baseProfile.bossesDefeated, []);
+  assert.equal(baseProfile.hintScrolls, 2);
+
+  // Repeat boss clear grants no duplicate entry or scrolls
+  const repeatRes = applyBossClear(firstRes.profile, boss);
+  assert.equal(repeatRes.firstClear, false);
+  assert.equal(repeatRes.rankUp, false);
+  assert.equal(repeatRes.hintScrollsGained, 0);
+  assert.deepEqual(repeatRes.profile.bossesDefeated, ['boss1']);
+  assert.equal(repeatRes.profile.hintScrolls, 5);
 });
