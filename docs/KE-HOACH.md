@@ -9,7 +9,7 @@
 
 - Làm một mình ✅. Chỉ chấm **demo web**; **không cần** PDF, slide, AI-LOG.
 - Nộp: **link web hoặc USB** đều được → nộp **link GitHub Pages** là chính, mang **USB** làm dự phòng (Task 11).
-- Việc còn lại hôm nay: tải vào dự án (cần VPN) `opencode/english-2000-data.js` → `data/`; `llm-tutorial.html`, `opencode/english-tutor.html` → `ref/`; tạo repo GitHub, chép `CLAUDE.md` + `docs/`, commit đầu.
+- Dữ liệu: **tự soạn** `data/words.js` (120 từ, 6 chủ đề), AI soạn từng lô, Huy duyệt nghĩa 繁中; không cần file của thầy. Repo đã tạo: github.com/vvanhuy/kotoba-realm.
 - Repo: để **public** cho đơn giản (GitHub Pages miễn phí). Muốn private thì cần GitHub Pro (có trong Student Developer Pack).
 
 ---

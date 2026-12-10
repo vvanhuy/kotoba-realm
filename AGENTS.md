@@ -12,7 +12,7 @@ Plan và design mâu thuẫn → design thắng; ghi quyết định vào commit
 ## Stack (không đổi)
 - HTML + CSS + JavaScript thuần, ES modules, importmap trỏ `vendor/` (không CDN, để bản USB chạy offline). Không framework, không bundler, không dependency npm.
 - `three@0.160.0`, `@wllama/wllama@3.13.0` chép trong `vendor/`, ghim phiên bản. Model `Qwen3.5-0.8B-Q4_K_M.gguf`.
-- Dữ liệu: `data/english-2000-data.js` → `window.ENGLISH_2000_DATA.words`. Không sửa file này.
+- Dữ liệu: `data/words.js` (`export const WORDS`), bộ từ tự soạn theo design mục 3. Nghĩa 繁中 phải được Huy duyệt trước khi commit.
 - localStorage tiền tố `kr.v1.`; dữ liệu học theo hồ sơ `kr.v1.p.<profileId>.*`.
 
 ## Lệnh
@@ -22,7 +22,7 @@ Plan và design mâu thuẫn → design thắng; ghi quyết định vào commit
 - Chế độ demo: `?debug=1` bật `window.__kr` (hook test, `grantXp`). Không bao giờ bật mặc định.
 
 ## Quy trình mỗi task
-1. Đọc task + mục design liên quan. API thư viện: tra Context7; wllama thì đọc `ref/llm-tutorial.html`, `ref/english-tutor.html`.
+1. Đọc task + mục design liên quan. API thư viện: tra Context7; wllama thì đọc README trong `vendor/wllama/` và tra Context7.
 2. Logic thuần: viết test trước → chạy thấy FAIL → viết code → PASS.
 3. Giao diện: dựng → kiểm playwright 2 khổ màn hình.
 4. Chỉ báo xong khi dán được: output `npm test`, ảnh chụp, kết quả console (`superpowers:verification-before-completion`).
@@ -38,4 +38,4 @@ Plan và design mâu thuẫn → design thắng; ghi quyết định vào commit
 - Chữ UI: 繁體中文, từ Đài Loan (設定, 訊息, 影片, 使用者). Chuỗi UI gom vào object `TEXT` đầu file.
 - Tài nguyên chỉ từ nguồn ở design mục 9; ghi vào `CREDITS.md`. Không dùng nhân vật/hình ảnh của anime có thật.
 - Không thêm URL CDN mới; thư viện mới phải chép vào `vendor/` và ghi `CREDITS.md`. Model đặt ở `models/` chỉ cho bản USB.
-- Không commit `models/`, `*.gguf`, `*.bin`, `node_modules/`, `.env`. Không bịa API thư viện, tên trường dữ liệu hay kết quả test.
+- Không commit `models/`, `*.gguf`, `*.bin`, `node_modules/`, `.env`. Không bịa API thư viện, tên trường dữ liệu hay kết quả test. Không tự commit dữ liệu từ vựng: dừng để Huy duyệt.

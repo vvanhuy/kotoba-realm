@@ -39,7 +39,7 @@ Học = sức mạnh: XP lấy theo hộp Leitner của từ (từ yếu cho nhi
 2. Khi dev chạy qua `python -m http.server 8765` → `http://localhost:8765/`; trên USB dùng `啟動遊戲.bat` (mục 13). **Không bao giờ** mở bằng `file://`.
 3. AI chạy trong trình duyệt, không cloud API, không API key.
    - Model chính `https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf` (~508 MB); dự phòng `https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf`.
-   - Cách nạp, cache, streaming: chép theo `ref/llm-tutorial.html` và `ref/english-tutor.html` của thầy. Lọc bỏ `<think>…</think>` của Qwen trước khi hiển thị.
+   - Cách nạp, cache, streaming: theo README/tài liệu wllama 3.x (tra Context7); trang `llm-tutorial.html` của thầy chỉ để tham khảo nếu có. Lọc bỏ `<think>…</think>` của Qwen trước khi hiển thị.
    - **AI không bao giờ quyết định đúng/sai, XP, sát thương.** Mọi kết quả do code tính từ dữ liệu.
 4. Chuỗi do người dùng nhập hoặc AI sinh → DOM qua `textContent`/`esc()`. Cấm `innerHTML` với chuỗi chưa escape.
 5. localStorage key tiền tố `kr.v1.`; mọi `JSON.parse` trong `try/catch`.
@@ -61,7 +61,7 @@ kotoba-realm/
 │   ├── main.js                # khởi động, điều hướng màn (title → world ⇄ overlays)
 │   ├── core/
 │   │   ├── config.js          # hằng số, URL model, ngưỡng hạng, bảng XP
-│   │   ├── data.js            # adapter english-2000-data → Card
+│   │   ├── data.js            # nạp WORDS + thẻ tự tạo, gameCards, pickDistractors
 │   │   ├── storage.js         # load/save an toàn, attempts, CardStat (Leitner)
 │   │   ├── profile.js         # nhiều hồ sơ, tạo nhân vật, xuất/nhập JSON
 │   │   ├── progression.js     # XP theo Leitner, cấp, hạng F→B, 4 chỉ số
@@ -84,11 +84,10 @@ kotoba-realm/
 │   │   └── explain-panel.js   # khung 「導師的建議」 khi trả lời sai
 │   └── screens/  title.js  grimoire.js  status.js  settings.js  credits.js
 ├── data/
-│   ├── english-2000-data.js   # của thầy, KHÔNG sửa
+│   ├── words.js               # 120 từ tự soạn (mục 3), Huy duyệt
 │   ├── monsters.js            # định nghĩa quái, boss (HP, điểm yếu, loại câu hỏi)
 │   └── dialogues.js           # ngân hàng câu boss phase 3 + câu khiêu khích dự phòng
 ├── assets/  audio/  (Kenney CC0, nhạc từ DOVA/OpenTracks)   models/ (tuỳ chọn, Quaternius CC0)
-├── ref/                       # code mẫu của thầy, chỉ đọc
 ├── tests/                     # node --test
 ├── vendor/  three/  wllama/       # thư viện chép cục bộ cho bản USB (mục 13)
 ├── models/                    # GGUF cho bản USB, KHÔNG commit
@@ -101,22 +100,21 @@ kotoba-realm/
 
 ---
 
-## 3. Dữ liệu từ vựng (giữ nguyên kết quả kiểm 04/12)
+## 3. Dữ liệu từ vựng — **bộ từ tự soạn** (quyết định 10/12)
 
-`window.ENGLISH_2000_DATA.words` (2029 mục, script thường). Adapter `normalizeEntry(raw) → Card`:
+Không dùng `english-2000-data.js` của thầy (thầy xác nhận đó chỉ là tham khảo). Lý do chọn tự soạn: dữ liệu của thầy không có phiên âm, 63% thiếu từ loại, 1321 câu ví dụ sinh tự động và 1260 nghĩa dịch máy; bộ tự soạn nhỏ hơn nhưng sạch, có phiên âm IPA (đề yêu cầu flashcard có phát âm).
 
-| Card | Từ | Xử lí |
-|---|---|---|
-| `id` | `'b:' + raw.id` | |
-| `word` | `raw.word.trim()` | |
-| `zh` | `raw.translation.trim()` | `zhMachine = translationSource === 'machine_translation'` (1260 mục) |
-| `pos` | `raw.partOfSpeech` | nhãn đầu khớp `/^(n|v|a|adj|adv|prep|conj|pron|art|int|aux)\./`, `a.`→`adj.`, không khớp → `''` (63% rỗng) |
-| `example`, `exampleZh` | | chỉ khi `exampleSource !== 'generated_example'` (1321 câu rác) |
-| `chapter`, `unit` | `chapterTitle`, `unitTitle` | |
-| `isPhrase` | `/[\s\/().]/.test(word)` | loại khỏi trận đánh |
-| `phonetic` | `''` | dữ liệu không có phiên âm |
-
-105 từ trùng → `gameCards()` giữ bản đầu. Đáp án nhiễu: cùng unit → cùng chapter → cùng pos → ngẫu nhiên.
+- File `data/words.js` (ES module): `export const WORDS = [ ... ]`, **120 từ = 6 chủ đề × 20**, chủ đề gắn thế giới game: 冒險 (adventure), 戰鬥 (battle), 魔法 (magic), 城鎮 (town), 自然 (nature), 情緒 (feelings).
+- Mỗi mục:
+```js
+{ id: 'w001', word: 'shield', ipa: '/ʃiːld/', pos: 'n.',            // pos ∈ n. v. adj. adv. phrase
+  zh: '盾牌', example: 'The knight raised his shield.',                // 4–10 từ, chứa word (hoặc dạng chia)
+  exampleZh: '騎士舉起了他的盾牌。', topic: 'battle', level: 1 }       // level 1–3
+```
+- `isPhrase = pos === 'phrase'` → không dùng cho câu nghĩa/xếp câu.
+- **AI soạn, Huy duyệt:** agent sinh theo lô 20 từ (1 chủ đề); Huy (TOCFL C1) đọc lại `zh`/`exampleZh` (繁體, từ Đài Loan) trước khi commit. Nghĩa sai trong trận sẽ phạt người chơi vì lỗi dữ liệu, nên **chưa duyệt thì chưa commit**.
+- Test kiểm dữ liệu (`tests/words.test.js`): `id` và `word` không trùng; đủ trường, không chuỗi rỗng; `pos` trong tập cho phép; `ipa` dạng `/…/`; `example` 4–10 từ và chứa `word` (so khớp không phân biệt hoa thường, chấp nhận dạng thêm -s/-ed/-ing); `zh`/`exampleZh` không chứa chữ giản thể phổ biến (`这们个说时为对学习语词们见还进过`).
+- Đáp án nhiễu: cùng topic → cùng pos → ngẫu nhiên; không trùng `zh` với đáp án.
 
 ---
 
@@ -193,7 +191,7 @@ Thanh 言靈 đầy sau 5 câu đúng → mở chiêu: ghép một câu từ cá
 Không dùng tên, câu thoại, HUD hay tạo hình của tác phẩm có thật (vd. SAO). Câu mở đầu game tự đặt: 「言靈，覺醒！」.
 
 ### 6.5 Nguồn câu hỏi trong trận
-Câu nghĩa **ưu tiên thẻ có nghĩa do người soạn** (`zhMachine === false`, 767 từ); thẻ dịch máy chỉ xuất hiện trong 魔導書 với nhãn 「機器翻譯」. Lý do: nghĩa dịch sai trong trận đánh sẽ phạt người chơi vì lỗi của dữ liệu.
+Câu nghĩa và xếp câu chỉ lấy từ `WORDS` không phải phrase; quái ở khu nào ưu tiên chủ đề khu đó (làng → 城鎮, rừng → 自然, boss → 戰鬥/魔法). Thẻ người chơi tự tạo chỉ dùng trong 魔導書 và câu nghĩa (không có câu ví dụ đã duyệt thì không dùng cho xếp câu).
 
 ### 6.6 Bản đồ mở rộng — *sau 17/12*
 Cổng boss dẫn vào **語序之塔 1F**. Các tầng sau (mỗi tầng một chủ đề ngữ pháp + boss riêng) hiển thị 「建設中」 trong bản demo.
@@ -248,7 +246,7 @@ world  ⇄ battle (lớp phủ)            ⇄ grimoire (魔導書)
 ```
 HUD trên world: tên + hạng + thanh XP + HP; nút 📖 魔導書, 🪪 冒險者卡, ⚙️; chấm trạng thái AI.
 
-**魔導書 (flashcard bắt buộc):** duyệt theo chapter; lật thẻ (Space/chạm); 🔊; lọc 全部 / 已收集 / 破損頁 (box ≤ 2) / 自創; tìm theo từ hoặc nghĩa; 「自創咒語」 thêm thẻ (word + zh bắt buộc; trùng → 「此咒語已存在」). Thẻ dịch máy có nhãn 「機器翻譯」.
+**魔導書 (flashcard bắt buộc):** duyệt theo chủ đề; lật thẻ (Space/chạm); mặt trước từ + IPA, mặt sau nghĩa + câu ví dụ; 🔊; lọc 全部 / 已收集 / 破損頁 (box ≤ 2) / 自創; tìm theo từ hoặc nghĩa; 「自創咒語」 thêm thẻ (word + zh bắt buộc; trùng → 「此咒語已存在」).
 **冒險者卡 (lịch sử bắt buộc):** hạng, cấp, XP; 4 chỉ số dạng thanh; biểu đồ cột 7 ngày; tổng câu, độ chính xác; danh sách 破損頁 (từ sai nhiều nhất) với 🔊 và 「導師的建議」.
 
 ---

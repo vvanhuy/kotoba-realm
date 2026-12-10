@@ -37,28 +37,30 @@
 
 ### Task 1: Khung + dữ liệu + lưu trữ · Viết: Antigravity (Gemini) · Review: Claude
 
-**Files:** Create `package.json`, `.gitignore`, `README.md` (khung), `CREDITS.md`, `docs/TEST-CHECKLIST.md`, `vendor/three/three.module.js` (+ addons thật sự dùng), `vendor/wllama/` (từ `npm pack @wllama/wllama@3.13.0`), `js/core/config.js`, `js/core/data.js`, `js/core/storage.js`, `js/core/ui.js`; Test `tests/data.test.js`, `tests/storage.test.js`, `tests/ui.test.js`, `tests/fixtures/raw-words.js` (8 mục chép nguyên văn từ dữ liệu thật: `baby`, `born`, `weekend`, `female` (câu sinh tự động), `ma'am`, `last name / family name`, một `pos` = `'n.[C] [U]'`, một từ trùng).
+**Files:** Create `package.json`, `.gitignore`, `README.md` (khung), `CREDITS.md`, `docs/TEST-CHECKLIST.md`, `vendor/three/three.module.js` (+ addons thật sự dùng), `vendor/wllama/` (từ `npm pack @wllama/wllama@3.13.0`), `js/core/config.js`, `js/core/data.js`, `js/core/storage.js`, `js/core/ui.js`, `data/words.js` (**lô đầu: 2 chủ đề × 20 = 40 từ**; 4 chủ đề còn lại thêm dần, mỗi lô 1 commit `data: add <topic> words`); Test `tests/words.test.js`, `tests/data.test.js`, `tests/storage.test.js`, `tests/ui.test.js`.
 
 **Interfaces — Produces:**
-`normalizeEntry(raw) -> Card|null` · `loadCards() -> Promise<Card[]>` (đọc `globalThis.ENGLISH_2000_DATA.words`) · `gameCards(cards) -> Card[]` · `pickDistractors(card, n, pool, rng) -> Card[]` · `load(key, fallback)` · `save(key, value) -> boolean` · `profileKey(profileId, name) -> string` (`'kr.v1.p.' + id + '.' + name`) · `recordAttempt(profileId, attempt) -> {box}` · `getCardStat(profileId, cardId) -> {box, seen, correct, wrong}` · `getAttempts(profileId, filter?)` · `esc(str)` · `shuffle(arr, rng)` · `sample(arr, n, rng)`.
+`loadCards(profileId?) -> Card[]` (WORDS + thẻ tự tạo của hồ sơ) · `gameCards(cards) -> Card[]` (bỏ phrase) · `pickDistractors(card, n, pool, rng) -> Card[]` · `load(key, fallback)` · `save(key, value) -> boolean` · `profileKey(profileId, name) -> string` (`'kr.v1.p.' + id + '.' + name`) · `recordAttempt(profileId, attempt) -> {box}` · `getCardStat(profileId, cardId) -> {box, seen, correct, wrong}` · `getAttempts(profileId, filter?)` · `esc(str)` · `shuffle(arr, rng)` · `sample(arr, n, rng)`.
 
 - [ ] **Step 1: Test thất bại**
 ```js
-test('normalizeEntry maps real fields', () => { const c = normalizeEntry(RAW.baby);
-  assert.equal(c.id,'b:0001'); assert.equal(c.zh,'嬰兒'); assert.equal(c.pos,'n.'); assert.equal(c.unit,'Life Stages'); });
-test('generated example dropped', () => assert.equal(normalizeEntry(RAW.female).example, ''));
-test('pos parsing', () => { /* 'n.[C] [U]'→'n.', 'a.'→'adj.', 'a.；v.'→'adj.', ''→'' */ });
-test('phrases', () => { assert.equal(normalizeEntry(RAW.lastName).isPhrase, true); assert.equal(normalizeEntry(RAW.maam).isPhrase, false); });
-test('pickDistractors: 3 distinct, ≠ answer, no phrase, falls back when unit small', ...);
+// tests/words.test.js — kiểm dữ liệu theo design mục 3
+test('ids and words are unique', ...);
+test('every entry has all fields, non-empty, pos in allowed set, ipa like /…/', ...);
+test('example has 4–10 words and contains the word (or -s/-ed/-ing form)', ...);
+test('zh and exampleZh contain no common simplified characters', ...);
+// tests/data.test.js
+test('gameCards drops phrases', ...);
+test('pickDistractors: 3 distinct, ≠ answer, no same zh, prefers same topic, falls back when topic small', ...);
 test('load returns fallback on corrupted JSON', () => { ls.setItem('kr.v1.x','{hỏng'); assert.deepEqual(load('kr.v1.x', []), []); });
 test('Leitner: correct ×2 → box 3; wrong → box 1; max 5', ...);
 test('attempts capped at 2000 newest', ...);
 test('esc', () => assert.equal(esc(`<img src=x onerror="a">&'`), '&lt;img src=x onerror=&quot;a&quot;&gt;&amp;&#39;'));
 ```
 - [ ] **Step 2:** `npm test` → FAIL.
-- [ ] **Step 3:** Viết theo design mục 3; `storage.js` đọc `globalThis.localStorage` lúc gọi hàm; test dùng localStorage giả bằng `Map`.
+- [ ] **Step 3:** Viết theo design mục 3. `data/words.js`: soạn 2 chủ đề đầu (戰鬥 battle, 城鎮 town), **dừng để Huy duyệt nghĩa 繁中 trước khi commit**; `storage.js` đọc `globalThis.localStorage` lúc gọi hàm; test dùng localStorage giả bằng `Map`.
 - [ ] **Step 4:** `npm test` → PASS.
-- [ ] **Step 5:** Commit `feat(core): data adapter, safe storage, Leitner stats`.
+- [ ] **Step 5:** Commit `feat(core): word data, safe storage, Leitner stats`.
 
 ### Task 2: Hồ sơ + tiến trình + màn title · Viết: Antigravity · Review: Claude
 
@@ -103,7 +105,7 @@ test('wrong answer resets streak and applies counter', ...);
 test('heal +15 every 4 consecutive correct, max 100', ...);
 test('boss phases switch at 60% and 30% HP', ...);
 test('meaning question: 4 distinct options, answer inside, no phrases', ...);
-test('meaning question pool prefers human translations (zhMachine === false) when ≥ 4 available', ...);
+test('meaning question prefers cards from the monster\'s topic when ≥ 4 available', ...);
 test('order question from "Jimmy was born in January." keeps ending "." and is solvable', ...);
 test('isOrderCorrect ignores case of first word only', ...);
 test('talk question answer ∈ options', ...);
@@ -113,11 +115,11 @@ test('talk question answer ∈ options', ...);
 
 ### Task 4: Nạp model AI + trang đo · Viết: Claude Code · Review: — · **LÀM SỚM NHẤT trên laptop demo**
 
-**Files:** Create `js/ai/ai-client.js`, `ai-test.html`, `js/ai/ai-test-page.js`; Copy (chỉ đọc) `ref/llm-tutorial.html`, `ref/english-tutor.html`.
+**Files:** Create `js/ai/ai-client.js`, `ai-test.html`, `js/ai/ai-test-page.js`.
 
 **Interfaces — Produces:** `getStatus()`, `onStatusChange(cb)`, `init(onProgress)`, `generate(messages, {onToken, signal, maxTokens=160, temperature=0.3}) -> Promise<string>`.
 
-- [ ] **Step 1:** Đọc `ref/*` (+ Context7 nếu có wllama); ghi trong commit message: hàm nạp, cache, stream lấy từ file nào.
+- [ ] **Step 1:** Tra tài liệu wllama 3.13 (Context7 / README trong `vendor/wllama/`); ghi trong commit message: hàm nạp, cache, stream lấy từ mục nào của tài liệu.
 - [ ] **Step 2:** `ai-test.html` hiển thị tiến độ %, `isSecureContext`, `crossOriginIsolated`, `navigator.gpu ? '有':'無'`, số luồng, thời gian nạp, token/s; nút 載入模型 / 生成 / 停止.
 - [ ] **Step 3: Thủ công trên laptop demo:** hỏi 「用繁體中文解釋 environment 和 equipment 的差別」; ghi thời gian nạp lần 1, lần 2, token/s vào `docs/TEST-CHECKLIST.md`. **< 3 token/s → đổi model dự phòng.**
 - [ ] **Step 4:** Commit `feat(ai): wllama client and benchmark page`.
