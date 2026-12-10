@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCards, gameCards, pickDistractors, addUserCard } from '../js/core/data.js';
+import { loadCards, loadUserCards, isValidUserCard, gameCards, pickDistractors, addUserCard } from '../js/core/data.js';
 import { save, profileKey } from '../js/core/storage.js';
 import { WORDS } from '../data/words.js';
 
@@ -179,4 +179,26 @@ test('addUserCard validates word and zh, persists to profile userCards, and reje
   // Another profile can still add the same custom word
   const p2Created = addUserCard('p2', { word: 'apple', zh: '蘋果' });
   assert.equal(p2Created.word, 'apple');
+});
+
+test('loadUserCards and isValidUserCard filter out malformed user cards', () => {
+  globalThis.localStorage = createMockStorage();
+
+  const valid = { id: 'u1', word: 'crystal', zh: '水晶', pos: 'n.', topic: 'custom' };
+  const malformedList = [
+    null,
+    'not-an-object',
+    [],
+    { id: '', word: 'a', zh: '甲' },
+    { id: 'u2', word: '   ', zh: '乙' },
+    { id: 'u3', word: 123, zh: '丙' },
+    { id: 'u4', word: 'gem', zh: '' },
+    { id: 'u5', zh: '缺少英文' },
+    valid,
+  ];
+  save(profileKey('p1', 'userCards'), malformedList);
+
+  assert.equal(isValidUserCard(valid), true);
+  assert.equal(isValidUserCard({ id: 'u5', zh: '缺少英文' }), false);
+  assert.deepEqual(loadUserCards('p1'), [valid]);
 });

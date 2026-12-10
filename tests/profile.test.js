@@ -182,3 +182,76 @@ test('importSave rejects wrong version, missing profile, invalid fields, or non-
     assert.deepEqual(ls.snapshot(), before);
   }
 });
+
+test('importSave rejects malformed userCards and invalid profile ids without touching storage', () => {
+  const ls = createMockStorage();
+  globalThis.localStorage = ls;
+
+  const existing = createProfile({ name: '既有角色', hair: '#111111', outfit: '#222222', job: 'archer' });
+  const before = ls.snapshot();
+
+  const badCardPayloads = [
+    JSON.stringify({ version: 1, profile: existing, attempts: [], cardStats: {}, userCards: [{ id: 'u1', zh: '無英文' }] }),
+    JSON.stringify({ version: 1, profile: existing, attempts: [], cardStats: {}, userCards: [{ id: 'u1', word: 'gem', zh: '  ' }] }),
+    JSON.stringify({ version: 1, profile: existing, attempts: [], cardStats: {}, userCards: [{ id: '', word: 'gem', zh: '寶石' }] }),
+    JSON.stringify({ version: 1, profile: existing, attempts: [], cardStats: {}, userCards: [{ id: 'u1', word: 42, zh: '寶石' }] }),
+  ];
+
+  for (const payload of badCardPayloads) {
+    assert.throws(() => importSave(payload), /存檔格式錯誤/);
+    assert.deepEqual(ls.snapshot(), before);
+  }
+
+  const badIdPayloads = [
+    '__proto__',
+    'constructor',
+    'prototype',
+    'bad-id',
+    'hero1',
+    'p_UPPER',
+    'p_../x',
+  ].map((badId) =>
+    JSON.stringify({
+      version: 1,
+      profile: { ...existing, id: badId },
+      attempts: [],
+      cardStats: {},
+      userCards: [],
+    }),
+  );
+
+  for (const payload of badIdPayloads) {
+    assert.throws(() => importSave(payload), /存檔格式錯誤/);
+    assert.deepEqual(ls.snapshot(), before);
+  }
+});
+
+test('importSave assigns a new profile id when imported id collides with an existing profile', () => {
+  const ls = createMockStorage();
+  globalThis.localStorage = ls;
+
+  const original = createProfile({ name: '原始角色', hair: '#111111', outfit: '#222222', job: 'swordsman' });
+  recordAttempt(original.id, { cardId: 'w001', correct: true, type: 'meaning' });
+
+  const exported = exportSave(original.id);
+  const parsed = JSON.parse(exported);
+  parsed.profile.name = '匯入角色';
+  parsed.profile.xp = 300;
+  parsed.userCards = [{ id: 'u_imp_1', word: 'relic', zh: '遺物', pos: 'n.', topic: 'custom' }];
+
+  const imported = importSave(JSON.stringify(parsed));
+
+  assert.notEqual(imported.id, original.id);
+  assert.match(imported.id, /^p_[a-z0-9_]+$/);
+  assert.equal(imported.name, '匯入角色');
+  assert.equal(imported.xp, 300);
+
+  // Both profiles exist and original data was not overwritten
+  const all = listProfiles();
+  assert.equal(all.length, 2);
+  const stillOriginal = all.find((p) => p.id === original.id);
+  assert.equal(stillOriginal?.name, '原始角色');
+  assert.equal(stillOriginal?.xp, 0);
+  assert.equal(getAttempts(original.id).length, 1);
+  assert.equal(load(profileKey(imported.id, 'userCards'), []).length, 1);
+});

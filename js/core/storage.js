@@ -1,6 +1,7 @@
 // Safe localStorage wrapper, per-profile keys, attempt history, and Leitner stats.
 
-import { PROFILE_PREFIX, LIMITS } from './config.js';
+import { PROFILE_PREFIX, LIMITS, TEXT as CONFIG_TEXT } from './config.js';
+import { toast } from './ui.js';
 
 function getStorage() {
   try {
@@ -28,11 +29,15 @@ export function load(key, fallback) {
 
 export function save(key, value) {
   const ls = getStorage();
-  if (!ls) return false;
+  if (!ls) {
+    toast(CONFIG_TEXT.storageError);
+    return false;
+  }
   try {
     ls.setItem(key, JSON.stringify(value));
     return true;
   } catch {
+    toast(CONFIG_TEXT.storageError);
     return false;
   }
 }
@@ -64,7 +69,10 @@ export function getCardStat(profileId, cardId) {
 }
 
 export function recordAttempt(profileId, attempt) {
-  const isCorrect = Boolean(attempt?.correct);
+  const hintLevel = Number(attempt?.hintLevel) || 0;
+  const markedReview = Boolean(attempt?.markedReview) || hintLevel >= 3;
+  // Design rule: hint level 3 reveals the answer, so it counts as wrong for Leitner review.
+  const isCorrect = hintLevel >= 3 ? false : Boolean(attempt?.correct);
   const cardId = attempt?.cardId;
 
   const statsMap = loadCardStatsMap(profileId);
@@ -89,6 +97,7 @@ export function recordAttempt(profileId, attempt) {
   attempts.push({
     ...attempt,
     correct: isCorrect,
+    ...(markedReview ? { markedReview: true } : {}),
     at: attempt?.at || new Date().toISOString(),
   });
 

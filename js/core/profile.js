@@ -1,6 +1,7 @@
 // Local profile management, character options, and validated JSON save export/import.
 
 import { LIMITS, STORAGE_PREFIX } from './config.js';
+import { isValidUserCard } from './data.js';
 import { load, profileKey, save } from './storage.js';
 
 export const TEXT = {
@@ -14,6 +15,7 @@ const PROFILES_KEY = `${STORAGE_PREFIX}profiles`;
 const ACTIVE_PROFILE_KEY = `${STORAGE_PREFIX}activeProfile`;
 const SAVE_VERSION = 1;
 const DEFAULT_HINT_SCROLLS = 3;
+const PROFILE_ID_RE = /^p_[a-z0-9_]+$/;
 
 export const HAIR_COLORS = [
   { id: 'obsidian', name: '夜墨黑', hex: '#262b38' },
@@ -98,7 +100,9 @@ function isNonNegativeFinite(value) {
 function validateImportedProfile(profile) {
   if (!isPlainObject(profile)) return null;
 
-  if (typeof profile.id !== 'string' || !profile.id.trim()) return null;
+  if (typeof profile.id !== 'string') return null;
+  const trimmedId = profile.id.trim();
+  if (!PROFILE_ID_RE.test(trimmedId)) return null;
   if (typeof profile.name !== 'string') return null;
   const trimmedName = profile.name.trim();
   if (!trimmedName || Array.from(trimmedName).length > LIMITS.maxNameLength) {
@@ -134,7 +138,7 @@ function validateImportedProfile(profile) {
 
   const now = new Date().toISOString();
   return {
-    id: profile.id.trim(),
+    id: trimmedId,
     name: trimmedName,
     hair: profile.hair,
     outfit: profile.outfit,
@@ -309,7 +313,7 @@ export function importSave(json) {
     throw new Error(TEXT.invalidSave);
   }
 
-  if (!Array.isArray(parsed.userCards) || !parsed.userCards.every((c) => isPlainObject(c))) {
+  if (!Array.isArray(parsed.userCards) || !parsed.userCards.every(isValidUserCard)) {
     throw new Error(TEXT.invalidSave);
   }
 
@@ -319,13 +323,20 @@ export function importSave(json) {
       : parsed.attempts;
 
   const profiles = loadProfilesMap();
-  profiles[profile.id] = profile;
+  let targetId = profile.id;
+  if (Object.prototype.hasOwnProperty.call(profiles, targetId)) {
+    do {
+      targetId = makeProfileId();
+    } while (Object.prototype.hasOwnProperty.call(profiles, targetId));
+  }
+  const finalProfile = targetId === profile.id ? profile : { ...profile, id: targetId };
+  profiles[finalProfile.id] = finalProfile;
 
   save(PROFILES_KEY, profiles);
-  save(profileKey(profile.id, 'attempts'), trimmedAttempts);
-  save(profileKey(profile.id, 'cardStats'), parsed.cardStats);
-  save(profileKey(profile.id, 'userCards'), parsed.userCards);
-  save(ACTIVE_PROFILE_KEY, profile.id);
+  save(profileKey(finalProfile.id, 'attempts'), trimmedAttempts);
+  save(profileKey(finalProfile.id, 'cardStats'), parsed.cardStats);
+  save(profileKey(finalProfile.id, 'userCards'), parsed.userCards);
+  save(ACTIVE_PROFILE_KEY, finalProfile.id);
 
-  return profile;
+  return finalProfile;
 }

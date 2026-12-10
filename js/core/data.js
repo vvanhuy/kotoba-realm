@@ -17,10 +17,24 @@ function norm(value) {
   return String(value ?? '').trim().toLowerCase();
 }
 
+export function isValidUserCard(card) {
+  return (
+    Boolean(card) &&
+    typeof card === 'object' &&
+    !Array.isArray(card) &&
+    typeof card.id === 'string' &&
+    card.id.trim().length > 0 &&
+    typeof card.word === 'string' &&
+    card.word.trim().length > 0 &&
+    typeof card.zh === 'string' &&
+    card.zh.trim().length > 0
+  );
+}
+
 export function loadUserCards(profileId) {
   if (!profileId) return [];
   const rawUserCards = load(profileKey(profileId, 'userCards'), []);
-  return Array.isArray(rawUserCards) ? rawUserCards.filter((c) => c && typeof c === 'object') : [];
+  return Array.isArray(rawUserCards) ? rawUserCards.filter(isValidUserCard) : [];
 }
 
 export function loadCards(profileId) {

@@ -129,3 +129,64 @@ test('attempts are capped at 2000 newest and isolated per profile', () => {
     wrong: 0,
   });
 });
+
+test('recordAttempt treats hintLevel >= 3 as wrong for Leitner and marks card for review', () => {
+  globalThis.localStorage = createMockStorage();
+
+  // First advance card to box 3
+  recordAttempt('p1', { cardId: 'w001', correct: true, type: 'meaning', hintLevel: 0 });
+  recordAttempt('p1', { cardId: 'w001', correct: true, type: 'meaning', hintLevel: 2 });
+  assert.equal(getCardStat('p1', 'w001').box, 3);
+
+  // Using hintLevel 3 resets box to 1 and records correct: false + markedReview: true
+  const res = recordAttempt('p1', { cardId: 'w001', correct: true, type: 'meaning', hintLevel: 3 });
+  assert.equal(res.box, 1);
+  const stat = getCardStat('p1', 'w001');
+  assert.equal(stat.box, 1);
+  assert.equal(stat.wrong, 1);
+  assert.equal(stat.correct, 2);
+
+  const lastAttempt = getAttempts('p1').at(-1);
+  assert.equal(lastAttempt.correct, false);
+  assert.equal(lastAttempt.markedReview, true);
+});
+
+test('save triggers storageError toast when localStorage fails in a DOM environment', () => {
+  globalThis.localStorage = createMockStorage({ failSet: true });
+
+  const appended = [];
+  const fakeContainer = {
+    id: 'kr-toast-container',
+    className: '',
+    appendChild(el) {
+      appended.push(el);
+    },
+  };
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    getElementById(id) {
+      return id === 'kr-toast-container' ? fakeContainer : null;
+    },
+    createElement() {
+      return {
+        className: '',
+        textContent: '',
+        setAttribute() {},
+        remove() {},
+      };
+    },
+    body: { appendChild() {} },
+  };
+
+  try {
+    assert.equal(save('kr.v1.fail', { a: 1 }), false);
+    assert.equal(appended.length, 1);
+    assert.match(appended[0].textContent, /儲存資料失敗/);
+  } finally {
+    if (prevDoc === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = prevDoc;
+    }
+  }
+});
