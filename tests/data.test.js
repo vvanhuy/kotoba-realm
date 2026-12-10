@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCards, gameCards, pickDistractors } from '../js/core/data.js';
+import { loadCards, gameCards, pickDistractors, addUserCard } from '../js/core/data.js';
 import { save, profileKey } from '../js/core/storage.js';
 import { WORDS } from '../data/words.js';
 
@@ -130,4 +130,53 @@ test('pickDistractors avoids duplicate zh among chosen distractors', () => {
   const distractors = pickDistractors(pool[0], 3, pool, () => 0.4);
   assert.equal(distractors.length, 3);
   assert.equal(new Set(distractors.map((c) => c.zh)).size, 3);
+});
+
+test('addUserCard validates word and zh, persists to profile userCards, and rejects duplicates case- and whitespace-insensitively', () => {
+  globalThis.localStorage = createMockStorage();
+
+  assert.throws(
+    () => addUserCard('p1', { word: '   ', zh: '蘋果' }),
+    { message: '請輸入英文單字' },
+  );
+  assert.throws(
+    () => addUserCard('p1', { word: 'apple', zh: '   ' }),
+    { message: '請輸入中文意思' },
+  );
+
+  // Duplicate against built-in WORDS (different case and extra spaces)
+  const existingBuiltIn = WORDS[0].word;
+  assert.throws(
+    () => addUserCard('p1', { word: `  ${existingBuiltIn.toUpperCase()}  `, zh: '重複測試' }),
+    { message: '此咒語已存在' },
+  );
+
+  // Valid custom card
+  const created = addUserCard('p1', {
+    word: '  apple ',
+    zh: ' 蘋果 ',
+    pos: 'n.',
+    example: 'I ate a fresh apple.',
+  });
+  assert.equal(created.word, 'apple');
+  assert.equal(created.zh, '蘋果');
+  assert.equal(created.pos, 'n.');
+  assert.equal(created.example, 'I ate a fresh apple.');
+  assert.ok(typeof created.id === 'string' && created.id.length > 0);
+
+  // Persisted and loaded via loadCards for p1 only
+  const p1Cards = loadCards('p1');
+  assert.equal(p1Cards.length, WORDS.length + 1);
+  assert.equal(p1Cards.at(-1).word, 'apple');
+  assert.equal(loadCards('p2').length, WORDS.length);
+
+  // Duplicate against profile's own userCards (case- and whitespace-insensitive)
+  assert.throws(
+    () => addUserCard('p1', { word: '  APPLE  ', zh: '紅蘋果' }),
+    { message: '此咒語已存在' },
+  );
+
+  // Another profile can still add the same custom word
+  const p2Created = addUserCard('p2', { word: 'apple', zh: '蘋果' });
+  assert.equal(p2Created.word, 'apple');
 });

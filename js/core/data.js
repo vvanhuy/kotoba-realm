@@ -1,19 +1,78 @@
-// Card loading, phrase filtering, and distractor selection.
+// Card loading, custom user cards, phrase filtering, and distractor selection.
 
 import { WORDS } from '../../data/words.js';
-import { load, profileKey } from './storage.js';
+import { ALLOWED_POS } from './config.js';
+import { load, profileKey, save } from './storage.js';
 import { shuffle } from './ui.js';
+
+export const TEXT = {
+  emptyWord: '請輸入英文單字',
+  emptyZh: '請輸入中文意思',
+  duplicateWord: '此咒語已存在',
+};
+
+let userCardSeq = 0;
 
 function norm(value) {
   return String(value ?? '').trim().toLowerCase();
 }
 
+export function loadUserCards(profileId) {
+  if (!profileId) return [];
+  const rawUserCards = load(profileKey(profileId, 'userCards'), []);
+  return Array.isArray(rawUserCards) ? rawUserCards.filter((c) => c && typeof c === 'object') : [];
+}
+
 export function loadCards(profileId) {
   const base = [...WORDS];
   if (!profileId) return base;
-  const rawUserCards = load(profileKey(profileId, 'userCards'), []);
-  const userCards = Array.isArray(rawUserCards) ? rawUserCards : [];
-  return [...base, ...userCards];
+  return [...base, ...loadUserCards(profileId)];
+}
+
+export function addUserCard(profileId, { word, zh, pos = 'n.', example = '' } = {}) {
+  const cleanWord = String(word ?? '').trim();
+  if (!cleanWord) {
+    throw new Error(TEXT.emptyWord);
+  }
+
+  const cleanZh = String(zh ?? '').trim();
+  if (!cleanZh) {
+    throw new Error(TEXT.emptyZh);
+  }
+
+  const existing = loadCards(profileId);
+  const wordKey = norm(cleanWord);
+  if (existing.some((card) => norm(card?.word) === wordKey)) {
+    throw new Error(TEXT.duplicateWord);
+  }
+
+  const cleanPos = ALLOWED_POS.includes(String(pos ?? '').trim())
+    ? String(pos).trim()
+    : 'n.';
+  const cleanExample = String(example ?? '').trim();
+
+  userCardSeq += 1;
+  const id = `u_${Date.now().toString(36)}_${userCardSeq}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const card = {
+    id,
+    word: cleanWord,
+    ipa: '',
+    pos: cleanPos,
+    zh: cleanZh,
+    example: cleanExample,
+    exampleZh: '',
+    topic: 'custom',
+    level: 1,
+    isCustom: true,
+  };
+
+  if (profileId) {
+    const prev = loadUserCards(profileId);
+    save(profileKey(profileId, 'userCards'), [...prev, card]);
+  }
+
+  return card;
 }
 
 export function gameCards(cards) {

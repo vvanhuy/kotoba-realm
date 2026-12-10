@@ -14,6 +14,8 @@ import {
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
 import { esc, toast } from './core/ui.js';
+import { openGrimoire } from './screens/grimoire.js';
+import { openStatus } from './screens/status.js';
 import { mountTitle, renderChibiSvg } from './screens/title.js';
 import {
   disposeWorld,
@@ -33,8 +35,6 @@ const TEXT = {
   grimoireBtn: '魔導書',
   statusBtn: '冒險者卡',
   settingsBtn: '設定',
-  comingSoonGrimoire: '魔導書（單字閃卡）將於下個階段開放',
-  comingSoonStatus: '冒險者卡（學習紀錄）將於下個階段開放',
   worldTip: '點擊地面移動・點擊 NPC、魔物或高塔大門互動',
   aiIdle: '基本模式',
   aiLoading: 'AI 載入中',
@@ -179,11 +179,27 @@ function renderHud() {
 
   hudRoot.querySelector('#kr-hud-grimoire')?.addEventListener('click', () => {
     audio.sfx('click');
-    toast(TEXT.comingSoonGrimoire);
+    if (!currentProfile) return;
+    clearDialogueTimer();
+    pauseWorld();
+    openGrimoire(currentProfile, {
+      container: overlayRoot,
+      onClose() {
+        resumeWorld();
+      },
+    });
   });
   hudRoot.querySelector('#kr-hud-status')?.addEventListener('click', () => {
     audio.sfx('click');
-    toast(TEXT.comingSoonStatus);
+    if (!currentProfile) return;
+    clearDialogueTimer();
+    pauseWorld();
+    openStatus(currentProfile, {
+      container: overlayRoot,
+      onClose() {
+        resumeWorld();
+      },
+    });
   });
   hudRoot.querySelector('#kr-hud-settings')?.addEventListener('click', () => {
     audio.sfx('click');
