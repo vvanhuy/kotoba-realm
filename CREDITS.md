@@ -18,7 +18,9 @@
 
 ## 音效與音樂（Audio Assets）
 
-- *（待 Task 5 補齊實際採用的 Kenney CC0 音效與背景音樂來源）*
+- **介面與戰鬥音效（SFX）**：Kenney「RPG Audio」／「Interface Sounds」（CC0 1.0 Public Domain）— https://kenney.nl/assets
+  - 尚未放入實體 `.ogg` 音檔時，由內建 Web Audio API 合成提示音備援（見 `assets/audio/manifest.json` 與 `docs/NOTES.md`）。
+- **背景音樂（BGM，選用）**：DOVA-SYNDROME／OpenTracks（依該站遊戲使用條款標註來源，待下載後補上曲名與作者）。
 
 ## 語音朗讀（TTS）
 

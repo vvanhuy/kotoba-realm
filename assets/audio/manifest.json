@@ -1,0 +1,20 @@
+{
+  "note": "將 Kenney CC0 音效與背景音樂檔案放入 assets/audio/ 後，把對應檔案名稱（例如 \"hit.ogg\"）填入下方 sfx / bgm 欄位即可啟用實體音檔；維持 null 時會自動靜音（BGM）或使用內建 Web Audio 合成音效（SFX），不會產生 404 錯誤。",
+  "sfx": {
+    "click": null,
+    "hit": null,
+    "crit": null,
+    "weak": null,
+    "counter": null,
+    "heal": null,
+    "hint": null,
+    "levelup": null,
+    "win": null,
+    "lose": null
+  },
+  "bgm": {
+    "village": null,
+    "battle": null,
+    "boss": null
+  }
+}
