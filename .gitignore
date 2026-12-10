@@ -1,0 +1,6 @@
+models/
+*.gguf
+*.bin
+node_modules/
+.env
+docs/screens/*.png
