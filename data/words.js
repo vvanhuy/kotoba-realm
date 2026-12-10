@@ -1252,7 +1252,7 @@ export const WORDS = [
     pos: 'adj.',
     zh: '感激的',
     example: 'The villagers felt grateful for our help.',
-    exampleZh: '村民們對我們的幫助感到感激。',
+    exampleZh: '村民們非常感激我們的幫助。',
     topic: 'feelings',
     level: 2,
   },
