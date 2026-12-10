@@ -17,14 +17,14 @@
 
 ## 3. Demo Laptop AI Benchmark (Task 4 & Task 7)
 
-| 項目 | 實測數值 | 備註 |
-|---|---|---|
-| 裝置 / 瀏覽器 | — | |
-| 模型檔案 | `Qwen3.5-0.8B-Q4_K_M.gguf` | 若 < 3 token/s 改用備援模型 |
-| 首次載入時間 | — | |
-| 快取載入時間（第 2 次） | — | |
-| 生成速度（token/s） | — | |
-| 10 題答錯導師解說：正確 / 錯誤 / 混簡體 | — / — / — | 記錄 AI 限制供展示說明 |
+測試提示詞：`用繁體中文解釋 environment 和 equipment 的差別`（若生成速度 `< 3 token/s` 改用備援模型 `Qwen3-0.6B-Q4_K_M.gguf`）。
+
+| 裝置（機型／瀏覽器） | 模型 | 多執行緒 (`isMultithread`) | 首次載入時間 | 第 2 次載入時間（快取） | 生成速度 (`token/s`) | 備註 |
+|---|---|---|---|---|---|---|
+| X13 (i5-10210U, 8GB) / Chrome | `Qwen3.5-0.8B-Q4_K_M` | 否（1 執行緒） | 286.51s（含下載 508MB） | 10.67s | 3.59 token/s | WebGPU 有；`reasoning: false`；160 token 約 45s；Task 7 須先顯示 fallback，AI 串流後補 |
+| | `Qwen3-0.6B-Q4_K_M`（備援） | | | | | |
+
+- 10 題答錯導師解說（Task 7）：正確 `—` / 錯誤 `—` / 混簡體 `—`（記錄 AI 限制供展示說明）
 
 ## 4. 3D Performance & Full Flow (Task 6 & Task 9)
 

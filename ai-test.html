@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>言靈之境 · AI 模型效能檢測</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "@wllama/wllama": "./vendor/wllama/esm/index.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --danger: #f87171;
+      --ok: #4ade80;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+
+    .metric {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      min-width: 0;
+    }
+
+    .metric-label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .metric-value {
+      display: block;
+      margin-top: 2px;
+      font-size: 1rem;
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .progress-wrap {
+      margin-top: 12px;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 12px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-dark), var(--accent));
+      transition: width 0.15s ease;
+    }
+
+    .form-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    select,
+    textarea,
+    input[type="number"] {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 88px;
+      resize: vertical;
+    }
+
+    .inline-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      min-height: 44px;
+      min-width: 100px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+      background: var(--accent-dark);
+      flex: 1 1 110px;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--accent);
+      color: #082f49;
+    }
+
+    button.secondary {
+      background: #334155;
+    }
+
+    button.danger {
+      background: #991b1b;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .output-box {
+      margin: 0;
+      min-height: 120px;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: inherit;
+      font-size: 0.95rem;
+    }
+
+    .disclaimer {
+      margin: 10px 0 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .file-warning {
+      display: none;
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--danger);
+      background: rgba(153, 27, 27, 0.25);
+      color: #fecaca;
+    }
+
+    .kr-toast-container {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 9999;
+      width: min(92vw, 420px);
+      pointer-events: none;
+    }
+
+    .kr-toast {
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      text-align: center;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1 id="page-title">言靈之境 · 瀏覽器 AI 效能檢測頁</h1>
+      <p class="subtitle" id="page-subtitle">僅供測試 wllama 3.13 模型載入時間與生成速度（不顯示於遊戲選單）</p>
+    </header>
+
+    <div id="file-warning" class="file-warning" role="alert">
+      請透過本機 HTTP 伺服器開啟此頁面（例如執行 <code>python -m http.server 8765</code> 後開啟 <code>http://localhost:8765/ai-test.html</code>），勿直接雙擊開啟。
+    </div>
+
+    <section class="card" aria-labelledby="env-heading">
+      <h2 id="env-heading">環境與模型狀態</h2>
+      <div class="metrics">
+        <div class="metric">
+          <span class="metric-label">模型狀態</span>
+          <span class="metric-value" id="metric-status">尚未載入</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">isSecureContext</span>
+          <span class="metric-value" id="metric-secure">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">crossOriginIsolated</span>
+          <span class="metric-value" id="metric-coi">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">WebGPU (navigator.gpu)</span>
+          <span class="metric-value" id="metric-gpu">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">多執行緒</span>
+          <span class="metric-value" id="metric-mt">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">執行緒數</span>
+          <span class="metric-value" id="metric-threads">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">載入來源</span>
+          <span class="metric-value" id="metric-source">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">載入耗時</span>
+          <span class="metric-value" id="metric-load-time">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">生成速度</span>
+          <span class="metric-value" id="metric-tps">—</span>
+        </div>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <span id="progress-label">載入進度</span>
+          <span id="metric-progress">0%</span>
+        </div>
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="control-heading">
+      <h2 id="control-heading">載入與推論測試</h2>
+
+      <div class="form-row">
+        <label for="model-select">選擇模型</label>
+        <select id="model-select">
+          <option value="primary">Qwen3.5-0.8B-Q4_K_M（主模型，約 508 MB）</option>
+          <option value="fallback">Qwen3-0.6B-Q4_K_M（備援模型）</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <label for="prompt-input">測試提示詞（Prompt）</label>
+        <textarea id="prompt-input">用繁體中文解釋 environment 和 equipment 的差別</textarea>
+      </div>
+
+      <div class="inline-fields">
+        <div class="form-row">
+          <label for="max-tokens">最大 Token 數</label>
+          <input id="max-tokens" type="number" min="16" max="512" value="160" />
+        </div>
+        <div class="form-row">
+          <label for="temperature">Temperature</label>
+          <input id="temperature" type="number" min="0" max="1" step="0.1" value="0.3" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="btn-load">載入模型</button>
+        <button type="button" id="btn-generate" class="secondary" disabled>生成</button>
+        <button type="button" id="btn-stop" class="danger" disabled>停止</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="output-heading">
+      <h2 id="output-heading">模型輸出</h2>
+      <pre class="output-box" id="output-text">尚未生成內容。</pre>
+      <p class="disclaimer" id="ai-disclaimer">AI 回答可能有誤，請以字典為準。</p>
+    </section>
+  </main>
+
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('file-warning').style.display = 'block';
+    }
+  </script>
+  <script type="module" src="./js/ai/ai-test-page.js"></script>
+</body>
+</html>
