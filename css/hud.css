@@ -1,0 +1,350 @@
+/* HUD overlay, Visual Novel NPC dialogue box, and quick settings drawer for the 3D world. */
+
+.hud-bar {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.hud-player-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 17, 32, 0.86);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
+  max-width: min(72vw, 310px);
+  min-width: 0;
+}
+
+.hud-avatar {
+  width: 44px;
+  height: 44px;
+}
+
+.hud-player-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hud-name {
+  font-weight: 700;
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-rank {
+  height: 22px;
+  min-width: 28px;
+  font-size: 0.74rem;
+  flex-shrink: 0;
+}
+
+.hud-lv {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.hud-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.hud-meter-label {
+  width: 20px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.hud-meter-track {
+  flex: 1 1 auto;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  min-width: 64px;
+}
+
+.hud-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.hud-meter-fill.is-hp {
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+}
+
+.hud-meter-fill.is-xp {
+  background: linear-gradient(90deg, #eab308, #f5b942);
+}
+
+.hud-meter-val {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Top-right actions & AI status dot */
+.hud-right {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgba(11, 17, 32, 0.86);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 1.15rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(6px);
+}
+
+.hud-icon-btn:hover {
+  border-color: var(--gold);
+  background: rgba(21, 31, 54, 0.94);
+}
+
+.hud-btn-label {
+  display: none;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+@media (min-width: 720px) {
+  .hud-btn-label {
+    display: inline;
+  }
+}
+
+.hud-ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 17, 32, 0.82);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  backdrop-filter: blur(6px);
+}
+
+.hud-ai-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.hud-ai-dot.is-ready {
+  background: var(--success);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+}
+
+.hud-ai-dot.is-loading {
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(245, 185, 66, 0.8);
+  animation: kr-hud-pulse 1.2s ease-in-out infinite;
+}
+
+.hud-ai-dot.is-error {
+  background: var(--danger);
+}
+
+@keyframes kr-hud-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.hud-bottom-tip {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(11, 17, 32, 0.78);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  max-width: 92vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Visual Novel NPC dialogue overlay */
+.vn-backdrop {
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 16px 12px 22px;
+  background: linear-gradient(180deg, rgba(7, 11, 21, 0.15) 0%, rgba(7, 11, 21, 0.72) 100%);
+}
+
+.vn-box {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-color: var(--border-strong);
+  background: rgba(13, 21, 39, 0.96);
+}
+
+.vn-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vn-speaker-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vn-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+}
+
+.vn-speaker {
+  font-weight: 800;
+  color: var(--gold);
+  font-size: 1rem;
+}
+
+.vn-page {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.vn-text {
+  margin: 0;
+  min-height: 3.4em;
+  font-size: 1.02rem;
+  line-height: 1.7;
+  cursor: pointer;
+  overflow-wrap: break-word;
+}
+
+.vn-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vn-actions > button {
+  flex: 1 1 120px;
+  max-width: 220px;
+}
+
+/* Quick menu panel (until Task 9 full settings) */
+.quick-modal-backdrop {
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px;
+  background: rgba(7, 11, 21, 0.76);
+}
+
+.quick-modal-card {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.quick-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.quick-slider {
+  width: 100%;
+  accent-color: var(--gold);
+  min-height: 36px;
+}
+
+.quick-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

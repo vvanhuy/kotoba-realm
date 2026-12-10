@@ -1,0 +1,759 @@
+// 3D anime-toon actors and environment builders for Starting Village (起始之村).
+// Uses Three.js r160 geometric primitives + MeshToonMaterial + inverted-hull black outlines (no shadows).
+
+import * as THREE from 'three';
+
+const OUTLINE_COLOR = 0x101626;
+const TEXT = {
+  npcReceptionist: '公會櫃檯',
+  npcMentor: '言靈導師',
+  slimeName: '詞彙史萊姆',
+  golemName: '亂序石像',
+  gateUnlocked: '語序之塔 1F · Boss',
+  gateLocked: '語序之塔 1F（需 D 級）',
+};
+
+let sharedGradientMap = null;
+let sharedOutlineMat = null;
+
+export function getToonGradientMap() {
+  if (sharedGradientMap) return sharedGradientMap;
+  // 3-step cel-shading ramp in RGBAFormat for full WebGL1/WebGL2 compatibility.
+  const data = new Uint8Array([
+    105, 105, 105, 255,
+    185, 185, 185, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  sharedGradientMap = tex;
+  return sharedGradientMap;
+}
+
+function getOutlineMaterial() {
+  if (!sharedOutlineMat) {
+    sharedOutlineMat = new THREE.MeshBasicMaterial({
+      color: OUTLINE_COLOR,
+      side: THREE.BackSide,
+    });
+  }
+  return sharedOutlineMat;
+}
+
+export function makeToonMaterial(color, extra = {}) {
+  return new THREE.MeshToonMaterial({
+    color,
+    gradientMap: getToonGradientMap(),
+    ...extra,
+  });
+}
+
+export function addToonOutline(mesh, scale = 1.05) {
+  const outline = new THREE.Mesh(mesh.geometry, getOutlineMaterial());
+  outline.scale.setScalar(scale);
+  outline.userData.isOutline = true;
+  outline.raycast = () => {};
+  mesh.add(outline);
+  return outline;
+}
+
+export function makeToonMesh(geometry, color, { outline = true, outlineScale = 1.05, ...matOpts } = {}) {
+  const mesh = new THREE.Mesh(geometry, makeToonMaterial(color, matOpts));
+  if (outline) {
+    addToonOutline(mesh, outlineScale);
+  }
+  return mesh;
+}
+
+export function createNameplate(label, accent = '#38bdf8') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Rounded dark pill background
+    const x = 24;
+    const y = 18;
+    const w = canvas.width - 48;
+    const h = canvas.height - 36;
+    const r = 28;
+
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.86)';
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 34px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.8, 0.62, 1);
+  sprite.raycast = () => {};
+  return { sprite, texture };
+}
+
+function buildChibiHumanoid({ hairColor, outfitColor, accentColor = '#f5b942', job = null, hasWizardHat = false }) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const hairMat = makeToonMaterial(hairColor);
+  const outfitMat = makeToonMaterial(outfitColor);
+  const skinMat = makeToonMaterial('#fde2c4');
+  const bootMat = makeToonMaterial('#2b2d3b');
+  const accentMat = makeToonMaterial(accentColor);
+
+  // Legs (with pivots for walk stride)
+  const legGeo = new THREE.CapsuleGeometry(0.1, 0.22, 4, 8);
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.13, 0.34, 0);
+  const leftLeg = new THREE.Mesh(legGeo, bootMat);
+  leftLeg.position.y = -0.16;
+  addToonOutline(leftLeg, 1.08);
+  leftLegPivot.add(leftLeg);
+  bodyPivot.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.13, 0.34, 0);
+  const rightLeg = new THREE.Mesh(legGeo, bootMat);
+  rightLeg.position.y = -0.16;
+  addToonOutline(rightLeg, 1.08);
+  rightLegPivot.add(rightLeg);
+  bodyPivot.add(rightLegPivot);
+
+  // Torso (capsule)
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.36, 6, 12), outfitMat);
+  torso.position.y = 0.72;
+  addToonOutline(torso, 1.06);
+  bodyPivot.add(torso);
+
+  // Belt / scarf accent
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.295, 0.1, 12), accentMat);
+  belt.position.y = 0.57;
+  addToonOutline(belt, 1.05);
+  bodyPivot.add(belt);
+
+  // Arms
+  const armGeo = new THREE.CapsuleGeometry(0.085, 0.22, 4, 8);
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.34, 0.88, 0);
+  const leftArm = new THREE.Mesh(armGeo, outfitMat);
+  leftArm.position.y = -0.14;
+  addToonOutline(leftArm, 1.08);
+  leftArmPivot.add(leftArm);
+  bodyPivot.add(leftArmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.34, 0.88, 0);
+  const rightArm = new THREE.Mesh(armGeo, outfitMat);
+  rightArm.position.y = -0.14;
+  addToonOutline(rightArm, 1.08);
+  rightArmPivot.add(rightArm);
+  bodyPivot.add(rightArmPivot);
+
+  // Head (chibi proportion)
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 1.38;
+  bodyPivot.add(headGroup);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.41, 16, 14), skinMat);
+  addToonOutline(head, 1.05);
+  headGroup.add(head);
+
+  // Hair cap + front bangs + back hair volume
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.435, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat,
+  );
+  hairCap.position.y = 0.03;
+  addToonOutline(hairCap, 1.045);
+  headGroup.add(hairCap);
+
+  const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.22), hairMat);
+  backHair.position.set(0, -0.08, -0.28);
+  addToonOutline(backHair, 1.05);
+  headGroup.add(backHair);
+
+  // Eyes (facing +Z)
+  const eyeGeo = new THREE.SphereGeometry(0.052, 8, 8);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.14, -0.02, 0.38);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.14, -0.02, 0.38);
+  headGroup.add(leftEye, rightEye);
+
+  // Wizard hat for mentor NPC
+  if (hasWizardHat) {
+    const brim = makeToonMesh(new THREE.CylinderGeometry(0.62, 0.66, 0.07, 16), '#3b2466');
+    brim.position.y = 0.36;
+    const cone = makeToonMesh(new THREE.ConeGeometry(0.38, 0.72, 14), '#4c2d85');
+    cone.position.y = 0.72;
+    cone.rotation.z = -0.1;
+    headGroup.add(brim, cone);
+  }
+
+  // Job equipment prop container
+  const propGroup = new THREE.Group();
+  bodyPivot.add(propGroup);
+
+  function setJobProp(jobId) {
+    while (propGroup.children.length > 0) {
+      propGroup.remove(propGroup.children[0]);
+    }
+    if (jobId === 'mage') {
+      const staff = makeToonMesh(new THREE.CylinderGeometry(0.035, 0.04, 1.25, 8), '#7c4a2d');
+      staff.position.set(0.44, 0.88, 0.08);
+      const orb = makeToonMesh(new THREE.OctahedronGeometry(0.14, 0), '#38bdf8', {
+        emissive: '#0284c7',
+        emissiveIntensity: 0.35,
+      });
+      orb.position.set(0.44, 1.56, 0.08);
+      propGroup.add(staff, orb);
+    } else if (jobId === 'archer') {
+      const bow = makeToonMesh(new THREE.TorusGeometry(0.36, 0.038, 8, 14, Math.PI * 1.15), '#8c5a2b');
+      bow.position.set(-0.08, 0.84, -0.34);
+      bow.rotation.z = Math.PI * 0.4;
+      propGroup.add(bow);
+    } else if (jobId === 'swordsman') {
+      const blade = makeToonMesh(new THREE.BoxGeometry(0.09, 0.92, 0.04), '#cbd5e1');
+      blade.position.set(0.05, 0.96, -0.34);
+      blade.rotation.z = -0.38;
+      const hilt = makeToonMesh(new THREE.BoxGeometry(0.28, 0.07, 0.07), '#f5b942');
+      hilt.position.set(-0.11, 0.58, -0.34);
+      hilt.rotation.z = -0.38;
+      propGroup.add(blade, hilt);
+    }
+  }
+
+  if (job) {
+    setJobProp(job);
+  }
+
+  return {
+    root,
+    bodyPivot,
+    leftLegPivot,
+    rightLegPivot,
+    leftArmPivot,
+    rightArmPivot,
+    hairMat,
+    outfitMat,
+    setJobProp,
+  };
+}
+
+export function createPlayerActor(profile) {
+  const rig = buildChibiHumanoid({
+    hairColor: profile?.hair || '#262b38',
+    outfitColor: profile?.outfit || '#254a8a',
+    accentColor: '#f5b942',
+    job: profile?.job || 'swordsman',
+  });
+
+  // Ground indicator ring beneath player
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.38, 0.5, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  ring.raycast = () => {};
+  rig.root.add(ring);
+
+  return {
+    group: rig.root,
+    updateAppearance(nextProfile) {
+      if (nextProfile?.hair) rig.hairMat.color.set(nextProfile.hair);
+      if (nextProfile?.outfit) rig.outfitMat.color.set(nextProfile.outfit);
+      if (nextProfile?.job) rig.setJobProp(nextProfile.job);
+    },
+    animateWalk(phase, moving) {
+      if (!moving) {
+        rig.leftLegPivot.rotation.x = 0;
+        rig.rightLegPivot.rotation.x = 0;
+        rig.leftArmPivot.rotation.x = 0;
+        rig.rightArmPivot.rotation.x = 0;
+        rig.bodyPivot.position.y = 0;
+        return;
+      }
+      const swing = Math.sin(phase) * 0.65;
+      rig.leftLegPivot.rotation.x = swing;
+      rig.rightLegPivot.rotation.x = -swing;
+      rig.leftArmPivot.rotation.x = -swing * 0.65;
+      rig.rightArmPivot.rotation.x = swing * 0.65;
+      rig.bodyPivot.position.y = Math.abs(Math.cos(phase)) * 0.08;
+    },
+  };
+}
+
+export function createVillageNpcs() {
+  const specs = [
+    {
+      id: 'receptionist',
+      label: TEXT.npcReceptionist,
+      hairColor: '#e5b84b',
+      outfitColor: '#9f2c38',
+      accentColor: '#f5b942',
+      position: new THREE.Vector3(-3.6, 0, -4.4),
+      facingY: 0.45,
+      hasWizardHat: false,
+      badgeColor: '#f5b942',
+    },
+    {
+      id: 'mentor',
+      label: TEXT.npcMentor,
+      hairColor: '#e2e8f0',
+      outfitColor: '#4c2d85',
+      accentColor: '#38bdf8',
+      position: new THREE.Vector3(3.8, 0, -3.6),
+      facingY: -0.5,
+      hasWizardHat: true,
+      badgeColor: '#a78bfa',
+    },
+  ];
+
+  return specs.map((spec) => {
+    const rig = buildChibiHumanoid({
+      hairColor: spec.hairColor,
+      outfitColor: spec.outfitColor,
+      accentColor: spec.accentColor,
+      hasWizardHat: spec.hasWizardHat,
+    });
+    rig.root.position.copy(spec.position);
+    rig.root.rotation.y = spec.facingY;
+    rig.root.userData.interact = { kind: 'npc', id: spec.id };
+
+    const { sprite } = createNameplate(spec.label, spec.badgeColor);
+    sprite.position.set(0, spec.hasWizardHat ? 2.65 : 2.25, 0);
+    rig.root.add(sprite);
+
+    // Invisible tap hitbox cylinder so mobile taps are forgiving
+    const hitbox = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 0.85, 2.2, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitbox.position.y = 1.1;
+    rig.root.add(hitbox);
+
+    return {
+      id: spec.id,
+      group: rig.root,
+      position: spec.position,
+    };
+  });
+}
+
+function buildSlimeMesh(colorHex) {
+  const group = new THREE.Group();
+
+  const body = makeToonMesh(new THREE.SphereGeometry(0.72, 16, 12), colorHex);
+  body.scale.set(1.12, 0.82, 1.08);
+  body.position.y = 0.56;
+  group.add(body);
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const eyeGeo = new THREE.SphereGeometry(0.085, 8, 8);
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.22, 0.62, 0.68);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.22, 0.62, 0.68);
+  group.add(leftEye, rightEye);
+
+  // Crown crystal
+  const gem = makeToonMesh(new THREE.OctahedronGeometry(0.18, 0), '#e0f2fe');
+  gem.position.set(0, 1.24, 0);
+  group.add(gem);
+
+  return group;
+}
+
+function buildGolemMesh() {
+  const group = new THREE.Group();
+
+  const legs = makeToonMesh(new THREE.BoxGeometry(0.9, 0.55, 0.65), '#475569');
+  legs.position.y = 0.28;
+  const torso = makeToonMesh(new THREE.DodecahedronGeometry(0.78, 0), '#64748b');
+  torso.position.y = 1.12;
+  const core = makeToonMesh(new THREE.OctahedronGeometry(0.24, 0), '#38bdf8', {
+    emissive: '#0284c7',
+    emissiveIntensity: 0.45,
+  });
+  core.position.set(0, 1.12, 0.68);
+
+  const leftShoulder = makeToonMesh(new THREE.BoxGeometry(0.48, 0.52, 0.48), '#526075');
+  leftShoulder.position.set(-0.96, 1.32, 0);
+  const rightShoulder = makeToonMesh(new THREE.BoxGeometry(0.48, 0.52, 0.48), '#526075');
+  rightShoulder.position.set(0.96, 1.32, 0);
+
+  const head = makeToonMesh(new THREE.BoxGeometry(0.62, 0.44, 0.54), '#7b8aa1');
+  head.position.set(0, 1.92, 0.05);
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf5b942 });
+  const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.06), eyeMat);
+  leftEye.position.set(-0.14, 1.94, 0.34);
+  const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.06), eyeMat);
+  rightEye.position.set(0.14, 1.94, 0.34);
+
+  group.add(legs, torso, core, leftShoulder, rightShoulder, head, leftEye, rightEye);
+  return group;
+}
+
+export function createMonsterSpawns() {
+  const specs = [
+    {
+      spawnId: 'slime_west',
+      monsterId: 'slime',
+      label: TEXT.slimeName,
+      color: '#38bdf8',
+      position: new THREE.Vector3(-7.4, 0, 2.4),
+      minRank: 'F',
+    },
+    {
+      spawnId: 'slime_east',
+      monsterId: 'slime',
+      label: TEXT.slimeName,
+      color: '#2dd4bf',
+      position: new THREE.Vector3(6.8, 0, 2.8),
+      minRank: 'F',
+    },
+    {
+      spawnId: 'golem_forest',
+      monsterId: 'golem',
+      label: TEXT.golemName,
+      color: '#64748b',
+      position: new THREE.Vector3(8.2, 0, -6.2),
+      minRank: 'E',
+    },
+  ];
+
+  return specs.map((spec) => {
+    const group = spec.monsterId === 'golem' ? buildGolemMesh() : buildSlimeMesh(spec.color);
+    group.position.copy(spec.position);
+    group.userData.interact = {
+      kind: 'monster',
+      id: spec.monsterId,
+      spawnId: spec.spawnId,
+    };
+
+    const { sprite } = createNameplate(spec.label, spec.monsterId === 'golem' ? '#f59e0b' : '#38bdf8');
+    sprite.position.set(0, spec.monsterId === 'golem' ? 2.75 : 1.95, 0);
+    group.add(sprite);
+
+    const hitbox = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.15, 2.4, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitbox.position.y = 1.1;
+    group.add(hitbox);
+
+    return {
+      spawnId: spec.spawnId,
+      monsterId: spec.monsterId,
+      minRank: spec.minRank,
+      group,
+      position: spec.position,
+    };
+  });
+}
+
+export function createBossGate() {
+  const position = new THREE.Vector3(0, 0, -13.2);
+  const group = new THREE.Group();
+  group.position.copy(position);
+  group.userData.interact = { kind: 'gate', id: 'boss1' };
+
+  const pillarGeo = new THREE.BoxGeometry(0.95, 4.4, 0.95);
+  const leftPillar = makeToonMesh(pillarGeo, '#475569');
+  leftPillar.position.set(-2.1, 2.2, 0);
+  const rightPillar = makeToonMesh(pillarGeo, '#475569');
+  rightPillar.position.set(2.1, 2.2, 0);
+
+  const lintel = makeToonMesh(new THREE.BoxGeometry(5.6, 0.9, 1.25), '#334155');
+  lintel.position.set(0, 4.55, 0);
+
+  const crest = makeToonMesh(new THREE.OctahedronGeometry(0.45, 0), '#f5b942');
+  crest.position.set(0, 5.25, 0.2);
+
+  const portalRingMat = makeToonMaterial('#64748b');
+  const portalRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.14, 10, 24), portalRingMat);
+  portalRing.position.set(0, 2.15, 0);
+  addToonOutline(portalRing, 1.05);
+
+  const portalDiscMat = new THREE.MeshBasicMaterial({
+    color: 0x334155,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(1.48, 24), portalDiscMat);
+  portalDisc.position.set(0, 2.15, 0);
+
+  const hitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(5.2, 4.6, 1.8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hitbox.position.set(0, 2.3, 0);
+
+  group.add(leftPillar, rightPillar, lintel, crest, portalRing, portalDisc, hitbox);
+
+  let nameplateSprite = null;
+  let nameplateTex = null;
+
+  function setUnlocked(unlocked) {
+    group.userData.interact = { kind: 'gate', id: 'boss1', unlocked };
+    if (unlocked) {
+      portalRingMat.color.set('#a78bfa');
+      portalDiscMat.color.set(0x7c3aed);
+      portalDiscMat.opacity = 0.62;
+    } else {
+      portalRingMat.color.set('#64748b');
+      portalDiscMat.color.set(0x334155);
+      portalDiscMat.opacity = 0.32;
+    }
+
+    if (nameplateSprite) {
+      group.remove(nameplateSprite);
+      nameplateTex?.dispose();
+    }
+    const built = createNameplate(
+      unlocked ? TEXT.gateUnlocked : TEXT.gateLocked,
+      unlocked ? '#f5b942' : '#94a3b8',
+    );
+    nameplateSprite = built.sprite;
+    nameplateTex = built.texture;
+    nameplateSprite.scale.set(3.8, 0.78, 1);
+    nameplateSprite.position.set(0, 6.1, 0);
+    group.add(nameplateSprite);
+  }
+
+  setUnlocked(false);
+
+  return {
+    id: 'boss1',
+    group,
+    position,
+    setUnlocked,
+  };
+}
+
+function buildHouse({ x, z, width, height, depth, wallColor, roofColor, rotY = 0 }) {
+  const house = new THREE.Group();
+  house.position.set(x, 0, z);
+  house.rotation.y = rotY;
+
+  const wall = makeToonMesh(new THREE.BoxGeometry(width, height, depth), wallColor);
+  wall.position.y = height / 2;
+  house.add(wall);
+
+  const roof = makeToonMesh(
+    new THREE.ConeGeometry(Math.max(width, depth) * 0.78, height * 0.72, 4),
+    roofColor,
+  );
+  roof.position.y = height + (height * 0.72) / 2 - 0.05;
+  roof.rotation.y = Math.PI / 4;
+  house.add(roof);
+
+  const door = makeToonMesh(new THREE.BoxGeometry(1.1, 1.75, 0.14), '#6b4226');
+  door.position.set(0, 0.88, depth / 2 + 0.04);
+  house.add(door);
+
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const winGeo = new THREE.BoxGeometry(0.65, 0.65, 0.12);
+  const leftWin = new THREE.Mesh(winGeo, winMat);
+  leftWin.position.set(-width * 0.28, height * 0.56, depth / 2 + 0.04);
+  const rightWin = new THREE.Mesh(winGeo, winMat);
+  rightWin.position.set(width * 0.28, height * 0.56, depth / 2 + 0.04);
+  house.add(leftWin, rightWin);
+
+  return house;
+}
+
+function buildTree(x, z, scale = 1) {
+  const tree = new THREE.Group();
+  tree.position.set(x, 0, z);
+  tree.scale.setScalar(scale);
+
+  const trunk = makeToonMesh(new THREE.CylinderGeometry(0.24, 0.34, 1.35, 8), '#7c4a2d');
+  trunk.position.y = 0.68;
+  const crownLow = makeToonMesh(new THREE.ConeGeometry(1.35, 1.9, 8), '#2e7d4f');
+  crownLow.position.y = 2.0;
+  const crownHigh = makeToonMesh(new THREE.ConeGeometry(0.95, 1.5, 8), '#3da368');
+  crownHigh.position.y = 3.05;
+
+  tree.add(trunk, crownLow, crownHigh);
+  return tree;
+}
+
+export function createVillageEnvironment() {
+  const group = new THREE.Group();
+  const colliders = [];
+
+  // Main meadow ground (raycast target for tap-to-move)
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(52, 52),
+    makeToonMaterial('#5da662'),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.name = 'kr-ground';
+  group.add(ground);
+
+  // Cobblestone village plaza
+  const plaza = new THREE.Mesh(
+    new THREE.CircleGeometry(6.4, 32),
+    makeToonMaterial('#cbd5e1'),
+  );
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.position.set(0, 0.02, -0.5);
+  plaza.raycast = () => {};
+  group.add(plaza);
+
+  // Road to Boss Gate (north)
+  const northRoad = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 13),
+    makeToonMaterial('#d6c6a5'),
+  );
+  northRoad.rotation.x = -Math.PI / 2;
+  northRoad.position.set(0, 0.025, -8.4);
+  northRoad.raycast = () => {};
+  group.add(northRoad);
+
+  // Road to eastern forest / golem
+  const eastRoad = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.5, 2.2),
+    makeToonMaterial('#d6c6a5'),
+  );
+  eastRoad.rotation.x = -Math.PI / 2;
+  eastRoad.position.set(5.4, 0.022, -4.6);
+  eastRoad.rotation.z = 0.25;
+  eastRoad.raycast = () => {};
+  group.add(eastRoad);
+
+  // Central Word Crystal Fountain
+  const fountain = new THREE.Group();
+  fountain.position.set(0, 0, -1.6);
+  const basin = makeToonMesh(new THREE.CylinderGeometry(1.5, 1.65, 0.55, 14), '#94a3b8');
+  basin.position.y = 0.28;
+  const water = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.28, 1.28, 0.45, 14),
+    makeToonMaterial('#38bdf8'),
+  );
+  water.position.y = 0.38;
+  const pedestal = makeToonMesh(new THREE.CylinderGeometry(0.38, 0.48, 1.2, 10), '#cbd5e1');
+  pedestal.position.y = 0.9;
+  const crystal = makeToonMesh(new THREE.OctahedronGeometry(0.55, 0), '#7dd3fc', {
+    emissive: '#0284c7',
+    emissiveIntensity: 0.4,
+  });
+  crystal.position.y = 2.15;
+  fountain.add(basin, water, pedestal, crystal);
+  group.add(fountain);
+  colliders.push({ x: 0, z: -1.6, r: 1.9 });
+
+  // Adventurer's Guild Hall (west-north)
+  const guildHall = buildHouse({
+    x: -7.4,
+    z: -7.8,
+    width: 4.8,
+    height: 3.1,
+    depth: 3.8,
+    wallColor: '#f3e8d2',
+    roofColor: '#b83b45',
+    rotY: 0.3,
+  });
+  group.add(guildHall);
+  colliders.push({ x: -7.4, z: -7.8, r: 3.2 });
+
+  // Mentor's Grimoire Cottage (east-north)
+  const mentorHouse = buildHouse({
+    x: 6.4,
+    z: -10.8,
+    width: 3.8,
+    height: 2.8,
+    depth: 3.4,
+    wallColor: '#e2e8f0',
+    roofColor: '#4c3a8a',
+    rotY: -0.45,
+  });
+  group.add(mentorHouse);
+  colliders.push({ x: 6.4, z: -10.8, r: 2.7 });
+
+  // Perimeter trees framing Starting Village & forest road
+  const treeCoords = [
+    [-12.5, -11.5, 1.15],
+    [-13.2, -5.0, 1.05],
+    [-12.0, 2.0, 1.1],
+    [-10.8, 7.6, 0.95],
+    [-4.8, 9.6, 1.0],
+    [4.6, 9.8, 1.05],
+    [11.2, 7.2, 1.1],
+    [12.6, 1.2, 1.0],
+    [13.0, -4.4, 1.2],
+    [12.4, -10.2, 1.15],
+    [-5.4, -13.4, 1.05],
+    [4.8, -14.2, 1.1],
+  ];
+  for (const [tx, tz, sc] of treeCoords) {
+    group.add(buildTree(tx, tz, sc));
+    colliders.push({ x: tx, z: tz, r: 1.05 * sc });
+  }
+
+  // Destination tap marker ring
+  const tapMarkerMat = new THREE.MeshBasicMaterial({
+    color: 0xf5b942,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0,
+  });
+  const tapMarker = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.46, 20), tapMarkerMat);
+  tapMarker.rotation.x = -Math.PI / 2;
+  tapMarker.position.y = 0.045;
+  tapMarker.visible = false;
+  tapMarker.raycast = () => {};
+  group.add(tapMarker);
+
+  return {
+    group,
+    ground,
+    colliders,
+    tapMarker,
+    tapMarkerMat,
+  };
+}
