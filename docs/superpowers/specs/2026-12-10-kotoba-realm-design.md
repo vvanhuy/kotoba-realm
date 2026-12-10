@@ -164,7 +164,7 @@ Người chơi: HP 100. Thua → về làng, hồi đầy HP, giữ XP đã nh�
 ### 6.2 Công thức (THUẦN, có test)
 ```
 damage = min( base × combo × weakness × crit , ceil(0.30 × enemy.maxHp) )
-  base     = 10 + 5 × box(của từ trong câu hỏi)        // từ khó đánh mạnh hơn
+  base     = 10 + 5 × box(của từ trong câu hỏi)        // từ đã thuộc đánh mạnh hơn nhưng ít XP; từ yếu nhiều XP (đánh đổi có chủ ý)
   combo    = [1, 1, 1.5, 2, 3][min(streak, 4)]          // streak = số câu đúng liên tiếp trước câu này
   weakness = 3 nếu loại câu == enemy.weakTo, ngược lại 1
   crit     = 2 nếu trả lời trong 40% đầu thời gian giới hạn, ngược lại 1

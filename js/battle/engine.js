@@ -13,6 +13,8 @@ export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp }
   const safeStreak = Math.max(0, Math.floor(Number(streak) || 0));
   const safeMaxHp = Math.max(1, Number(maxHp) || 1);
 
+  // Intentional trade-off: mastered words deal more damage but give less XP; weak words give more XP.
+  // (Từ đã thuộc đánh mạnh hơn nhưng ít XP; từ yếu nhiều XP.)
   const base = 10 + 5 * safeBox;
   const combo = COMBO_TABLE[Math.min(safeStreak, COMBO_TABLE.length - 1)];
   const weakMult = Number(weakness) > 0 ? Number(weakness) : 1;

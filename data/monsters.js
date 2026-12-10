@@ -11,7 +11,7 @@ export const MONSTERS = {
     timeLimitMs: 8000,
     weakTo: null,
     topic: 'town',
-    topics: ['town', 'battle'],
+    topics: ['town'],
     skill: 'vocab',
     minRank: 'F',
     isBoss: false,

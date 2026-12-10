@@ -5,14 +5,14 @@ import { getMonster } from '../../data/monsters.js';
 import { audio } from '../core/audio.js';
 import { loadCards } from '../core/data.js';
 import { saveProfile } from '../core/profile.js';
-import { applyResult, levelOf, rankOf } from '../core/progression.js';
+import { applyBossClear, applyResult, levelOf, rankOf } from '../core/progression.js';
 import { getCardStat, recordAttempt } from '../core/storage.js';
 import { speak, stopSpeaking } from '../core/tts.js';
 import { esc, toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
 import { answer, createBattle } from './engine.js';
 import {
-  isOrderCorrect,
+  isAnswerCorrect,
   makeMeaningQuestion,
   makeOrderQuestion,
   makeTalkQuestion,
@@ -27,7 +27,9 @@ const TEXT = {
   hpLabel: 'HP',
   comboSuffix: ' 連擊',
   retreatBtn: '撤退',
-  retreatConfirm: '確認撤退？',
+  retreatConfirm: '確定要撤退回起始之村嗎？',
+  retreatCancel: '取消',
+  retreatOk: '確認撤退',
   hintBtn: '提示',
   hintScrollsLeft: '提示卷',
   noScrolls: '提示卷已用完',
@@ -206,7 +208,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let totalGainedXp = 0;
   let didLevelUp = false;
   let didRankUp = false;
-  let bossFirstClear = false;
+  let bossClearReward = null;
   let lastCardId = null;
 
   let currentQuestion = null;
@@ -218,7 +220,14 @@ export function openBattle(monsterId, profile, options = {}) {
   let placedOrderIndices = [];
   let isResolved = false;
   let confirmRetreat = false;
+  let retreatArmedAt = 0;
+  let hintLocked = false;
+  let inputUnlockedAt = 0;
   let closed = false;
+
+  const HINT_COOLDOWN_MS = 350;
+  const RETREAT_ARM_MS = 450;
+  const NEW_QUESTION_GUARD_MS = 280;
 
   let timerInterval = null;
   const pendingTimers = new Set();
@@ -281,6 +290,8 @@ export function openBattle(monsterId, profile, options = {}) {
     placedOrderIndices = [];
     isResolved = false;
     confirmRetreat = false;
+    retreatArmedAt = 0;
+    hintLocked = false;
 
     if (cfg.questionType === 'meaning') {
       currentCard = pickNonRepeatingCard(allCards, {
@@ -428,7 +439,7 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   function triggerUseHint() {
-    if (isResolved || !currentQuestion) return;
+    if (isResolved || !currentQuestion || hintLocked || performance.now() < inputUnlockedAt) return;
     if (hintLevel >= 3) {
       toast(TEXT.maxHintReached);
       return;
@@ -463,9 +474,21 @@ export function openBattle(monsterId, profile, options = {}) {
       hintBox.hidden = false;
     }
     const hintBtn = container.querySelector('#kr-hint-btn');
+    const exhausted = hintLevel >= 3 || workingProfile.hintScrolls <= 0;
     if (hintBtn) {
       hintBtn.textContent = `📜 ${TEXT.hintBtn} Lv.${Math.min(3, hintLevel + 1)}（${TEXT.hintScrollsLeft} ${workingProfile.hintScrolls}）`;
-      hintBtn.disabled = hintLevel >= 3 || workingProfile.hintScrolls <= 0;
+      hintBtn.disabled = true;
+    }
+
+    if (!exhausted) {
+      hintLocked = true;
+      schedule(() => {
+        hintLocked = false;
+        const btn = container.querySelector('#kr-hint-btn');
+        if (btn && !isResolved) {
+          btn.disabled = hintLevel >= 3 || workingProfile.hintScrolls <= 0;
+        }
+      }, HINT_COOLDOWN_MS);
     }
 
     if (eliminatedTalkIndex >= 0) {
@@ -506,14 +529,12 @@ export function openBattle(monsterId, profile, options = {}) {
     });
     battleState = nextState;
 
-    const attemptCorrect = hintLevel >= 3 ? false : correct;
     recordAttempt(workingProfile.id, {
       cardId: currentCard?.id ?? null,
       type: currentQuestion.type,
-      correct: attemptCorrect,
+      correct,
       hintLevel,
       monsterId: monster.id,
-      ...(hintLevel >= 3 ? { markedReview: true } : {}),
     });
 
     const skill = SKILL_BY_TYPE[currentQuestion.type] || monster.skill || 'vocab';
@@ -525,20 +546,22 @@ export function openBattle(monsterId, profile, options = {}) {
     });
     workingProfile = prog.profile;
     totalGainedXp += prog.gainedXp;
+    let turnRankUp = prog.rankUp;
     if (prog.levelUp) didLevelUp = true;
     if (prog.rankUp) didRankUp = true;
 
     if (battleState.status === 'win' && monster.isBoss) {
-      if (!workingProfile.bossesDefeated.includes(monster.id)) {
-        bossFirstClear = true;
-        const prevRank = rankOf(workingProfile.xp, workingProfile.bossesDefeated);
-        workingProfile = {
-          ...workingProfile,
-          bossesDefeated: [...workingProfile.bossesDefeated, monster.id],
-          hintScrolls: (workingProfile.hintScrolls || 0) + (monster.rewards?.hintScrolls || 3),
+      const bossRes = applyBossClear(workingProfile, monster);
+      workingProfile = bossRes.profile;
+      if (bossRes.firstClear) {
+        bossClearReward = {
+          title: bossRes.title,
+          hintScrollsGained: bossRes.hintScrollsGained,
         };
-        const nextRank = rankOf(workingProfile.xp, workingProfile.bossesDefeated);
-        if (nextRank !== prevRank) didRankUp = true;
+      }
+      if (bossRes.rankUp) {
+        didRankUp = true;
+        turnRankUp = true;
       }
     }
 
@@ -559,7 +582,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (events.includes('heal')) {
       schedule(() => audio.sfx('heal'), 160);
     }
-    if (prog.levelUp || prog.rankUp) {
+    if (prog.levelUp || turnRankUp) {
       schedule(() => audio.sfx('levelup'), 260);
     }
 
@@ -693,7 +716,7 @@ export function openBattle(monsterId, profile, options = {}) {
     } else {
       const givenCard =
         currentQuestion.type === 'meaning' && typeof givenValue === 'string'
-          ? allCards.find((c) => c.word.toLowerCase() === givenValue.toLowerCase()) || null
+          ? allCards.find((c) => typeof c.word === 'string' && c.word.toLowerCase() === givenValue.toLowerCase()) || null
           : null;
       const fallbackText = buildFallbackExplanation({
         question: currentQuestion,
@@ -756,13 +779,21 @@ export function openBattle(monsterId, profile, options = {}) {
       speak(speakTarget);
     });
 
+    let proceeded = false;
     const proceed = () => {
+      if (proceeded || closed) return;
+      proceeded = true;
       audio.sfx('click');
-      if (battleFinished) {
-        renderResultScreen();
-      } else {
-        buildNextQuestion();
-        renderBattleView();
+      try {
+        if (battleFinished) {
+          renderResultScreen();
+        } else {
+          buildNextQuestion();
+          renderBattleView();
+        }
+      } catch (err) {
+        toast(err?.message || TEXT.questionError);
+        closeOverlay('error');
       }
     };
 
@@ -829,7 +860,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     trayEl.querySelectorAll('[data-placed-pos]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (isResolved) return;
+        if (isResolved || performance.now() < inputUnlockedAt) return;
         const pos = Number(btn.dataset.placedPos);
         if (Number.isInteger(pos) && pos >= 0 && pos < placedOrderIndices.length) {
           audio.sfx('click');
@@ -841,7 +872,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     bankEl.querySelectorAll('[data-bank-index]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (isResolved) return;
+        if (isResolved || performance.now() < inputUnlockedAt) return;
         const idx = Number(btn.dataset.bankIndex);
         if (Number.isInteger(idx) && !placedOrderIndices.includes(idx)) {
           audio.sfx('click');
@@ -1037,6 +1068,14 @@ export function openBattle(monsterId, profile, options = {}) {
               </button>
             </div>
 
+            <div class="battle-retreat-confirm" id="kr-retreat-confirm" hidden>
+              <span class="battle-retreat-confirm-text">${esc(TEXT.retreatConfirm)}</span>
+              <div class="battle-retreat-confirm-actions">
+                <button type="button" class="btn-ghost" id="kr-retreat-cancel">${esc(TEXT.retreatCancel)}</button>
+                <button type="button" class="btn-danger" id="kr-retreat-ok" disabled>${esc(TEXT.retreatOk)}</button>
+              </div>
+            </div>
+
             <div class="battle-hints-box" id="kr-battle-hints" hidden></div>
 
             <div class="battle-question-area">
@@ -1053,28 +1092,58 @@ export function openBattle(monsterId, profile, options = {}) {
     const playerNameEl = container.querySelector('#kr-battle-player-name');
     if (playerNameEl) playerNameEl.textContent = workingProfile.name;
 
+    inputUnlockedAt = performance.now() + NEW_QUESTION_GUARD_MS;
+
     // Bind toolbar buttons
     container.querySelector('#kr-hint-btn')?.addEventListener('click', triggerUseHint);
 
     const retreatBtn = container.querySelector('#kr-retreat-btn');
+    const retreatBar = container.querySelector('#kr-retreat-confirm');
+    const retreatCancel = container.querySelector('#kr-retreat-cancel');
+    const retreatOk = container.querySelector('#kr-retreat-ok');
+
+    const hideRetreatConfirm = () => {
+      confirmRetreat = false;
+      retreatArmedAt = 0;
+      if (retreatBar) retreatBar.hidden = true;
+      if (retreatOk) retreatOk.disabled = true;
+    };
+
     retreatBtn?.addEventListener('click', () => {
       audio.sfx('click');
-      if (!confirmRetreat) {
-        confirmRetreat = true;
-        retreatBtn.textContent = TEXT.retreatConfirm;
-        retreatBtn.classList.remove('btn-ghost');
-        retreatBtn.classList.add('btn-danger');
-      } else {
-        closeOverlay('retreat');
+      if (confirmRetreat) {
+        hideRetreatConfirm();
+        return;
       }
+      confirmRetreat = true;
+      retreatArmedAt = performance.now() + RETREAT_ARM_MS;
+      if (retreatBar) retreatBar.hidden = false;
+      if (retreatOk) retreatOk.disabled = true;
+      schedule(() => {
+        if (confirmRetreat && retreatOk) {
+          retreatOk.disabled = false;
+        }
+      }, RETREAT_ARM_MS);
+    });
+
+    retreatCancel?.addEventListener('click', () => {
+      audio.sfx('click');
+      hideRetreatConfirm();
+    });
+
+    retreatOk?.addEventListener('click', () => {
+      if (!confirmRetreat || performance.now() < retreatArmedAt) return;
+      audio.sfx('click');
+      closeOverlay('retreat');
     });
 
     // Bind question interactions
     if (currentQuestion.type === 'meaning' || currentQuestion.type === 'talk') {
       container.querySelectorAll('.battle-option-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (isResolved || performance.now() < inputUnlockedAt) return;
           const val = btn.dataset.optionValue;
-          const isCorrect = val === currentQuestion.answer;
+          const isCorrect = isAnswerCorrect(currentQuestion, val);
           handleSubmission(isCorrect, val);
         });
       });
@@ -1086,16 +1155,16 @@ export function openBattle(monsterId, profile, options = {}) {
       renderOrderControls();
 
       container.querySelector('#kr-order-clear')?.addEventListener('click', () => {
-        if (isResolved) return;
+        if (isResolved || performance.now() < inputUnlockedAt) return;
         audio.sfx('click');
         placedOrderIndices = [];
         renderOrderControls();
       });
 
       container.querySelector('#kr-order-submit')?.addEventListener('click', () => {
-        if (isResolved) return;
+        if (isResolved || performance.now() < inputUnlockedAt) return;
         const chosenTokens = placedOrderIndices.map((i) => currentQuestion.tokens[i]);
-        const isCorrect = isOrderCorrect(chosenTokens, currentQuestion.answer);
+        const isCorrect = isAnswerCorrect(currentQuestion, chosenTokens);
         const givenSentence = `${chosenTokens.join(' ')}${currentQuestion.ending || ''}`;
         handleSubmission(isCorrect, givenSentence);
       });
@@ -1133,8 +1202,8 @@ export function openBattle(monsterId, profile, options = {}) {
               : ''
           }
           ${
-            bossFirstClear
-              ? `<div class="battle-milestone is-boss">👑 ${esc(TEXT.bossRewardPrefix)}「${esc(monster.rewards?.title || '見習言靈師')}」｜${esc(TEXT.bossScrollReward)}${monster.rewards?.hintScrolls || 3}</div>`
+            bossClearReward
+              ? `<div class="battle-milestone is-boss">👑 ${esc(TEXT.bossRewardPrefix)}「${esc(bossClearReward.title)}」｜${esc(TEXT.bossScrollReward)}${bossClearReward.hintScrollsGained}</div>`
               : ''
           }
 
