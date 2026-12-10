@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>言靈之境 Kotoba Realm</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "@wllama/wllama": "./vendor/wllama/esm/index.js"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/screens.css" />
+</head>
+<body>
+  <canvas id="world-canvas" class="world-canvas" aria-label="言靈之境 3D 世界" hidden></canvas>
+  <div id="hud-root" class="hud-root" hidden></div>
+  <div id="screen-root" class="screen-root"></div>
+  <div id="overlay-root" class="overlay-root" hidden></div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
