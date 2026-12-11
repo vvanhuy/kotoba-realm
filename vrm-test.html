@@ -113,6 +113,81 @@
       font-size: 0.75rem;
     }
 
+    .action-bar {
+      position: fixed;
+      left: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: calc(100vw - 24px);
+      padding: 8px;
+      border-radius: 12px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(6px);
+    }
+
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(38, 43, 54, 0.9);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+    }
+
+    .action-btn:hover:not(:disabled) {
+      background: rgba(56, 65, 82, 0.95);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .action-btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .action-btn.is-active {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: #38bdf8;
+      color: #e0f2fe;
+    }
+
+    .action-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .action-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .action-btn.is-active .action-key {
+      background: rgba(56, 189, 248, 0.35);
+      color: #e0f2fe;
+    }
+
     .error-box {
       position: fixed;
       left: 50%;
@@ -169,11 +244,28 @@
       <dd id="val-model">--</dd>
       <dt id="label-vrm">格式</dt>
       <dd id="val-vrm">--</dd>
+      <dt id="label-action">動作</dt>
+      <dd id="val-action">--</dd>
       <dt id="label-status">狀態</dt>
       <dd id="val-status" class="status-loading">初始化中…</dd>
     </dl>
-    <p class="hud-hint" id="hud-hint">左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移</p>
+    <p class="hud-hint" id="hud-hint">左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移 · 鍵盤 1–4 測試動作</p>
   </aside>
+
+  <nav class="action-bar" id="action-bar" aria-label="角色動作測試">
+    <button type="button" class="action-btn" data-action="cast" data-key="1" disabled>
+      <span class="action-key">1</span><span class="action-label">施法</span>
+    </button>
+    <button type="button" class="action-btn" data-action="hit" data-key="2" disabled>
+      <span class="action-key">2</span><span class="action-label">受擊</span>
+    </button>
+    <button type="button" class="action-btn" data-action="dodge" data-key="3" disabled>
+      <span class="action-key">3</span><span class="action-label">閃避</span>
+    </button>
+    <button type="button" class="action-btn" data-action="victory" data-key="4" disabled>
+      <span class="action-key">4</span><span class="action-label">勝利</span>
+    </button>
+  </nav>
 
   <section id="error-box" class="error-box" role="alert" hidden>
     <h2 id="error-title" class="error-title">載入失敗</h2>
@@ -209,8 +301,23 @@
       labelPoly: '多邊形數',
       labelModel: '模型',
       labelVrm: '格式',
+      labelAction: '動作',
       labelStatus: '狀態',
-      hint: '左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移',
+      hint: '左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移 · 鍵盤 1–4 測試動作',
+      actionBarAria: '角色動作測試',
+      actions: {
+        idle: '待機 (idle)',
+        cast: '施法 (cast)',
+        hit: '受擊 (hit)',
+        dodge: '閃避 (dodge)',
+        victory: '勝利 (victory)',
+      },
+      actionButtons: {
+        cast: '施法',
+        hit: '受擊',
+        dodge: '閃避',
+        victory: '勝利',
+      },
       statusInit: '初始化中…',
       statusLoading: '載入中…',
       statusLoaded: '已載入',
@@ -236,7 +343,10 @@
     const valPoly = document.getElementById('val-poly');
     const valModel = document.getElementById('val-model');
     const valVrm = document.getElementById('val-vrm');
+    const valAction = document.getElementById('val-action');
     const valStatus = document.getElementById('val-status');
+    const actionBar = document.getElementById('action-bar');
+    const actionButtons = Array.from(document.querySelectorAll('.action-btn'));
     const errorBox = document.getElementById('error-box');
     const errorTitle = document.getElementById('error-title');
     const errorMsg = document.getElementById('error-msg');
@@ -248,9 +358,25 @@
     document.getElementById('label-poly').textContent = TEXT.labelPoly;
     document.getElementById('label-model').textContent = TEXT.labelModel;
     document.getElementById('label-vrm').textContent = TEXT.labelVrm;
+    document.getElementById('label-action').textContent = TEXT.labelAction;
     document.getElementById('label-status').textContent = TEXT.labelStatus;
     document.getElementById('hud-hint').textContent = TEXT.hint;
+    actionBar.setAttribute('aria-label', TEXT.actionBarAria);
+    actionButtons.forEach((btn) => {
+      const name = btn.dataset.action;
+      const labelEl = btn.querySelector('.action-label');
+      if (labelEl && TEXT.actionButtons[name]) {
+        labelEl.textContent = TEXT.actionButtons[name];
+      }
+    });
     errorTitle.textContent = TEXT.errTitle;
+
+    function updateActionHud(actionName) {
+      valAction.textContent = TEXT.actions[actionName] || actionName || '--';
+      actionButtons.forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.action === actionName);
+      });
+    }
 
     function setStatus(text, kind) {
       valStatus.textContent = text;
@@ -361,19 +487,22 @@
       let OrbitControls;
       let VRMLoaderPlugin;
       let VRMUtils;
+      let createHeroAnimator;
 
       try {
-        const [threeMod, gltfMod, orbitMod, vrmMod] = await Promise.all([
+        const [threeMod, gltfMod, orbitMod, vrmMod, animMod] = await Promise.all([
           import('three'),
           import('three/addons/loaders/GLTFLoader.js'),
           import('three/addons/controls/OrbitControls.js'),
           import('@pixiv/three-vrm'),
+          import('./js/three-d/hero-animator.js'),
         ]);
         THREE = threeMod;
         GLTFLoader = gltfMod.GLTFLoader;
         OrbitControls = orbitMod.OrbitControls;
         VRMLoaderPlugin = vrmMod.VRMLoaderPlugin;
         VRMUtils = vrmMod.VRMUtils;
+        createHeroAnimator = animMod.createHeroAnimator;
       } catch (err) {
         showError(TEXT.errModuleImport, err);
         return;
@@ -427,6 +556,37 @@
       scene.add(dirLight);
 
       let currentVrm = null;
+      let currentAnimator = null;
+
+      function triggerAction(actionName) {
+        if (!currentAnimator) return;
+        currentAnimator.play(actionName).catch((err) => {
+          console.error('[vrm-test]', err);
+        });
+      }
+
+      const KEY_TO_ACTION = {
+        1: 'cast',
+        2: 'hit',
+        3: 'dodge',
+        4: 'victory',
+      };
+
+      actionButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          triggerAction(btn.dataset.action);
+        });
+      });
+
+      window.addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const tag = event.target && event.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const action = KEY_TO_ACTION[event.key];
+        if (!action) return;
+        event.preventDefault();
+        triggerAction(action);
+      });
 
       window.addEventListener('resize', () => {
         const w = window.innerWidth;
@@ -446,6 +606,9 @@
         const rawDelta = clock.getDelta();
         const delta = Math.min(rawDelta, 0.1);
 
+        if (currentAnimator) {
+          currentAnimator.update(delta);
+        }
         if (currentVrm) {
           currentVrm.update(delta);
         }
@@ -486,6 +649,14 @@
 
           scene.add(vrm.scene);
           currentVrm = vrm;
+          currentAnimator = createHeroAnimator(vrm, {
+            onStateChange: updateActionHud,
+          });
+          vrm.update(0);
+          updateActionHud(currentAnimator.current);
+          actionButtons.forEach((btn) => {
+            btn.disabled = false;
+          });
 
           const metaVer = vrm.meta && vrm.meta.metaVersion;
           valVrm.textContent = metaVer === '0'

@@ -1,0 +1,647 @@
+// Procedural VRM hero animator (pure JS, no DOM or Three.js imports).
+// All poses are authored in VRM 1.0 normalized bone space (+Z forward, +Y up, +X left)
+// and mirrored automatically around Y for VRM 0.x models.
+
+export const ANIMATION_NAMES = Object.freeze([
+  'idle',
+  'cast',
+  'hit',
+  'dodge',
+  'victory',
+]);
+
+export const POSE = {
+  // Transition blend window when switching actions mid-flight
+  blendSec: 0.06,
+
+  // Resting pose from T-pose (~70 deg arm drop + relaxed elbow bend)
+  rest: {
+    upperArmZ: 1.22, // ~70 deg (left: -val, right: +val)
+    upperArmX: 0.06,
+    lowerArmY: 0.22, // slight forward elbow bend (left: -val, right: +val)
+    lowerArmZ: 0.08, // subtle forearm hang (left: -val, right: +val)
+    shoulderZ: 0.05, // gentle shoulder drop (left: -val, right: +val)
+  },
+
+  // Looping idle breathing, hips bob, and random blinking
+  idle: {
+    breathHz: 0.25,
+    spineBreathX: 0.025,
+    chestBreathX: 0.035,
+    headCounterX: -0.02,
+    armBreathZ: 0.025,
+    hipsBobY: 0.012,
+    blinkMinSec: 2,
+    blinkMaxSec: 5,
+    blinkDurationSec: 0.15,
+  },
+
+  // Spell cast: lean forward, right arm thrust forward, lunge +0.6, brief angry
+  cast: {
+    durationSec: 0.7,
+    attack: 0.34,
+    hold: 0.22,
+    release: 0.44,
+    lungeZ: 0.6,
+    hipsDropY: -0.04,
+    spineLeanX: 0.2,
+    chestLeanX: 0.18,
+    chestTwistY: 0.22,
+    headCounterX: -0.15,
+    rightUpperArmX: -0.1,
+    rightUpperArmY: 1.3,
+    rightUpperArmZ: 0.05,
+    rightLowerArmY: 0.12,
+    leftUpperArmY: 0.25,
+    leftUpperArmZ: -1.05,
+    leftLowerArmY: -0.45,
+    expressionWeight: 0.9,
+  },
+
+  // Take damage: recoil backward + arch back, brief sad
+  hit: {
+    durationSec: 0.55,
+    attack: 0.24,
+    hold: 0.16,
+    release: 0.6,
+    knockbackZ: -0.35,
+    hipsDropY: -0.03,
+    spineArchX: -0.22,
+    chestArchX: -0.24,
+    headSnapX: -0.2,
+    upperArmFlinchZ: 0.75, // raised outward from rest (left: -val, right: +val)
+    upperArmFlinchY: 0.25, // pulled slightly back (left: +val, right: -val)
+    lowerArmFlinchY: 0.55, // elbows pulled in (left: -val, right: +val)
+    expressionWeight: 0.95,
+  },
+
+  // Sidestep dodge: lateral shift ~0.8 along dir (+1 | -1) + body lean
+  dodge: {
+    durationSec: 0.6,
+    attack: 0.32,
+    hold: 0.2,
+    release: 0.48,
+    sidestepX: 0.8,
+    hipsDropY: -0.06,
+    hipsTiltZ: 0.12,
+    spineLeanX: 0.12,
+    spineTiltZ: 0.18,
+    chestTiltZ: 0.16,
+    chestTwistY: 0.18,
+    headCounterZ: 0.12,
+    upperArmTuckZ: 1.0,
+    lowerArmTuckY: 0.5,
+  },
+
+  // Victory: joyful raise of both arms + happy expression
+  victory: {
+    durationSec: 0.8,
+    attack: 0.34,
+    hold: 0.36,
+    release: 0.3,
+    hopY: 0.12,
+    hopEndProgress: 0.68,
+    chestLiftX: -0.1,
+    headTiltZ: 0.08,
+    headLiftX: -0.06,
+    upperArmRaiseZ: 0.75,  // raised above T-pose (left: +val, right: -val)
+    upperArmForwardY: 0.2, // angled slightly forward (left: -val, right: +val)
+    lowerArmBendY: 0.35,   // relaxed elbow bend (left: -val, right: +val)
+    expressionWeight: 1.0,
+  },
+};
+
+const BONE_NAMES = Object.freeze([
+  'hips',
+  'spine',
+  'chest',
+  'head',
+  'leftShoulder',
+  'rightShoulder',
+  'leftUpperArm',
+  'rightUpperArm',
+  'leftLowerArm',
+  'rightLowerArm',
+]);
+
+const ACTION_EXPRESSIONS = Object.freeze(['angry', 'sad', 'happy']);
+const ONE_SHOT_ACTIONS = new Set(['cast', 'hit', 'dodge', 'victory']);
+
+// --- Pure easing & interpolation helpers ---
+
+export function clamp01(t) {
+  if (!Number.isFinite(t)) return 0;
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t;
+}
+
+export function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+export function easeOutCubic(t) {
+  const u = 1 - clamp01(t);
+  return 1 - u * u * u;
+}
+
+export function easeInOutCubic(t) {
+  const x = clamp01(t);
+  return x < 0.5
+    ? 4 * x * x * x
+    : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutBack(t) {
+  const x = clamp01(t);
+  if (x === 0) return 0;
+  if (x === 1) return 1;
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const u = x - 1;
+  return 1 + c3 * u * u * u + c1 * u * u;
+}
+
+export function easeInOutSine(t) {
+  const x = clamp01(t);
+  return (1 - Math.cos(Math.PI * x)) / 2;
+}
+
+/**
+ * Envelope curve mapping progress t in [0, 1] to 0 -> 1 -> 1 -> 0 across
+ * attack, hold, and release proportions.
+ */
+export function phaseCurve(
+  t,
+  {
+    attack = 0.3,
+    hold = 0.2,
+    release = 0.5,
+    attackEase = easeOutCubic,
+    releaseEase = easeInOutCubic,
+  } = {},
+) {
+  const x = clamp01(t);
+  if (x <= 0 || x >= 1) return 0;
+
+  const total = attack + hold + release;
+  const aEnd = total > 0 ? attack / total : 0.3;
+  const hEnd = total > 0 ? (attack + hold) / total : 0.5;
+
+  if (x < aEnd) {
+    return aEnd > 0 ? attackEase(x / aEnd) : 1;
+  }
+  if (x <= hEnd) {
+    return 1;
+  }
+  const rSpan = 1 - hEnd;
+  if (rSpan <= 0) return 0;
+  return 1 - releaseEase((x - hEnd) / rSpan);
+}
+
+function vec3(x = 0, y = 0, z = 0) {
+  return { x, y, z };
+}
+
+export function lerpVec3(a, b, t) {
+  return {
+    x: lerp(a.x, b.x, t),
+    y: lerp(a.y, b.y, t),
+    z: lerp(a.z, b.z, t),
+  };
+}
+
+function createZeroPose() {
+  const bones = {};
+  for (const name of BONE_NAMES) {
+    bones[name] = vec3(0, 0, 0);
+  }
+  return { hipsPos: vec3(0, 0, 0), bones };
+}
+
+export function clonePose(pose) {
+  const bones = {};
+  for (const name of Object.keys(pose.bones)) {
+    const b = pose.bones[name];
+    bones[name] = vec3(b.x, b.y, b.z);
+  }
+  return {
+    hipsPos: vec3(pose.hipsPos.x, pose.hipsPos.y, pose.hipsPos.z),
+    bones,
+  };
+}
+
+export function lerpPose(poseA, poseB, t) {
+  const keys = new Set([
+    ...Object.keys(poseA.bones || {}),
+    ...Object.keys(poseB.bones || {}),
+  ]);
+  const bones = {};
+  const zero = vec3(0, 0, 0);
+  for (const name of keys) {
+    bones[name] = lerpVec3(
+      poseA.bones[name] || zero,
+      poseB.bones[name] || zero,
+      t,
+    );
+  }
+  return {
+    hipsPos: lerpVec3(poseA.hipsPos || zero, poseB.hipsPos || zero, t),
+    bones,
+  };
+}
+
+/**
+ * Convert a VRM 1.0 pose (+Z forward) for VRM 0.x (-Z forward) by conjugating
+ * with a 180-degree Y rotation: flip X and Z translations/rotations, keep Y.
+ */
+export function applyForwardSign(pose, forwardSign = 1) {
+  const s = forwardSign < 0 ? -1 : 1;
+  if (s === 1) return clonePose(pose);
+
+  const bones = {};
+  for (const name of Object.keys(pose.bones)) {
+    const b = pose.bones[name];
+    bones[name] = vec3(b.x * s || 0, b.y, b.z * s || 0);
+  }
+  return {
+    hipsPos: vec3(pose.hipsPos.x * s || 0, pose.hipsPos.y, pose.hipsPos.z * s || 0),
+    bones,
+  };
+}
+
+// --- Pure blink helpers ---
+
+export function nextBlinkDelay(rng = Math.random) {
+  const min = POSE.idle.blinkMinSec;
+  const max = POSE.idle.blinkMaxSec;
+  return min + clamp01(rng()) * (max - min);
+}
+
+export function sampleBlinkWeight(elapsedSec, durationSec = POSE.idle.blinkDurationSec) {
+  if (durationSec <= 0 || elapsedSec <= 0 || elapsedSec >= durationSec) return 0;
+  const t = elapsedSec / durationSec;
+  // Close quickly (~40%), reopen smoothly (~60%)
+  if (t < 0.4) {
+    return easeOutCubic(t / 0.4);
+  }
+  return 1 - easeInOutSine((t - 0.4) / 0.6);
+}
+
+// --- Pure pose samplers ---
+
+export function sampleIdlePose(elapsedSec = 0) {
+  const pose = createZeroPose();
+  const breath = Math.sin(2 * Math.PI * POSE.idle.breathHz * elapsedSec);
+  const r = POSE.rest;
+  const id = POSE.idle;
+
+  pose.hipsPos.y = breath * id.hipsBobY;
+
+  pose.bones.spine.x = breath * id.spineBreathX;
+  pose.bones.chest.x = breath * id.chestBreathX;
+  pose.bones.head.x = breath * id.headCounterX;
+
+  pose.bones.leftShoulder.z = -r.shoulderZ;
+  pose.bones.rightShoulder.z = r.shoulderZ;
+
+  pose.bones.leftUpperArm.x = r.upperArmX;
+  pose.bones.leftUpperArm.z = -r.upperArmZ + breath * id.armBreathZ;
+  pose.bones.rightUpperArm.x = r.upperArmX;
+  pose.bones.rightUpperArm.z = r.upperArmZ - breath * id.armBreathZ;
+
+  pose.bones.leftLowerArm.y = -r.lowerArmY;
+  pose.bones.leftLowerArm.z = -r.lowerArmZ;
+  pose.bones.rightLowerArm.y = r.lowerArmY;
+  pose.bones.rightLowerArm.z = r.lowerArmZ;
+
+  return pose;
+}
+
+function buildActionTarget(actionName, idlePose, options = {}) {
+  const target = clonePose(idlePose);
+
+  if (actionName === 'cast') {
+    const c = POSE.cast;
+    target.hipsPos.z = c.lungeZ;
+    target.hipsPos.y = c.hipsDropY;
+    target.bones.spine.x = c.spineLeanX;
+    target.bones.chest.x = c.chestLeanX;
+    target.bones.chest.y = c.chestTwistY;
+    target.bones.head.x = c.headCounterX;
+
+    target.bones.rightUpperArm.x = c.rightUpperArmX;
+    target.bones.rightUpperArm.y = c.rightUpperArmY;
+    target.bones.rightUpperArm.z = c.rightUpperArmZ;
+    target.bones.rightLowerArm.y = c.rightLowerArmY;
+    target.bones.rightLowerArm.z = 0;
+
+    target.bones.leftUpperArm.y = c.leftUpperArmY;
+    target.bones.leftUpperArm.z = c.leftUpperArmZ;
+    target.bones.leftLowerArm.y = c.leftLowerArmY;
+    return target;
+  }
+
+  if (actionName === 'hit') {
+    const h = POSE.hit;
+    target.hipsPos.z = h.knockbackZ;
+    target.hipsPos.y = h.hipsDropY;
+    target.bones.spine.x = h.spineArchX;
+    target.bones.chest.x = h.chestArchX;
+    target.bones.head.x = h.headSnapX;
+
+    target.bones.leftUpperArm.z = -h.upperArmFlinchZ;
+    target.bones.leftUpperArm.y = h.upperArmFlinchY;
+    target.bones.rightUpperArm.z = h.upperArmFlinchZ;
+    target.bones.rightUpperArm.y = -h.upperArmFlinchY;
+
+    target.bones.leftLowerArm.y = -h.lowerArmFlinchY;
+    target.bones.rightLowerArm.y = h.lowerArmFlinchY;
+    return target;
+  }
+
+  if (actionName === 'dodge') {
+    const d = POSE.dodge;
+    const dir = options.dir < 0 ? -1 : 1;
+    target.hipsPos.x = dir * d.sidestepX;
+    target.hipsPos.y = d.hipsDropY;
+
+    // Rotating around +Z by negative angle leans +Y toward +X (into dir)
+    target.bones.hips.z = -dir * d.hipsTiltZ;
+    target.bones.spine.x = d.spineLeanX;
+    target.bones.spine.z = -dir * d.spineTiltZ;
+    target.bones.chest.z = -dir * d.chestTiltZ;
+    target.bones.chest.y = -dir * d.chestTwistY;
+    target.bones.head.z = dir * d.headCounterZ;
+
+    target.bones.leftUpperArm.z = -d.upperArmTuckZ;
+    target.bones.rightUpperArm.z = d.upperArmTuckZ;
+    target.bones.leftLowerArm.y = -d.lowerArmTuckY;
+    target.bones.rightLowerArm.y = d.lowerArmTuckY;
+    return target;
+  }
+
+  if (actionName === 'victory') {
+    const v = POSE.victory;
+    target.bones.chest.x = v.chestLiftX;
+    target.bones.head.x = v.headLiftX;
+    target.bones.head.z = v.headTiltZ;
+
+    target.bones.leftUpperArm.z = v.upperArmRaiseZ;
+    target.bones.leftUpperArm.y = -v.upperArmForwardY;
+    target.bones.rightUpperArm.z = -v.upperArmRaiseZ;
+    target.bones.rightUpperArm.y = v.upperArmForwardY;
+
+    target.bones.leftLowerArm.y = -v.lowerArmBendY;
+    target.bones.leftLowerArm.z = 0;
+    target.bones.rightLowerArm.y = v.lowerArmBendY;
+    target.bones.rightLowerArm.z = 0;
+    return target;
+  }
+
+  return target;
+}
+
+export function sampleActionPose(actionName, progress, idlePose, options = {}) {
+  const expressions = { angry: 0, sad: 0, happy: 0 };
+  const t = clamp01(progress);
+
+  if (!ONE_SHOT_ACTIONS.has(actionName)) {
+    return { pose: clonePose(idlePose), expressions };
+  }
+
+  const cfg = POSE[actionName];
+  const weight = phaseCurve(t, {
+    attack: cfg.attack,
+    hold: cfg.hold,
+    release: cfg.release,
+    attackEase: actionName === 'victory' ? easeOutBack : easeOutCubic,
+    releaseEase: easeInOutCubic,
+  });
+
+  // Clamp expression weight separately so easeOutBack overshoot stays in [0, 1]
+  const exprCurve = clamp01(
+    phaseCurve(t, {
+      attack: cfg.attack,
+      hold: cfg.hold,
+      release: cfg.release,
+      attackEase: easeOutCubic,
+      releaseEase: easeInOutSine,
+    }),
+  );
+
+  const target = buildActionTarget(actionName, idlePose, options);
+  const pose = lerpPose(idlePose, target, weight);
+
+  if (actionName === 'victory') {
+    const hopSpan = cfg.hopEndProgress || 0.68;
+    const hop = t > 0 && t < hopSpan ? Math.sin(Math.PI * (t / hopSpan)) * cfg.hopY : 0;
+    pose.hipsPos.y = idlePose.hipsPos.y + hop;
+    expressions.happy = exprCurve * cfg.expressionWeight;
+  } else if (actionName === 'cast') {
+    expressions.angry = exprCurve * cfg.expressionWeight;
+  } else if (actionName === 'hit') {
+    expressions.sad = exprCurve * cfg.expressionWeight;
+  }
+
+  return { pose, expressions };
+}
+
+// --- VRM application helpers ---
+
+function setVec3(target, x, y, z) {
+  if (!target) return;
+  if (typeof target.set === 'function') {
+    target.set(x, y, z);
+  } else {
+    target.x = x;
+    target.y = y;
+    target.z = z;
+  }
+}
+
+function resolveBones(vrm) {
+  const map = {};
+  const humanoid = vrm && vrm.humanoid;
+  if (!humanoid || typeof humanoid.getNormalizedBoneNode !== 'function') {
+    return map;
+  }
+  for (const name of BONE_NAMES) {
+    map[name] = humanoid.getNormalizedBoneNode(name) || null;
+  }
+  return map;
+}
+
+// --- Stateful animator factory ---
+
+export function createHeroAnimator(vrm, options = {}) {
+  const rng = typeof options.rng === 'function' ? options.rng : Math.random;
+  const onStateChange = typeof options.onStateChange === 'function' ? options.onStateChange : null;
+
+  const forwardSign = vrm && vrm.meta && vrm.meta.metaVersion === '0' ? -1 : 1;
+  const bones = resolveBones(vrm);
+  const hipsRest = bones.hips && bones.hips.position
+    ? vec3(bones.hips.position.x, bones.hips.position.y, bones.hips.position.z)
+    : vec3(0, 0, 0);
+
+  let idleElapsed = 0;
+  let blinkCountdown = nextBlinkDelay(rng);
+  let blinkElapsed = -1;
+
+  let active = null; // { name, elapsed, duration, options, resolve, blendFrom, blendElapsed }
+  let lastPose = sampleIdlePose(0);
+  let lastStateName = 'idle';
+
+  function notifyState(nextName) {
+    if (nextName === lastStateName) return;
+    lastStateName = nextName;
+    if (onStateChange) onStateChange(nextName);
+  }
+
+  function applyPose(pose, expressions, blinkWeight) {
+    const oriented = applyForwardSign(pose, forwardSign);
+
+    for (const name of BONE_NAMES) {
+      const node = bones[name];
+      const rot = oriented.bones[name];
+      if (node && node.rotation && rot) {
+        setVec3(node.rotation, rot.x, rot.y, rot.z);
+      }
+    }
+
+    if (bones.hips && bones.hips.position) {
+      setVec3(
+        bones.hips.position,
+        hipsRest.x + oriented.hipsPos.x,
+        hipsRest.y + oriented.hipsPos.y,
+        hipsRest.z + oriented.hipsPos.z,
+      );
+    }
+
+    const exprMgr = vrm && vrm.expressionManager;
+    if (exprMgr && typeof exprMgr.setValue === 'function') {
+      let emotionActive = false;
+      for (const exprName of ACTION_EXPRESSIONS) {
+        const w = clamp01(expressions[exprName] || 0);
+        if (w > 0.01) emotionActive = true;
+        exprMgr.setValue(exprName, w);
+      }
+      exprMgr.setValue('blink', emotionActive ? 0 : clamp01(blinkWeight));
+    }
+  }
+
+  function advanceBlink(delta) {
+    if (blinkElapsed >= 0) {
+      blinkElapsed += delta;
+      if (blinkElapsed >= POSE.idle.blinkDurationSec) {
+        blinkElapsed = -1;
+        blinkCountdown = nextBlinkDelay(rng);
+        return 0;
+      }
+      return sampleBlinkWeight(blinkElapsed, POSE.idle.blinkDurationSec);
+    }
+
+    blinkCountdown -= delta;
+    if (blinkCountdown <= 0) {
+      blinkElapsed = Math.max(0, -blinkCountdown);
+      if (blinkElapsed >= POSE.idle.blinkDurationSec) {
+        blinkElapsed = -1;
+        blinkCountdown = nextBlinkDelay(rng);
+        return 0;
+      }
+      return sampleBlinkWeight(blinkElapsed, POSE.idle.blinkDurationSec);
+    }
+    return 0;
+  }
+
+  function play(name, playOptions = {}) {
+    if (name !== 'idle' && !ONE_SHOT_ACTIONS.has(name)) {
+      return Promise.reject(
+        new RangeError(
+          `Unknown hero animation "${String(name)}". Expected one of: ${ANIMATION_NAMES.join(', ')}`,
+        ),
+      );
+    }
+
+    // Interrupt any running one-shot action cleanly so callers never hang
+    if (active) {
+      const prev = active;
+      active = null;
+      prev.resolve({ name: prev.name, interrupted: true });
+    }
+
+    if (name === 'idle') {
+      notifyState('idle');
+      return Promise.resolve({ name: 'idle', interrupted: false });
+    }
+
+    const duration = POSE[name].durationSec;
+    const normalizedOptions = name === 'dodge'
+      ? { dir: playOptions && playOptions.dir < 0 ? -1 : 1 }
+      : {};
+
+    return new Promise((resolve) => {
+      active = {
+        name,
+        elapsed: 0,
+        duration,
+        options: normalizedOptions,
+        resolve,
+        blendFrom: clonePose(lastPose),
+        blendElapsed: 0,
+      };
+      notifyState(name);
+    });
+  }
+
+  function update(delta) {
+    if (!Number.isFinite(delta) || delta < 0) return;
+
+    idleElapsed += delta;
+    const blinkWeight = advanceBlink(delta);
+    const idlePose = sampleIdlePose(idleElapsed);
+
+    if (!active) {
+      lastPose = idlePose;
+      applyPose(idlePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
+      return;
+    }
+
+    active.elapsed += delta;
+    active.blendElapsed += delta;
+
+    if (active.elapsed >= active.duration) {
+      const finished = active;
+      active = null;
+      lastPose = idlePose;
+      applyPose(idlePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
+      notifyState('idle');
+      finished.resolve({ name: finished.name, interrupted: false });
+      return;
+    }
+
+    const progress = clamp01(active.elapsed / active.duration);
+    const sampled = sampleActionPose(active.name, progress, idlePose, active.options);
+
+    let finalPose = sampled.pose;
+    const blendWindow = Math.min(POSE.blendSec, active.duration * 0.15);
+    if (blendWindow > 0 && active.blendElapsed < blendWindow) {
+      const alpha = easeOutCubic(active.blendElapsed / blendWindow);
+      finalPose = lerpPose(active.blendFrom, sampled.pose, alpha);
+    }
+
+    lastPose = finalPose;
+    applyPose(finalPose, sampled.expressions, blinkWeight);
+  }
+
+  // Apply initial resting pose immediately so frame 0 is never stuck in T-pose
+  applyPose(lastPose, { angry: 0, sad: 0, happy: 0 }, 0);
+
+  return {
+    play,
+    update,
+    get current() {
+      return active ? active.name : 'idle';
+    },
+  };
+}

@@ -1,0 +1,358 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  POSE,
+  ANIMATION_NAMES,
+  clamp01,
+  lerp,
+  easeOutCubic,
+  easeInOutCubic,
+  easeOutBack,
+  easeInOutSine,
+  phaseCurve,
+  lerpPose,
+  applyForwardSign,
+  nextBlinkDelay,
+  sampleBlinkWeight,
+  sampleIdlePose,
+  sampleActionPose,
+  createHeroAnimator,
+} from '../js/three-d/hero-animator.js';
+
+function createMockVec3(x = 0, y = 0, z = 0) {
+  return {
+    x,
+    y,
+    z,
+    set(nx, ny, nz) {
+      this.x = nx;
+      this.y = ny;
+      this.z = nz;
+      return this;
+    },
+  };
+}
+
+function createMockVrm({ metaVersion = '1', hipsPos = [0, 1.0, 0] } = {}) {
+  const boneNames = [
+    'hips',
+    'spine',
+    'chest',
+    'head',
+    'leftShoulder',
+    'rightShoulder',
+    'leftUpperArm',
+    'rightUpperArm',
+    'leftLowerArm',
+    'rightLowerArm',
+  ];
+  const bones = Object.fromEntries(
+    boneNames.map((name) => [
+      name,
+      {
+        rotation: createMockVec3(0, 0, 0),
+        position: name === 'hips'
+          ? createMockVec3(hipsPos[0], hipsPos[1], hipsPos[2])
+          : createMockVec3(0, 0, 0),
+      },
+    ]),
+  );
+
+  const expressions = { blink: 0, angry: 0, sad: 0, happy: 0 };
+
+  return {
+    meta: { metaVersion },
+    humanoid: {
+      getNormalizedBoneNode(name) {
+        return bones[name] || null;
+      },
+    },
+    expressionManager: {
+      setValue(name, value) {
+        expressions[name] = Math.max(0, Math.min(1, value));
+      },
+      getValue(name) {
+        return expressions[name] ?? 0;
+      },
+    },
+    _bones: bones,
+    _expressions: expressions,
+  };
+}
+
+test('POSE object exports tuning constants and ANIMATION_NAMES covers all states', () => {
+  assert.ok(POSE && typeof POSE === 'object');
+  assert.ok(POSE.rest.upperArmZ > 1.0 && POSE.rest.upperArmZ < 1.4); // ~70 deg
+  assert.ok(POSE.rest.lowerArmY > 0);
+  assert.equal(POSE.idle.breathHz, 0.25);
+  assert.equal(POSE.cast.lungeZ, 0.6);
+  assert.equal(POSE.dodge.sidestepX, 0.8);
+  assert.ok(POSE.hit.knockbackZ < 0);
+  assert.deepEqual(ANIMATION_NAMES, ['idle', 'cast', 'hit', 'dodge', 'victory']);
+});
+
+test('pure easing and interpolation helpers respect endpoints and monotonicity', () => {
+  assert.equal(clamp01(-0.5), 0);
+  assert.equal(clamp01(0.4), 0.4);
+  assert.equal(clamp01(1.8), 1);
+
+  assert.equal(lerp(10, 20, 0), 10);
+  assert.equal(lerp(10, 20, 0.5), 15);
+  assert.equal(lerp(10, 20, 1), 20);
+
+  for (const fn of [easeOutCubic, easeInOutCubic, easeInOutSine]) {
+    assert.equal(fn(0), 0);
+    assert.equal(fn(1), 1);
+    assert.ok(fn(0.25) < fn(0.5));
+    assert.ok(fn(0.5) < fn(0.75));
+  }
+
+  assert.equal(easeOutBack(0), 0);
+  assert.ok(Math.abs(easeOutBack(1) - 1) < 1e-9);
+  assert.ok(easeOutBack(0.65) > 1); // slight overshoot characteristic of easeOutBack
+});
+
+test('phaseCurve starts at 0, peaks at 1 during hold, and returns to 0', () => {
+  const cfg = { attack: 0.3, hold: 0.2, release: 0.5 };
+  assert.equal(phaseCurve(0, cfg), 0);
+  assert.equal(phaseCurve(0.3, cfg), 1);
+  assert.equal(phaseCurve(0.4, cfg), 1);
+  assert.equal(phaseCurve(0.5, cfg), 1);
+  assert.equal(phaseCurve(1, cfg), 0);
+  assert.ok(phaseCurve(0.15, cfg) > 0 && phaseCurve(0.15, cfg) < 1);
+  assert.ok(phaseCurve(0.75, cfg) > 0 && phaseCurve(0.75, cfg) < 1);
+});
+
+test('lerpPose interpolates bone rotations and hips position offset', () => {
+  const poseA = {
+    hipsPos: { x: 0, y: 0, z: 0 },
+    bones: {
+      spine: { x: 0, y: 0, z: 0 },
+      leftUpperArm: { x: 0, y: 0, z: -1 },
+    },
+  };
+  const poseB = {
+    hipsPos: { x: 0.8, y: -0.1, z: 0.6 },
+    bones: {
+      spine: { x: 0.4, y: 0.2, z: -0.2 },
+      leftUpperArm: { x: 0.2, y: 0.4, z: 1 },
+    },
+  };
+
+  const mid = lerpPose(poseA, poseB, 0.5);
+  assert.ok(Math.abs(mid.hipsPos.x - 0.4) < 1e-9);
+  assert.ok(Math.abs(mid.hipsPos.y - -0.05) < 1e-9);
+  assert.ok(Math.abs(mid.hipsPos.z - 0.3) < 1e-9);
+  assert.ok(Math.abs(mid.bones.spine.x - 0.2) < 1e-9);
+  assert.ok(Math.abs(mid.bones.leftUpperArm.z - 0) < 1e-9);
+});
+
+test('applyForwardSign flips x/z translations and x/z rotations for VRM 0.x while preserving y', () => {
+  const sample = {
+    hipsPos: { x: 0.8, y: -0.05, z: 0.6 },
+    bones: {
+      spine: { x: 0.2, y: 0.3, z: -0.15 },
+    },
+  };
+
+  const v1 = applyForwardSign(sample, 1);
+  assert.deepEqual(v1, sample);
+
+  const v0 = applyForwardSign(sample, -1);
+  assert.equal(v0.hipsPos.x, -0.8);
+  assert.equal(v0.hipsPos.y, -0.05);
+  assert.equal(v0.hipsPos.z, -0.6);
+  assert.equal(v0.bones.spine.x, -0.2);
+  assert.equal(v0.bones.spine.y, 0.3);
+  assert.equal(v0.bones.spine.z, 0.15);
+});
+
+test('blink helpers sample delay in [2, 5]s and pulse smoothly', () => {
+  assert.equal(nextBlinkDelay(() => 0), 2);
+  assert.equal(nextBlinkDelay(() => 0.5), 3.5);
+  assert.equal(nextBlinkDelay(() => 1), 5);
+
+  const dur = POSE.idle.blinkDurationSec;
+  assert.equal(sampleBlinkWeight(-0.01, dur), 0);
+  assert.equal(sampleBlinkWeight(0, dur), 0);
+  assert.ok(sampleBlinkWeight(dur * 0.4, dur) > 0.8);
+  assert.equal(sampleBlinkWeight(dur, dur), 0);
+  assert.equal(sampleBlinkWeight(dur + 0.1, dur), 0);
+});
+
+test('sampleIdlePose lowers arms ~70 deg, bends elbows, and breathes at ~0.25Hz', () => {
+  const p0 = sampleIdlePose(0);
+  const pQuarter = sampleIdlePose(1.0); // 1/4 of 4s cycle -> sin(pi/2) = +1
+  const pThreeQuarter = sampleIdlePose(3.0); // 3/4 of 4s cycle -> sin(3pi/2) = -1
+
+  // Resting arm angles (~70 deg = ~1.22 rad)
+  assert.ok(Math.abs(p0.bones.leftUpperArm.z + POSE.rest.upperArmZ) < 1e-9);
+  assert.ok(Math.abs(p0.bones.rightUpperArm.z - POSE.rest.upperArmZ) < 1e-9);
+  assert.ok(p0.bones.leftLowerArm.y < 0);
+  assert.ok(p0.bones.rightLowerArm.y > 0);
+
+  // Breathing oscillates chest/spine X and hips Y symmetrically
+  assert.ok(pQuarter.bones.chest.x > p0.bones.chest.x);
+  assert.ok(pThreeQuarter.bones.chest.x < p0.bones.chest.x);
+  assert.ok(pQuarter.bones.spine.x > pThreeQuarter.bones.spine.x);
+  assert.ok(pQuarter.hipsPos.y > pThreeQuarter.hipsPos.y);
+});
+
+test('sampleActionPose covers cast, hit, dodge (dir +1/-1), and victory and returns to idle at t=1', () => {
+  const idle = sampleIdlePose(0);
+
+  // cast: forward lunge ~0.6, lean forward, right arm raised forward, angry expression
+  const castPeak = sampleActionPose('cast', 0.45, idle);
+  assert.ok(Math.abs(castPeak.pose.hipsPos.z - POSE.cast.lungeZ) < 1e-6);
+  assert.ok(castPeak.pose.bones.spine.x > 0);
+  assert.ok(castPeak.pose.bones.rightUpperArm.y > 1.0);
+  assert.ok(castPeak.expressions.angry > 0.5);
+  const castEnd = sampleActionPose('cast', 1, idle);
+  assert.ok(Math.abs(castEnd.pose.hipsPos.z - idle.hipsPos.z) < 1e-9);
+  assert.equal(castEnd.expressions.angry, 0);
+
+  // hit: knockback negative Z, arch back negative X, sad expression
+  const hitPeak = sampleActionPose('hit', 0.3, idle);
+  assert.ok(hitPeak.pose.hipsPos.z < -0.2);
+  assert.ok(hitPeak.pose.bones.spine.x < -0.1);
+  assert.ok(hitPeak.expressions.sad > 0.5);
+  const hitEnd = sampleActionPose('hit', 1, idle);
+  assert.ok(Math.abs(hitEnd.pose.hipsPos.z - idle.hipsPos.z) < 1e-9);
+  assert.equal(hitEnd.expressions.sad, 0);
+
+  // dodge: dir = 1 (default) vs dir = -1 mirror hips X and body Z tilt
+  const dodgeRight = sampleActionPose('dodge', 0.4, idle);
+  const dodgeLeft = sampleActionPose('dodge', 0.4, idle, { dir: -1 });
+  assert.ok(Math.abs(dodgeRight.pose.hipsPos.x - POSE.dodge.sidestepX) < 1e-6);
+  assert.ok(Math.abs(dodgeLeft.pose.hipsPos.x + POSE.dodge.sidestepX) < 1e-6);
+  assert.ok(dodgeRight.pose.bones.spine.z < 0); // leans toward +X
+  assert.ok(dodgeLeft.pose.bones.spine.z > 0);  // leans toward -X
+  assert.ok(Math.abs(dodgeRight.pose.bones.spine.z + dodgeLeft.pose.bones.spine.z) < 1e-9);
+  assert.ok(Math.abs(dodgeRight.pose.bones.hips.z + dodgeLeft.pose.bones.hips.z) < 1e-9);
+  const dodgeEnd = sampleActionPose('dodge', 1, idle, { dir: -1 });
+  assert.ok(Math.abs(dodgeEnd.pose.hipsPos.x - idle.hipsPos.x) < 1e-9);
+
+  // victory: both arms raised above horizontal, happy expression
+  const victoryPeak = sampleActionPose('victory', 0.5, idle);
+  assert.ok(victoryPeak.pose.bones.leftUpperArm.z > 0.5);
+  assert.ok(victoryPeak.pose.bones.rightUpperArm.z < -0.5);
+  assert.ok(victoryPeak.expressions.happy > 0.5);
+  const victoryEnd = sampleActionPose('victory', 1, idle);
+  assert.equal(victoryEnd.expressions.happy, 0);
+});
+
+test('createHeroAnimator initializes in resting pose, blinks on 2-5s timer, and handles play() lifecycle', async () => {
+  const vrm = createMockVrm({ hipsPos: [0, 1.05, 0] });
+  const states = [];
+  // rng always returns 0 -> blink interval is exactly 2.0s
+  const animator = createHeroAnimator(vrm, {
+    rng: () => 0,
+    onStateChange: (s) => states.push(s),
+  });
+
+  // Immediately out of T-pose on construction
+  assert.equal(animator.current, 'idle');
+  assert.ok(vrm._bones.leftUpperArm.rotation.z < -1.0);
+  assert.ok(vrm._bones.rightUpperArm.rotation.z > 1.0);
+
+  // Advance to 2.06s -> inside blink pulse
+  animator.update(2.0);
+  assert.equal(vrm._expressions.blink, 0);
+  animator.update(0.06);
+  assert.ok(vrm._expressions.blink > 0.5);
+  animator.update(0.2);
+  assert.equal(vrm._expressions.blink, 0);
+
+  // Play cast -> resolves after duration and returns to idle
+  let resolved = null;
+  const pCast = animator.play('cast').then((res) => {
+    resolved = res;
+  });
+  assert.equal(animator.current, 'cast');
+
+  // Mid-cast check (after blend window)
+  animator.update(0.32);
+  assert.ok(vrm._bones.hips.position.z > 0.4);
+  assert.ok(vrm._expressions.angry > 0.5);
+  assert.equal(resolved, null);
+
+  // Finish cast
+  animator.update(0.45);
+  await pCast;
+  assert.deepEqual(resolved, { name: 'cast', interrupted: false });
+  assert.equal(animator.current, 'idle');
+  assert.equal(vrm._expressions.angry, 0);
+  assert.ok(Math.abs(vrm._bones.hips.position.z) < 1e-6);
+  assert.deepEqual(states, ['cast', 'idle']);
+});
+
+test('createHeroAnimator play(dodge, { dir }) moves hips and leans according to dir', async () => {
+  const vrm = createMockVrm({ hipsPos: [0, 1.0, 0] });
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+
+  // Default dir = 1
+  const p1 = animator.play('dodge');
+  animator.update(0.25);
+  const posX1 = vrm._bones.hips.position.x;
+  const tiltZ1 = vrm._bones.spine.rotation.z;
+  assert.ok(posX1 > 0.5);
+  assert.ok(tiltZ1 < -0.05);
+  animator.update(0.4);
+  await p1;
+
+  // Explicit dir = -1
+  const p2 = animator.play('dodge', { dir: -1 });
+  animator.update(0.25);
+  const posX2 = vrm._bones.hips.position.x;
+  const tiltZ2 = vrm._bones.spine.rotation.z;
+  assert.ok(posX2 < -0.5);
+  assert.ok(tiltZ2 > 0.05);
+  assert.ok(Math.abs(posX1 + posX2) < 1e-6);
+  assert.ok(Math.abs(tiltZ1 + tiltZ2) < 1e-6);
+  animator.update(0.4);
+  await p2;
+  assert.equal(animator.current, 'idle');
+  assert.ok(Math.abs(vrm._bones.hips.position.x) < 1e-6);
+});
+
+test('calling play() during an active action interrupts previous action and resolves its Promise', async () => {
+  const vrm = createMockVrm();
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+
+  const pCast = animator.play('cast');
+  animator.update(0.2);
+  assert.equal(animator.current, 'cast');
+
+  // Interrupt with hit
+  const pHit = animator.play('hit');
+  const castResult = await pCast;
+  assert.deepEqual(castResult, { name: 'cast', interrupted: true });
+  assert.equal(animator.current, 'hit');
+
+  // Advance past blend into hit peak -> angry cleared, sad active
+  animator.update(0.18);
+  assert.equal(vrm._expressions.angry, 0);
+  assert.ok(vrm._expressions.sad > 0.5);
+
+  // Finish hit
+  animator.update(0.5);
+  const hitResult = await pHit;
+  assert.deepEqual(hitResult, { name: 'hit', interrupted: false });
+  assert.equal(animator.current, 'idle');
+  assert.equal(vrm._expressions.sad, 0);
+});
+
+test('invalid action name rejects with RangeError and VRM 0.x flips forward axis', async () => {
+  const vrm0 = createMockVrm({ metaVersion: '0', hipsPos: [0, 1.0, 0] });
+  const animator = createHeroAnimator(vrm0, { rng: () => 0.5 });
+
+  await assert.rejects(() => animator.play('dance'), RangeError);
+  assert.equal(animator.current, 'idle');
+
+  // VRM 0.x faces -Z, so cast lunge moves hips toward -Z
+  const p = animator.play('cast');
+  animator.update(0.32);
+  assert.ok(vrm0._bones.hips.position.z < -0.4);
+  animator.update(0.5);
+  await p;
+});
