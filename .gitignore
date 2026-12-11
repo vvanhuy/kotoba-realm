@@ -1,4 +1,4 @@
-models/
+/models/
 *.gguf
 *.bin
 node_modules/
