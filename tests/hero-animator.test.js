@@ -45,6 +45,10 @@ function createMockVrm({ metaVersion = '1', hipsPos = [0, 1.0, 0] } = {}) {
     'rightUpperArm',
     'leftLowerArm',
     'rightLowerArm',
+    'leftUpperLeg',
+    'rightUpperLeg',
+    'leftLowerLeg',
+    'rightLowerLeg',
   ];
   const bones = Object.fromEntries(
     boneNames.map((name) => [
@@ -88,7 +92,8 @@ test('POSE object exports tuning constants and ANIMATION_NAMES covers all states
   assert.equal(POSE.cast.lungeZ, 0.6);
   assert.equal(POSE.dodge.sidestepX, 0.8);
   assert.ok(POSE.hit.knockbackZ < 0);
-  assert.deepEqual(ANIMATION_NAMES, ['idle', 'cast', 'hit', 'dodge', 'victory']);
+  assert.deepEqual(ANIMATION_NAMES, ['idle', 'cast', 'hit', 'dodge', 'victory', 'defeat']);
+  assert.ok(POSE.defeat && POSE.defeat.durationSec >= 0.8 && POSE.defeat.durationSec <= 1.0);
 });
 
 test('pure easing and interpolation helpers respect endpoints and monotonicity', () => {
@@ -355,4 +360,45 @@ test('invalid action name rejects with RangeError and VRM 0.x flips forward axis
   assert.ok(vrm0._bones.hips.position.z < -0.4);
   animator.update(0.5);
   await p;
+});
+
+test('defeat animation (~0.9s) kneels, slumps with sad expression, resolves Promise, and holds final pose', async () => {
+  const vrm = createMockVrm({ hipsPos: [0, 1.05, 0] });
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+
+  const pDefeat = animator.play('defeat');
+  assert.equal(animator.current, 'defeat');
+
+  // Halfway through defeat -> dropping toward knees
+  animator.update(0.45);
+  assert.ok(vrm._bones.hips.position.y < 1.0);
+  assert.ok(vrm._bones.leftLowerLeg.rotation.x > 0.3);
+  assert.ok(vrm._expressions.sad > 0.3);
+
+  // Complete defeat (~0.9s)
+  animator.update(0.55);
+  const res = await pDefeat;
+  assert.deepEqual(res, { name: 'defeat', interrupted: false });
+
+  const finalHipsY = vrm._bones.hips.position.y;
+  const finalKneeX = vrm._bones.leftLowerLeg.rotation.x;
+  const finalSpineX = vrm._bones.spine.rotation.x;
+  assert.ok(finalHipsY < 0.75, `Expected kneeling hips drop, got ${finalHipsY}`);
+  assert.ok(finalKneeX > 1.0);
+  assert.ok(finalSpineX > 0.15);
+  assert.ok(vrm._expressions.sad > 0.7);
+  assert.equal(animator.current, 'defeat');
+
+  // Further updates MUST hold the final defeat pose instead of snapping back to idle
+  animator.update(1.2);
+  assert.equal(animator.current, 'defeat');
+  assert.ok(Math.abs(vrm._bones.hips.position.y - finalHipsY) < 1e-6);
+  assert.ok(Math.abs(vrm._bones.leftLowerLeg.rotation.x - finalKneeX) < 1e-6);
+  assert.ok(vrm._expressions.sad > 0.7);
+
+  // Explicitly playing idle releases the held pose
+  await animator.play('idle');
+  animator.update(0.1);
+  assert.equal(animator.current, 'idle');
+  assert.equal(vrm._expressions.sad, 0);
 });

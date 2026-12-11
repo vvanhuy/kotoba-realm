@@ -565,6 +565,37 @@
   animation: kr-crit-flash 0.44s ease-out;
 }
 
+.battle-arena.is-crit-white-flash .stage-flash-layer {
+  background: rgba(255, 255, 255, 0.82);
+  animation: kr-crit-white-flash 0.24s ease-out;
+}
+
+.battle-arena.is-danger-border-flash {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.65), 0 14px 36px rgba(127, 29, 29, 0.55);
+}
+
+.battle-arena.is-danger-border-flash .stage-flash-layer {
+  box-shadow: inset 0 0 38px 14px rgba(239, 68, 68, 0.78);
+  animation: kr-danger-flash 0.38s ease-out;
+}
+
+.arena-float-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.battle-float-num.is-projected {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, 0);
+  animation: kr-float-up-projected 0.9s ease-out forwards;
+}
+
 .battle-arena.is-danger-shake {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.55), 0 14px 36px rgba(127, 29, 29, 0.65);
@@ -680,6 +711,27 @@
   0% { opacity: 0; }
   22% { opacity: 0.9; }
   100% { opacity: 0; }
+}
+
+@keyframes kr-crit-white-flash {
+  0% { opacity: 0; }
+  20% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+@keyframes kr-float-up-projected {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.82);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -44px) scale(0.96);
+  }
 }
 
 @keyframes kr-crit-banner {
@@ -1488,12 +1540,19 @@
   .stage-actor-enemy.is-lunge .stage-sprite-frame,
   .stage-actor.is-hit .stage-sprite-frame,
   .battle-arena.is-danger-shake,
+  .battle-arena.is-danger-border-flash .stage-flash-layer,
   .battle-arena.is-crit-flash .stage-flash-layer,
+  .battle-arena.is-crit-white-flash .stage-flash-layer,
   .battle-arena.is-danger-shake .stage-flash-layer,
   .stage-spell-orb.is-flying,
   .stage-crit-banner.is-active,
   .battle-float-num {
     animation: none !important;
+  }
+
+  .battle-float-num.is-projected {
+    opacity: 1;
+    transform: translate(-50%, -8px);
   }
 
   .stage-spell-orb.is-flying {

@@ -12,6 +12,7 @@ import { speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
+import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
 import {
   isAnswerCorrect,
@@ -40,7 +41,7 @@ const TEXT = {
   noScrolls: '提示卷已用完',
   maxHintReached: '本題已達最高提示等級',
   critWindow: '⚡ 暴擊時機',
-  critBanner: '暴擊',
+  critBanner: '暴擊！',
   timeSuffix: ' 秒',
   meaningInstruction: '選出對應中文意思的英文單字（可按鍵盤 1–4）：',
   orderInstruction: '依序點擊單字片語，拼出正確英文例句：',
@@ -304,10 +305,13 @@ export function openBattle(monsterId, profile, options = {}) {
   let closed = false;
   let resultShown = false;
   let transitioningToResult = false;
+  let endVisualsPlayed = false;
+  let isAnimating = false;
   let keyListenerAttached = false;
   let arenaHandle = null;
   let fallbackArtLoaded = false;
   const deferred2dImages = [];
+  const pendingDelayResolvers = new Set();
 
   const HINT_COOLDOWN_MS = 350;
   const RETREAT_ARM_MS = 450;
@@ -334,10 +338,54 @@ export function openBattle(monsterId, profile, options = {}) {
       clearTimeout(id);
     }
     pendingTimers.clear();
+    for (const resolveFn of Array.from(pendingDelayResolvers)) {
+      resolveFn();
+    }
+    pendingDelayResolvers.clear();
+  }
+
+  function waitMs(ms) {
+    if (closed || ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        pendingDelayResolvers.delete(finish);
+        resolve();
+      };
+      pendingDelayResolvers.add(finish);
+      schedule(finish, ms);
+    });
+  }
+
+  function setInputsLocked(locked) {
+    isAnimating = Boolean(locked);
+    const hintBtn = container.querySelector('#kr-hint-btn');
+    const retreatBtn = container.querySelector('#kr-retreat-btn');
+    const retreatBar = container.querySelector('#kr-retreat-confirm');
+    const retreatOk = container.querySelector('#kr-retreat-ok');
+    const nextBtn = container.querySelector('#kr-feedback-next');
+
+    if (isAnimating) {
+      if (hintBtn) hintBtn.disabled = true;
+      if (retreatBtn) retreatBtn.disabled = true;
+      if (retreatBar) retreatBar.hidden = true;
+      if (retreatOk) retreatOk.disabled = true;
+      if (nextBtn) nextBtn.disabled = true;
+      confirmRetreat = false;
+      container
+        .querySelectorAll('.battle-option-btn, .order-chip, #kr-order-clear, #kr-order-submit')
+        .forEach((btn) => {
+          btn.disabled = true;
+        });
+    } else {
+      const battleEnded = battleState.status === 'win' || battleState.status === 'lose';
+      if (retreatBtn) retreatBtn.disabled = battleEnded;
+      if (nextBtn) nextBtn.disabled = transitioningToResult;
+      syncHintButton();
+    }
   }
 
   function handleKeyDown(e) {
-    if (closed || resultShown || isResolved || confirmRetreat || !currentQuestion) return;
+    if (closed || resultShown || isResolved || isAnimating || confirmRetreat || !currentQuestion) return;
     if (e.isComposing || e.keyCode === 229) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
@@ -430,13 +478,29 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   async function endBattleVisuals(outcome) {
-    // Hook reserved for Task B2: await victory / die 3D animations before disposing the arena.
+    if (closed || !arenaHandle || endVisualsPlayed) return outcome;
+    endVisualsPlayed = true;
+    const reduced = prefersReducedMotion();
+    if (outcome === 'win') {
+      await arenaHandle.monsterAnim('die');
+      if (closed || !arenaHandle) return outcome;
+      await arenaHandle.animator.play('victory');
+      if (!reduced && !closed) {
+        await waitMs(120);
+      }
+    } else if (outcome === 'lose') {
+      await arenaHandle.animator.play('defeat');
+      if (!reduced && !closed) {
+        await waitMs(180);
+      }
+    }
     return outcome;
   }
 
   async function transitionToResultScreen() {
     if (closed || resultShown || transitioningToResult) return;
     transitioningToResult = true;
+    setInputsLocked(true);
     clearAllTimers();
     detachKeyListener();
     try {
@@ -540,6 +604,19 @@ export function openBattle(monsterId, profile, options = {}) {
     }, 980);
   }
 
+  function spawn3dFloatingText(targetKind, text, kind = 'hit', offsetY = 0) {
+    const layer = container.querySelector('#kr-arena-float-layer');
+    if (!layer || !arenaHandle || !text) return;
+    const pos = arenaHandle.projectToScreen(targetKind);
+    const numEl = el('span', `battle-float-num is-projected is-${kind}`, text);
+    numEl.style.left = `${Math.round(pos.x)}px`;
+    numEl.style.top = `${Math.max(18, Math.round(pos.y + offsetY))}px`;
+    layer.appendChild(numEl);
+    schedule(() => {
+      numEl.remove();
+    }, ARENA_FX_CONFIG.floatDurationMs);
+  }
+
   function spawnSpellProjectile(spellText, isCrit) {
     const layer = container.querySelector('#kr-stage-spell-layer');
     if (!layer || !spellText) return;
@@ -625,7 +702,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const scrolls = workingProfile.hintScrolls || 0;
     const nextLv = Math.min(3, hintLevel + 1);
     hintBtn.textContent = `📜 ${TEXT.hintBtn} Lv.${nextLv}（${TEXT.hintScrollsLeft} ${scrolls}）`;
-    hintBtn.disabled = isResolved || hintLocked || hintLevel >= 3 || scrolls <= 0;
+    hintBtn.disabled = isResolved || isAnimating || hintLocked || hintLevel >= 3 || scrolls <= 0;
   }
 
   function startQuestionTimer() {
@@ -674,7 +751,7 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   function triggerUseHint() {
-    if (isResolved || !currentQuestion || hintLocked || performance.now() < inputUnlockedAt) return;
+    if (isResolved || isAnimating || !currentQuestion || hintLocked || performance.now() < inputUnlockedAt) return;
     if (hintLevel >= 3) {
       toast(TEXT.maxHintReached);
       return;
@@ -726,13 +803,16 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
-  function syncStageHud() {
+  function syncStageHud(overrides = {}) {
     const cfg = currentQuestionConfig(monster, battleState);
     const rank = rankOf(workingProfile.xp, workingProfile.bossesDefeated);
     const level = levelOf(workingProfile.xp);
 
-    const enemyPct = Math.max(0, Math.min(100, (battleState.enemyHp / battleState.enemyMaxHp) * 100));
-    const playerPct = Math.max(0, Math.min(100, (battleState.playerHp / battleState.playerMaxHp) * 100));
+    const displayEnemyHp = overrides.enemyHp ?? battleState.enemyHp;
+    const displayPlayerHp = overrides.playerHp ?? battleState.playerHp;
+
+    const enemyPct = Math.max(0, Math.min(100, (displayEnemyHp / battleState.enemyMaxHp) * 100));
+    const playerPct = Math.max(0, Math.min(100, (displayPlayerHp / battleState.playerMaxHp) * 100));
     const mpSteps = mpStepsForStreak(battleState.streak);
     const mpPct = (mpSteps / MP_STEP_MAX) * 100;
 
@@ -777,9 +857,9 @@ export function openBattle(monsterId, profile, options = {}) {
     const mpText = container.querySelector('#kr-player-mp-text');
 
     if (enemyBar) enemyBar.style.width = `${enemyPct}%`;
-    if (enemyText) enemyText.textContent = `${battleState.enemyHp} / ${battleState.enemyMaxHp}`;
+    if (enemyText) enemyText.textContent = `${displayEnemyHp} / ${battleState.enemyMaxHp}`;
     if (playerBar) playerBar.style.width = `${playerPct}%`;
-    if (playerText) playerText.textContent = `${battleState.playerHp} / ${battleState.playerMaxHp}`;
+    if (playerText) playerText.textContent = `${displayPlayerHp} / ${battleState.playerMaxHp}`;
     if (mpBar) {
       mpBar.style.width = `${mpPct}%`;
       mpBar.classList.toggle('is-full', mpSteps === MP_STEP_MAX);
@@ -858,8 +938,111 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
+  async function playCombatAnimations3d(events, hpSnapshot) {
+    if (!arenaHandle || closed) return;
+    const reduced = prefersReducedMotion();
+    const steps = buildTurnSequence({ events, reducedMotion: reduced });
+    const arenaEl = container.querySelector('#kr-battle-arena');
+    const critBanner = container.querySelector('#kr-stage-crit-banner');
+
+    setInputsLocked(true);
+    try {
+      if (steps.includes('heroCast')) {
+        const isCrit = steps.includes('projectileCrit');
+        const castPromise = arenaHandle.animator.play('cast');
+
+        await waitMs(
+          reduced ? ARENA_FX_CONFIG.castLaunchDelayReducedMs : ARENA_FX_CONFIG.castLaunchDelayMs,
+        );
+        if (closed || !arenaHandle) return;
+
+        await arenaHandle.launchProjectile({ crit: isCrit, reducedMotion: reduced });
+        if (closed || !arenaHandle) return;
+
+        // Impact moment: crit FX, sync enemy HP bar, monster hit recoil, projected damage text
+        if (steps.includes('critFlash')) {
+          triggerAnimClass(arenaEl, 'is-crit-white-flash', ARENA_FX_CONFIG.critFlashMs);
+        }
+        if (steps.includes('cameraShake')) {
+          arenaHandle.shakeCamera();
+        }
+        if (steps.includes('critBanner') && critBanner) {
+          critBanner.textContent = TEXT.critBanner;
+          triggerAnimClass(critBanner, 'is-active', reduced ? 320 : ARENA_FX_CONFIG.critBannerMs);
+        }
+
+        const hasHeal = steps.includes('healParticles');
+        syncStageHud({
+          enemyHp: battleState.enemyHp,
+          playerHp: hasHeal ? hpSnapshot.prevPlayerHp : battleState.playerHp,
+        });
+
+        const dmgPrefix = isCrit ? `${TEXT.critTag} ` : '';
+        spawn3dFloatingText(
+          'monsterHead',
+          `${dmgPrefix}-${battleState.lastDamage}`,
+          isCrit ? 'crit' : 'hit',
+          0,
+        );
+        if (steps.includes('weakText')) {
+          spawn3dFloatingText('monsterHead', TEXT.weakTag, 'weak', -26);
+        }
+
+        const parallelTasks = [castPromise];
+        if (steps.includes('monsterHit')) {
+          parallelTasks.push(arenaHandle.monsterAnim('hit'));
+        }
+        if (hasHeal) {
+          parallelTasks.push(arenaHandle.spawnHealParticles({ reducedMotion: reduced }));
+          spawn3dFloatingText('heroHead', TEXT.healTag, 'heal', 0);
+          syncStageHud();
+        }
+
+        await Promise.all(parallelTasks);
+        if (closed || !arenaHandle) return;
+
+        if (steps.includes('monsterDie') || steps.includes('heroVictory')) {
+          transitionToResultScreen();
+          return;
+        }
+      } else if (steps.includes('monsterAttack')) {
+        const atkPromise = arenaHandle.monsterAnim('attack');
+
+        await waitMs(
+          reduced
+            ? ARENA_FX_CONFIG.counterImpactDelayReducedMs
+            : ARENA_FX_CONFIG.counterImpactDelayMs,
+        );
+        if (closed || !arenaHandle) return;
+
+        // Impact moment: hero hit recoil, red border flash, sync player HP bar, projected -HP
+        const hitPromise = arenaHandle.animator.play('hit');
+        if (steps.includes('dangerFlash')) {
+          triggerAnimClass(arenaEl, 'is-danger-border-flash', ARENA_FX_CONFIG.dangerFlashMs);
+        }
+        syncStageHud();
+        spawn3dFloatingText('heroHead', `-${monster.counterDamage}`, 'counter', 0);
+
+        await Promise.all([atkPromise, hitPromise]);
+        if (closed || !arenaHandle) return;
+
+        if (steps.includes('heroDefeat')) {
+          transitionToResultScreen();
+          return;
+        }
+      }
+    } finally {
+      if (!closed) {
+        syncStageHud();
+        if (!transitioningToResult) {
+          setInputsLocked(false);
+        }
+      }
+    }
+  }
+
   function handleSubmission(correct, givenValue, forcedElapsedMs = null) {
-    if (isResolved || closed || !currentQuestion) return;
+    if (isResolved || isAnimating || closed || !currentQuestion) return;
     isResolved = true;
 
     if (timerInterval) {
@@ -871,6 +1054,9 @@ export function openBattle(monsterId, profile, options = {}) {
       typeof forcedElapsedMs === 'number'
         ? forcedElapsedMs
         : Math.max(0, performance.now() - questionStartAt);
+
+    const prevEnemyHp = battleState.enemyHp;
+    const prevPlayerHp = battleState.playerHp;
 
     const cardStat = currentCard ? getCardStat(workingProfile.id, currentCard.id) : { box: 1 };
     const boxBefore = cardStat.box;
@@ -942,12 +1128,15 @@ export function openBattle(monsterId, profile, options = {}) {
       schedule(() => audio.sfx('levelup'), 260);
     }
 
-    // Update stage HP/MP bars & turn/combo immediately
-    syncStageHud();
-    syncHintButton();
+    const is3dMode = Boolean(arenaHandle);
 
-    // Trigger stage animations via CSS classes
-    playCombatAnimations(events, givenValue);
+    // Update HUD: in 3D mode defer HP bar movement until visual impact; 2D updates immediately
+    if (is3dMode) {
+      syncStageHud({ enemyHp: prevEnemyHp, playerHp: prevPlayerHp });
+    } else {
+      syncStageHud();
+    }
+    syncHintButton();
 
     // Disable inputs on current question
     container
@@ -955,7 +1144,7 @@ export function openBattle(monsterId, profile, options = {}) {
       .forEach((btn) => {
         btn.disabled = true;
       });
-    if (battleState.status === 'win') {
+    if (battleState.status === 'win' || battleState.status === 'lose') {
       const retreatBtn = container.querySelector('#kr-retreat-btn');
       const retreatBar = container.querySelector('#kr-retreat-confirm');
       if (retreatBtn) retreatBtn.disabled = true;
@@ -981,6 +1170,12 @@ export function openBattle(monsterId, profile, options = {}) {
       events,
       gainedXp: prog.gainedXp,
     });
+
+    if (is3dMode) {
+      playCombatAnimations3d(events, { prevEnemyHp, prevPlayerHp });
+    } else {
+      playCombatAnimations(events, givenValue);
+    }
   }
 
   function renderFeedbackArea({ correct, givenValue, events, gainedXp }) {
@@ -1116,7 +1311,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     let proceeded = false;
     const proceed = () => {
-      if (proceeded || closed) return;
+      if (proceeded || closed || isAnimating) return;
       proceeded = true;
       audio.sfx('click');
       try {
@@ -1418,6 +1613,11 @@ export function openBattle(monsterId, profile, options = {}) {
     critBanner.setAttribute('aria-hidden', 'true');
     arena.appendChild(critBanner);
 
+    const arenaFloatLayer = el('div', 'arena-float-layer');
+    arenaFloatLayer.id = 'kr-arena-float-layer';
+    arenaFloatLayer.setAttribute('aria-hidden', 'true');
+    arena.appendChild(arenaFloatLayer);
+
     shell.appendChild(arena);
 
     // === JRPG Command Box below stage ===
@@ -1481,6 +1681,7 @@ export function openBattle(monsterId, profile, options = {}) {
     };
 
     retreatBtn.addEventListener('click', () => {
+      if (isAnimating) return;
       audio.sfx('click');
       if (confirmRetreat) {
         hideRetreatConfirm();
@@ -1503,7 +1704,7 @@ export function openBattle(monsterId, profile, options = {}) {
     });
 
     retreatOk.addEventListener('click', () => {
-      if (!confirmRetreat || performance.now() < retreatArmedAt) return;
+      if (isAnimating || !confirmRetreat || performance.now() < retreatArmedAt) return;
       audio.sfx('click');
       closeOverlay('retreat');
     });

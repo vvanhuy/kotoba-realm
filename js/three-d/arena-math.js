@@ -377,3 +377,168 @@ export function createRenderPauseState({ pauseWorld, resumeWorld } = {}) {
     },
   };
 }
+
+// --- Battle 3D FX configuration, sequence planner, and pure math helpers ---
+
+export const ARENA_FX_CONFIG = {
+  castLaunchDelayMs: 160,
+  castLaunchDelayReducedMs: 40,
+  counterImpactDelayMs: 240,
+  counterImpactDelayReducedMs: 80,
+  projectileDurationSec: 0.35,
+  projectileDurationReducedSec: 0.15,
+  projectileArcHeight: 0.42,
+  projectileTrailCount: 5,
+  projectileNormalColor: 0x2dd4bf,
+  projectileNormalGlow: 0x99f6e4,
+  projectileCritColor: 0xfacc15,
+  projectileCritGlow: 0xfef08a,
+  healDurationSec: 0.55,
+  healDurationReducedSec: 0.22,
+  healParticleCount: 14,
+  healColor: 0x4ade80,
+  healGlow: 0xbbf7d0,
+  cameraShakeDurationSec: 0.28,
+  cameraShakeAmplitude: 0.14,
+  floatDurationMs: 900,
+  critFlashMs: 240,
+  critBannerMs: 760,
+  dangerFlashMs: 380,
+};
+
+/**
+ * Pure turn choreography planner.
+ * Accepts either { events, reducedMotion } (from engine.answer) or boolean flags.
+ * Returns the ordered array of visual steps to run in 3D mode.
+ */
+export function buildTurnSequence(outcome = {}) {
+  const events = Array.isArray(outcome.events) ? outcome.events : [];
+  const reducedMotion = Boolean(outcome.reducedMotion);
+
+  const isHit = events.includes('hit') || outcome.correct === true;
+  const isCounter = events.includes('counter') || outcome.correct === false;
+  const isCrit = events.includes('crit') || Boolean(outcome.crit);
+  const isWeak = events.includes('weak') || Boolean(outcome.weak);
+  const isHeal = events.includes('heal') || Boolean(outcome.heal);
+  const isWin = events.includes('win') || Boolean(outcome.win);
+  const isLose = events.includes('lose') || Boolean(outcome.lose);
+
+  const steps = [];
+
+  if (isHit) {
+    steps.push('heroCast');
+    steps.push(isCrit ? 'projectileCrit' : 'projectile');
+    if (isCrit) {
+      if (!reducedMotion) {
+        steps.push('critFlash', 'cameraShake');
+      }
+      steps.push('critBanner');
+    }
+    steps.push('monsterHit', 'damageText');
+    if (isWeak) {
+      steps.push('weakText');
+    }
+    if (isHeal) {
+      steps.push('healParticles', 'healText');
+    }
+    if (isWin) {
+      steps.push('monsterDie', 'heroVictory');
+    }
+    return steps;
+  }
+
+  if (isCounter) {
+    steps.push('monsterAttack', 'heroHit');
+    if (!reducedMotion) {
+      steps.push('dangerFlash');
+    }
+    steps.push('damageText');
+    if (isLose) {
+      steps.push('heroDefeat');
+    }
+  }
+
+  return steps;
+}
+
+/**
+ * Pure 3D parabolic trajectory from start to end with an upward arc.
+ */
+export function sampleProjectileArc(
+  start,
+  end,
+  progress,
+  arcHeight = ARENA_FX_CONFIG.projectileArcHeight,
+) {
+  const t = clamp01(progress);
+  if (t === 0) return { x: start.x, y: start.y, z: start.z };
+  if (t === 1) return { x: end.x, y: end.y, z: end.z };
+  const arc = Math.sin(t * Math.PI) * arcHeight;
+  return {
+    x: lerp(start.x, end.x, t),
+    y: lerp(start.y, end.y, t) + arc,
+    z: lerp(start.z, end.z, t),
+  };
+}
+
+/**
+ * Pure damped camera shake offset in world X/Y.
+ */
+export function sampleCameraShake(
+  elapsedSec,
+  durationSec = ARENA_FX_CONFIG.cameraShakeDurationSec,
+  amplitude = ARENA_FX_CONFIG.cameraShakeAmplitude,
+) {
+  if (durationSec <= 0 || elapsedSec < 0 || elapsedSec >= durationSec) {
+    return { x: 0, y: 0 };
+  }
+  const t = clamp01(elapsedSec / durationSec);
+  const decay = (1 - t) * (1 - t);
+  return {
+    x: Math.sin(t * Math.PI * 9) * amplitude * decay,
+    y: Math.cos(t * Math.PI * 11) * amplitude * 0.65 * decay,
+  };
+}
+
+/**
+ * Pure spiral rising green heal particle around hero origin.
+ */
+export function sampleHealParticle(index, total, progress) {
+  const t = clamp01(progress);
+  const safeTotal = Math.max(1, total);
+  const baseAngle = (index / safeTotal) * Math.PI * 2;
+  const stagger = (index % 4) * 0.08;
+  const localT = clamp01((t - stagger) / Math.max(0.1, 1 - stagger));
+
+  const radius = lerp(0.55, 0.25, localT);
+  const angle = baseAngle + localT * Math.PI * 1.6;
+  const y = 0.18 + easeOutCubic(localT) * 1.75;
+  const opacity = localT <= 0 || localT >= 1 ? 0 : Math.sin(localT * Math.PI);
+  const scale = 0.55 + Math.sin(localT * Math.PI) * 0.65;
+
+  return {
+    x: Math.cos(angle) * radius,
+    y,
+    z: Math.sin(angle) * radius,
+    opacity,
+    scale,
+  };
+}
+
+/**
+ * Convert Three.js Vector3.project(camera) NDC (-1..1) into clamped pixel coordinates
+ * inside a container of width x height so floating text never overflows horizontally.
+ */
+export function ndcToContainerPx(ndcX, ndcY, width, height, padX = 28, padY = 24) {
+  const safeW = Math.max(1, width);
+  const safeH = Math.max(1, height);
+  const rawX = (ndcX * 0.5 + 0.5) * safeW;
+  const rawY = (-ndcY * 0.5 + 0.5) * safeH;
+  const mx = Math.min(padX, safeW * 0.35);
+  const my = Math.min(padY, safeH * 0.35);
+  return {
+    x: Math.max(mx, Math.min(safeW - mx, rawX)),
+    y: Math.max(my, Math.min(safeH - my, rawY)),
+  };
+}
+

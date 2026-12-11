@@ -14,8 +14,13 @@ import {
 } from '../world/actors.js';
 import {
   ARENA_CONFIG,
+  ARENA_FX_CONFIG,
   computeArenaCamera,
   createMonsterAnimController,
+  ndcToContainerPx,
+  sampleCameraShake,
+  sampleHealParticle,
+  sampleProjectileArc,
 } from './arena-math.js';
 import { createHeroAnimator } from './hero-animator.js';
 
@@ -426,8 +431,10 @@ export function createArena(container, { heroVrm = null } = {}) {
     camSpec.near,
     camSpec.far,
   );
-  camera.position.set(camSpec.position.x, camSpec.position.y, camSpec.position.z);
-  camera.lookAt(camSpec.target.x, camSpec.target.y, camSpec.target.z);
+  const baseCamPos = new THREE.Vector3(camSpec.position.x, camSpec.position.y, camSpec.position.z);
+  const baseCamTarget = new THREE.Vector3(camSpec.target.x, camSpec.target.y, camSpec.target.z);
+  camera.position.copy(baseCamPos);
+  camera.lookAt(baseCamTarget);
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(initialW, initialH, false);
@@ -532,6 +539,257 @@ export function createArena(container, { heroVrm = null } = {}) {
     return monsterAnimCtrl.play(name);
   }
 
+  // --- 3D Battle FX (spell projectile, heal sparkles, camera shake, screen projection) ---
+  const activeFx = new Set();
+  const projVec = new THREE.Vector3();
+  let cameraShake = null; // { elapsed, duration, amplitude }
+
+  function getMonsterHeight(monsterId) {
+    if (monsterId === 'slime') {
+      return ARENA_CONFIG.monster.slimeRawHeight * ARENA_CONFIG.monster.slimeScale;
+    }
+    if (monsterId === 'golem') return ARENA_CONFIG.monster.golemHeight;
+    if (monsterId === 'boss1') return ARENA_CONFIG.monster.bossHeight;
+    return 1.5;
+  }
+
+  function getHeroRightHandWorldPos() {
+    if (heroVrm && heroVrm.humanoid) {
+      const hand =
+        heroVrm.humanoid.getRawBoneNode?.('rightHand') ||
+        heroVrm.humanoid.getNormalizedBoneNode?.('rightHand');
+      if (hand) {
+        scene.updateMatrixWorld(true);
+        const pos = new THREE.Vector3();
+        hand.getWorldPosition(pos);
+        return { x: pos.x, y: pos.y, z: pos.z };
+      }
+    }
+    return {
+      x: ARENA_CONFIG.hero.x + 0.55,
+      y: 1.15,
+      z: ARENA_CONFIG.hero.z + 0.25,
+    };
+  }
+
+  function getHeroHeadWorldPos() {
+    if (heroVrm && heroVrm.humanoid) {
+      const head =
+        heroVrm.humanoid.getRawBoneNode?.('head') ||
+        heroVrm.humanoid.getNormalizedBoneNode?.('head');
+      if (head) {
+        scene.updateMatrixWorld(true);
+        const pos = new THREE.Vector3();
+        head.getWorldPosition(pos);
+        pos.y += 0.3;
+        return pos;
+      }
+    }
+    return new THREE.Vector3(
+      ARENA_CONFIG.hero.x,
+      ARENA_CONFIG.hero.approxHeight + 0.14,
+      ARENA_CONFIG.hero.z,
+    );
+  }
+
+  function launchProjectile({ crit = false, reducedMotion = false } = {}) {
+    if (disposed) return Promise.resolve();
+
+    const start = getHeroRightHandWorldPos();
+    const monsterH = getMonsterHeight(activeMonster?.id);
+    const end = {
+      x: ARENA_CONFIG.monster.x,
+      y: Math.max(0.55, monsterH * 0.52),
+      z: ARENA_CONFIG.monster.z,
+    };
+
+    const duration = reducedMotion
+      ? ARENA_FX_CONFIG.projectileDurationReducedSec
+      : ARENA_FX_CONFIG.projectileDurationSec;
+    const coreColor = crit
+      ? ARENA_FX_CONFIG.projectileCritColor
+      : ARENA_FX_CONFIG.projectileNormalColor;
+    const glowColor = crit
+      ? ARENA_FX_CONFIG.projectileCritGlow
+      : ARENA_FX_CONFIG.projectileNormalGlow;
+
+    const fxGroup = new THREE.Group();
+    const coreGeo = new THREE.SphereGeometry(crit ? 0.2 : 0.15, 14, 12);
+    const coreMat = new THREE.MeshBasicMaterial({ color: glowColor });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+
+    const haloGeo = new THREE.SphereGeometry(crit ? 0.36 : 0.28, 12, 10);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: coreColor,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    coreMesh.add(haloMesh);
+    fxGroup.add(coreMesh);
+
+    // Luminous trail spheres following behind along the arc
+    const trailCount = ARENA_FX_CONFIG.projectileTrailCount;
+    const trailGeo = new THREE.SphereGeometry(crit ? 0.14 : 0.11, 10, 8);
+    const trails = [];
+    for (let i = 0; i < trailCount; i += 1) {
+      const frac = 1 - (i + 1) / (trailCount + 1);
+      const tMat = new THREE.MeshBasicMaterial({
+        color: coreColor,
+        transparent: true,
+        opacity: frac * 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const tMesh = new THREE.Mesh(trailGeo, tMat);
+      tMesh.scale.setScalar(frac * 0.9);
+      fxGroup.add(tMesh);
+      trails.push({ mesh: tMesh, mat: tMat, lag: (i + 1) * 0.065 });
+    }
+
+    coreMesh.position.set(start.x, start.y, start.z);
+    for (const tr of trails) {
+      tr.mesh.position.set(start.x, start.y, start.z);
+    }
+    scene.add(fxGroup);
+
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      const fx = {
+        update(dt) {
+          elapsed += dt;
+          const progress = Math.min(1, elapsed / Math.max(0.01, duration));
+          const pos = sampleProjectileArc(start, end, progress);
+          coreMesh.position.set(pos.x, pos.y, pos.z);
+          const pulse = 1 + Math.sin(progress * Math.PI * 4) * 0.12;
+          coreMesh.scale.setScalar(pulse);
+
+          for (const tr of trails) {
+            const tp = Math.max(0, progress - tr.lag);
+            const tPos = sampleProjectileArc(start, end, tp);
+            tr.mesh.position.set(tPos.x, tPos.y, tPos.z);
+            tr.mesh.visible = progress > tr.lag * 0.5;
+          }
+
+          if (progress >= 1) {
+            fx.cleanup();
+            return true;
+          }
+          return false;
+        },
+        cleanup() {
+          if (!activeFx.has(fx)) return;
+          activeFx.delete(fx);
+          scene.remove(fxGroup);
+          coreGeo.dispose();
+          coreMat.dispose();
+          haloGeo.dispose();
+          haloMat.dispose();
+          trailGeo.dispose();
+          for (const tr of trails) {
+            tr.mat.dispose();
+          }
+          resolve();
+        },
+      };
+      activeFx.add(fx);
+    });
+  }
+
+  function spawnHealParticles({ reducedMotion = false } = {}) {
+    if (disposed) return Promise.resolve();
+
+    const duration = reducedMotion
+      ? ARENA_FX_CONFIG.healDurationReducedSec
+      : ARENA_FX_CONFIG.healDurationSec;
+    const count = ARENA_FX_CONFIG.healParticleCount;
+
+    const fxGroup = new THREE.Group();
+    fxGroup.position.set(ARENA_CONFIG.hero.x, ARENA_CONFIG.hero.y, ARENA_CONFIG.hero.z);
+    const geo = new THREE.OctahedronGeometry(0.085, 0);
+    const particles = [];
+
+    for (let i = 0; i < count; i += 1) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? ARENA_FX_CONFIG.healColor : ARENA_FX_CONFIG.healGlow,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      fxGroup.add(mesh);
+      particles.push({ mesh, mat });
+    }
+    scene.add(fxGroup);
+
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      const fx = {
+        update(dt) {
+          elapsed += dt;
+          const progress = Math.min(1, elapsed / Math.max(0.01, duration));
+          for (let i = 0; i < count; i += 1) {
+            const s = sampleHealParticle(i, count, progress);
+            const p = particles[i];
+            p.mesh.position.set(s.x, s.y, s.z);
+            p.mesh.scale.setScalar(s.scale);
+            p.mesh.rotation.y += dt * 4;
+            p.mat.opacity = s.opacity;
+            p.mesh.visible = s.opacity > 0.01;
+          }
+          if (progress >= 1) {
+            fx.cleanup();
+            return true;
+          }
+          return false;
+        },
+        cleanup() {
+          if (!activeFx.has(fx)) return;
+          activeFx.delete(fx);
+          scene.remove(fxGroup);
+          geo.dispose();
+          for (const p of particles) {
+            p.mat.dispose();
+          }
+          resolve();
+        },
+      };
+      activeFx.add(fx);
+    });
+  }
+
+  function shakeCamera({
+    durationSec = ARENA_FX_CONFIG.cameraShakeDurationSec,
+    amplitude = ARENA_FX_CONFIG.cameraShakeAmplitude,
+  } = {}) {
+    if (disposed || durationSec <= 0 || amplitude <= 0) return;
+    cameraShake = { elapsed: 0, duration: durationSec, amplitude };
+  }
+
+  function projectToScreen(targetKind) {
+    const width = Math.max(container.clientWidth || 1, 1);
+    const height = Math.max(container.clientHeight || 1, 1);
+
+    if (targetKind === 'heroHead') {
+      projVec.copy(getHeroHeadWorldPos());
+    } else {
+      const mH = getMonsterHeight(activeMonster?.id);
+      projVec.set(
+        monsterAnchor.position.x,
+        monsterAnchor.position.y + mH + 0.18,
+        monsterAnchor.position.z,
+      );
+    }
+
+    camera.updateMatrixWorld(true);
+    projVec.project(camera);
+    const px = ndcToContainerPx(projVec.x, projVec.y, width, height);
+    return { x: px.x, y: px.y, visible: projVec.z >= -1 && projVec.z <= 1 };
+  }
+
   // Responsive sizing via ResizeObserver + window fallback
   function syncSize() {
     if (disposed) return;
@@ -576,6 +834,28 @@ export function createArena(container, { heroVrm = null } = {}) {
       applyMonsterSample(monsterAnimCtrl.update(delta));
     }
 
+    if (activeFx.size > 0) {
+      for (const fx of Array.from(activeFx)) {
+        fx.update(delta);
+      }
+    }
+
+    if (cameraShake) {
+      cameraShake.elapsed += delta;
+      if (cameraShake.elapsed >= cameraShake.duration) {
+        cameraShake = null;
+        camera.position.copy(baseCamPos);
+      } else {
+        const off = sampleCameraShake(
+          cameraShake.elapsed,
+          cameraShake.duration,
+          cameraShake.amplitude,
+        );
+        camera.position.set(baseCamPos.x + off.x, baseCamPos.y + off.y, baseCamPos.z);
+      }
+      camera.lookAt(baseCamTarget);
+    }
+
     renderer.render(scene, camera);
   }
 
@@ -598,6 +878,11 @@ export function createArena(container, { heroVrm = null } = {}) {
     window.removeEventListener('resize', syncSize);
 
     monsterAnimCtrl.reset();
+    cameraShake = null;
+    for (const fx of Array.from(activeFx)) {
+      fx.cleanup();
+    }
+    activeFx.clear();
     clearActiveMonster();
 
     // Detach VRM scene WITHOUT disposing it so it can be reused in the next battle
@@ -619,6 +904,10 @@ export function createArena(container, { heroVrm = null } = {}) {
     setMonster,
     animator,
     monsterAnim,
+    launchProjectile,
+    spawnHealParticles,
+    shakeCamera,
+    projectToScreen,
     dispose,
   };
 }

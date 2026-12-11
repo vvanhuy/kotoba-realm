@@ -2,10 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ARENA_CONFIG,
+  ARENA_FX_CONFIG,
   MONSTER_ANIM_NAMES,
+  buildTurnSequence,
   computeArenaCamera,
+  ndcToContainerPx,
+  sampleCameraShake,
+  sampleHealParticle,
   sampleMonsterIdle,
   sampleMonsterAnim,
+  sampleProjectileArc,
   createMonsterAnimController,
   createRenderPauseState,
 } from '../js/three-d/arena-math.js';
@@ -167,4 +173,96 @@ test('createRenderPauseState coordinates village pause and arena loop across bat
   assert.equal(state.worldPaused, false);
   assert.equal(state.arenaActive, false);
   assert.deepEqual(calls, ['pauseWorld', 'resumeWorld', 'pauseWorld']);
+});
+
+test('buildTurnSequence produces ordered step arrays for correct, crit, heal, win, wrong, lose, and reducedMotion', () => {
+  // Normal correct answer
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit'], reducedMotion: false }),
+    ['heroCast', 'projectile', 'monsterHit', 'damageText'],
+  );
+
+  // Correct + weak
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit', 'weak'], reducedMotion: false }),
+    ['heroCast', 'projectile', 'monsterHit', 'damageText', 'weakText'],
+  );
+
+  // Critical hit (full motion vs reduced motion)
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: false }),
+    ['heroCast', 'projectileCrit', 'critFlash', 'cameraShake', 'critBanner', 'monsterHit', 'damageText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: true }),
+    ['heroCast', 'projectileCrit', 'critBanner', 'monsterHit', 'damageText'],
+  );
+
+  // Correct + MP 4/4 heal
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit', 'heal'], reducedMotion: false }),
+    ['heroCast', 'projectile', 'monsterHit', 'damageText', 'healParticles', 'healText'],
+  );
+
+  // Winning blow
+  assert.deepEqual(
+    buildTurnSequence({ events: ['hit', 'win'], reducedMotion: false }),
+    ['heroCast', 'projectile', 'monsterHit', 'damageText', 'monsterDie', 'heroVictory'],
+  );
+
+  // Wrong / timeout (full motion vs reduced motion)
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter'], reducedMotion: false }),
+    ['monsterAttack', 'heroHit', 'dangerFlash', 'damageText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter'], reducedMotion: true }),
+    ['monsterAttack', 'heroHit', 'damageText'],
+  );
+
+  // Losing blow appends heroDefeat
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter', 'lose'], reducedMotion: false }),
+    ['monsterAttack', 'heroHit', 'dangerFlash', 'damageText', 'heroDefeat'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter', 'lose'], reducedMotion: true }),
+    ['monsterAttack', 'heroHit', 'damageText', 'heroDefeat'],
+  );
+});
+
+test('pure 3D FX helpers (projectile arc, camera shake, heal particle, NDC projection) stay bounded', () => {
+  assert.ok(ARENA_FX_CONFIG.projectileDurationSec <= 0.4);
+  assert.ok(ARENA_FX_CONFIG.floatDurationMs >= 800 && ARENA_FX_CONFIG.floatDurationMs <= 1000);
+
+  const start = { x: -1.1, y: 1.15, z: 0.3 };
+  const end = { x: 1.5, y: 0.65, z: -0.25 };
+  const p0 = sampleProjectileArc(start, end, 0);
+  const pMid = sampleProjectileArc(start, end, 0.5);
+  const p1 = sampleProjectileArc(start, end, 1);
+  assert.deepEqual(p0, start);
+  assert.deepEqual(p1, end);
+  assert.ok(pMid.y > (start.y + end.y) / 2); // rises in an arc
+
+  // Camera shake decays to exact zero
+  const sMid = sampleCameraShake(0.06, 0.28, 0.14);
+  const sEnd = sampleCameraShake(0.28, 0.28, 0.14);
+  assert.ok(Math.hypot(sMid.x, sMid.y) > 0);
+  assert.deepEqual(sEnd, { x: 0, y: 0 });
+
+  // Heal particle rises and fades out at t=1
+  const h0 = sampleHealParticle(0, 12, 0.1);
+  const hMid = sampleHealParticle(0, 12, 0.5);
+  const hEnd = sampleHealParticle(0, 12, 1);
+  assert.ok(hMid.y > h0.y);
+  assert.ok(hMid.opacity > 0.3);
+  assert.equal(hEnd.opacity, 0);
+
+  // NDC -> container pixel clamps safely inside viewport margins
+  const center = ndcToContainerPx(0, 0, 780, 439);
+  assert.equal(center.x, 390);
+  assert.equal(center.y, 219.5);
+  const clamped = ndcToContainerPx(-2.5, 2.5, 359, 214);
+  assert.ok(clamped.x >= 28 && clamped.x <= 359 - 28);
+  assert.ok(clamped.y >= 24 && clamped.y <= 214 - 24);
 });

@@ -8,6 +8,7 @@ export const ANIMATION_NAMES = Object.freeze([
   'hit',
   'dodge',
   'victory',
+  'defeat',
 ]);
 
 export const POSE = {
@@ -109,6 +110,23 @@ export const POSE = {
     lowerArmBendY: 0.35,   // relaxed elbow bend (left: -val, right: +val)
     expressionWeight: 1.0,
   },
+
+  // Defeat: kneel down, slump torso & head, sad expression, hold final pose
+  defeat: {
+    durationSec: 0.9,
+    hipsDropY: -0.46,
+    hipsBackZ: -0.1,
+    upperLegKneelX: -0.85, // lift thighs forward
+    lowerLegKneelX: 1.68,  // fold shins back into a kneel
+    spineSlumpX: 0.34,
+    spineSlumpZ: 0.08,
+    chestSlumpX: 0.28,
+    headBowX: 0.36,
+    upperArmDroopX: 0.36,
+    upperArmDroopZ: 1.12,  // left: -val, right: +val
+    lowerArmDroopY: 0.42,  // left: -val, right: +val
+    expressionWeight: 0.95,
+  },
 };
 
 const BONE_NAMES = Object.freeze([
@@ -122,10 +140,15 @@ const BONE_NAMES = Object.freeze([
   'rightUpperArm',
   'leftLowerArm',
   'rightLowerArm',
+  'leftUpperLeg',
+  'rightUpperLeg',
+  'leftLowerLeg',
+  'rightLowerLeg',
 ]);
 
 const ACTION_EXPRESSIONS = Object.freeze(['angry', 'sad', 'happy']);
-const ONE_SHOT_ACTIONS = new Set(['cast', 'hit', 'dodge', 'victory']);
+const ONE_SHOT_ACTIONS = new Set(['cast', 'hit', 'dodge', 'victory', 'defeat']);
+const HOLD_END_ACTIONS = new Set(['defeat']);
 
 // --- Pure easing & interpolation helpers ---
 
@@ -399,6 +422,31 @@ function buildActionTarget(actionName, idlePose, options = {}) {
     return target;
   }
 
+  if (actionName === 'defeat') {
+    const df = POSE.defeat;
+    target.hipsPos.y = df.hipsDropY;
+    target.hipsPos.z = df.hipsBackZ;
+
+    target.bones.leftUpperLeg.x = df.upperLegKneelX;
+    target.bones.rightUpperLeg.x = df.upperLegKneelX;
+    target.bones.leftLowerLeg.x = df.lowerLegKneelX;
+    target.bones.rightLowerLeg.x = df.lowerLegKneelX;
+
+    target.bones.spine.x = df.spineSlumpX;
+    target.bones.spine.z = df.spineSlumpZ;
+    target.bones.chest.x = df.chestSlumpX;
+    target.bones.head.x = df.headBowX;
+
+    target.bones.leftUpperArm.x = df.upperArmDroopX;
+    target.bones.leftUpperArm.z = -df.upperArmDroopZ;
+    target.bones.rightUpperArm.x = df.upperArmDroopX;
+    target.bones.rightUpperArm.z = df.upperArmDroopZ;
+
+    target.bones.leftLowerArm.y = -df.lowerArmDroopY;
+    target.bones.rightLowerArm.y = df.lowerArmDroopY;
+    return target;
+  }
+
   return target;
 }
 
@@ -411,6 +459,14 @@ export function sampleActionPose(actionName, progress, idlePose, options = {}) {
   }
 
   const cfg = POSE[actionName];
+
+  if (actionName === 'defeat') {
+    const weight = easeInOutCubic(t);
+    const target = buildActionTarget('defeat', idlePose, options);
+    const pose = lerpPose(idlePose, target, weight);
+    expressions.sad = easeOutCubic(t) * cfg.expressionWeight;
+    return { pose, expressions };
+  }
   const weight = phaseCurve(t, {
     attack: cfg.attack,
     hold: cfg.hold,
@@ -489,6 +545,7 @@ export function createHeroAnimator(vrm, options = {}) {
   let blinkElapsed = -1;
 
   let active = null; // { name, elapsed, duration, options, resolve, blendFrom, blendElapsed }
+  let held = null; // { name, pose, expressions } for actions that hold their end pose (e.g. defeat)
   let lastPose = sampleIdlePose(0);
   let lastStateName = 'idle';
 
@@ -569,6 +626,7 @@ export function createHeroAnimator(vrm, options = {}) {
       active = null;
       prev.resolve({ name: prev.name, interrupted: true });
     }
+    held = null;
 
     if (name === 'idle') {
       notifyState('idle');
@@ -602,6 +660,11 @@ export function createHeroAnimator(vrm, options = {}) {
     const idlePose = sampleIdlePose(idleElapsed);
 
     if (!active) {
+      if (held) {
+        lastPose = held.pose;
+        applyPose(held.pose, held.expressions, blinkWeight);
+        return;
+      }
       lastPose = idlePose;
       applyPose(idlePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
       return;
@@ -613,6 +676,18 @@ export function createHeroAnimator(vrm, options = {}) {
     if (active.elapsed >= active.duration) {
       const finished = active;
       active = null;
+      if (HOLD_END_ACTIONS.has(finished.name)) {
+        const endSample = sampleActionPose(finished.name, 1, idlePose, finished.options);
+        held = {
+          name: finished.name,
+          pose: endSample.pose,
+          expressions: endSample.expressions,
+        };
+        lastPose = endSample.pose;
+        applyPose(endSample.pose, endSample.expressions, blinkWeight);
+        finished.resolve({ name: finished.name, interrupted: false });
+        return;
+      }
       lastPose = idlePose;
       applyPose(idlePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
       notifyState('idle');
@@ -641,7 +716,9 @@ export function createHeroAnimator(vrm, options = {}) {
     play,
     update,
     get current() {
-      return active ? active.name : 'idle';
+      if (active) return active.name;
+      if (held) return held.name;
+      return 'idle';
     },
   };
 }
