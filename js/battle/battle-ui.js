@@ -4,10 +4,10 @@
 import { BOSS_DIALOGUES } from '../../data/dialogues.js';
 import { getMonster } from '../../data/monsters.js';
 import { audio } from '../core/audio.js';
-import { loadCards } from '../core/data.js';
+import { gameCards, loadCards } from '../core/data.js';
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf } from '../core/progression.js';
-import { getCardStat, recordAttempt } from '../core/storage.js';
+import { getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
 import { speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
@@ -16,9 +16,11 @@ import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
 import {
   isAnswerCorrect,
+  judgeDodge,
   makeMeaningQuestion,
   makeOrderQuestion,
   makeTalkQuestion,
+  pickDodgeQuestion,
   pickQuestionCard,
 } from './questions.js';
 
@@ -57,6 +59,16 @@ const TEXT = {
   timeoutGiven: '逾時未作答',
   correctBanner: '施法成功！',
   wrongBanner: '咒語失誤，受到反擊！',
+  dodgeSuccessBanner: '閃避成功！躲過魔物反擊！',
+  dodgeSuccessTag: 'MISS · 0 HP',
+  missFloat: 'MISS',
+  dodgeTitle: '閃避機會！',
+  dodgeInstruction: '魔物正在蓄力反擊！3 秒內判斷詞義是否正確：',
+  dodgeYes: '是',
+  dodgeNo: '否',
+  dodgeYesKey: 'Y / 1',
+  dodgeNoKey: 'N / 2',
+  dodgeAria: '閃避判斷區',
   critTag: '暴擊 ×2',
   weakTag: '弱點 ×3',
   healTag: '補血咒語 +15 HP',
@@ -307,6 +319,10 @@ export function openBattle(monsterId, profile, options = {}) {
   let transitioningToResult = false;
   let endVisualsPlayed = false;
   let isAnimating = false;
+  let isDodgePhase = false;
+  let currentDodge = null;
+  let dodgeStartAt = 0;
+  let dodgeResolveFn = null;
   let keyListenerAttached = false;
   let arenaHandle = null;
   let fallbackArtLoaded = false;
@@ -316,8 +332,10 @@ export function openBattle(monsterId, profile, options = {}) {
   const HINT_COOLDOWN_MS = 350;
   const RETREAT_ARM_MS = 450;
   const NEW_QUESTION_GUARD_MS = 280;
+  const DODGE_LIMIT_MS = ARENA_FX_CONFIG.dodgeLimitMs;
 
   let timerInterval = null;
+  let dodgeTimerInterval = null;
   const pendingTimers = new Set();
 
   function schedule(fn, ms) {
@@ -334,6 +352,13 @@ export function openBattle(monsterId, profile, options = {}) {
       clearInterval(timerInterval);
       timerInterval = null;
     }
+    if (dodgeTimerInterval) {
+      clearInterval(dodgeTimerInterval);
+      dodgeTimerInterval = null;
+    }
+    isDodgePhase = false;
+    currentDodge = null;
+    dodgeResolveFn = null;
     for (const id of pendingTimers) {
       clearTimeout(id);
     }
@@ -385,10 +410,25 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   function handleKeyDown(e) {
-    if (closed || resultShown || isResolved || isAnimating || confirmRetreat || !currentQuestion) return;
+    if (closed || resultShown) return;
     if (e.isComposing || e.keyCode === 229) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+
+    if (isDodgePhase) {
+      if (e.repeat || typeof dodgeResolveFn !== 'function') return;
+      const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+      if (key === 'y' || key === '1') {
+        e.preventDefault();
+        dodgeResolveFn(true);
+      } else if (key === 'n' || key === '2') {
+        e.preventDefault();
+        dodgeResolveFn(false);
+      }
+      return;
+    }
+
+    if (isResolved || isAnimating || confirmRetreat || !currentQuestion) return;
     if (performance.now() < inputUnlockedAt) return;
 
     if (currentQuestion.type !== 'meaning' && currentQuestion.type !== 'talk') return;
@@ -587,6 +627,7 @@ export function openBattle(monsterId, profile, options = {}) {
       getState: () => ({ ...battleState }),
       getQuestion: () => (currentQuestion ? { ...currentQuestion } : null),
       getCard: () => (currentCard ? { ...currentCard } : null),
+      getDodge: () => (currentDodge ? { ...currentDodge } : null),
       getMonster: () => ({ ...monster }),
       getArena: () => arenaHandle,
     });
@@ -930,18 +971,25 @@ export function openBattle(monsterId, profile, options = {}) {
 
     if (events.includes('counter')) {
       triggerAnimClass(enemyActor, 'is-lunge', reduced ? 120 : 440);
-      schedule(() => {
-        spawnFloatingText('player', `-${monster.counterDamage}`, 'counter');
-        triggerAnimClass(playerActor, 'is-hit', reduced ? 160 : 420);
-        triggerAnimClass(arenaEl, 'is-danger-shake', reduced ? 200 : 480);
-      }, reduced ? 20 : 180);
+      if (events.includes('dodge')) {
+        schedule(() => {
+          spawnFloatingText('player', TEXT.missFloat, 'dodge');
+          triggerAnimClass(playerActor, 'is-dodge', reduced ? 140 : 420);
+        }, reduced ? 20 : 180);
+      } else {
+        schedule(() => {
+          spawnFloatingText('player', `-${monster.counterDamage}`, 'counter');
+          triggerAnimClass(playerActor, 'is-hit', reduced ? 160 : 420);
+          triggerAnimClass(arenaEl, 'is-danger-shake', reduced ? 200 : 480);
+        }, reduced ? 20 : 180);
+      }
     }
   }
 
-  async function playCombatAnimations3d(events, hpSnapshot) {
+  async function playCombatAnimations3d(events, hpSnapshot, { dodged } = {}) {
     if (!arenaHandle || closed) return;
     const reduced = prefersReducedMotion();
-    const steps = buildTurnSequence({ events, reducedMotion: reduced });
+    const steps = buildTurnSequence({ events, dodged, reducedMotion: reduced });
     const arenaEl = container.querySelector('#kr-battle-arena');
     const critBanner = container.querySelector('#kr-stage-crit-banner');
 
@@ -1015,6 +1063,17 @@ export function openBattle(monsterId, profile, options = {}) {
         );
         if (closed || !arenaHandle) return;
 
+        if (steps.includes('heroDodge')) {
+          const dir = rng() < 0.5 ? -1 : 1;
+          const dodgePromise = arenaHandle.animator.play('dodge', { dir });
+          syncStageHud();
+          if (steps.includes('missText')) {
+            spawn3dFloatingText('heroHead', TEXT.missFloat, 'dodge', 0);
+          }
+          await Promise.all([atkPromise, dodgePromise]);
+          return;
+        }
+
         // Impact moment: hero hit recoil, red border flash, sync player HP bar, projected -HP
         const hitPromise = arenaHandle.animator.play('hit');
         if (steps.includes('dangerFlash')) {
@@ -1041,8 +1100,235 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
+  function getBattleWordPool() {
+    const playable = gameCards(allCards);
+    const topicSet = new Set();
+    if (monster.topic) topicSet.add(monster.topic);
+    if (Array.isArray(monster.topics)) {
+      for (const t of monster.topics) {
+        if (t) topicSet.add(t);
+      }
+    }
+    if (topicSet.size > 0) {
+      const matching = playable.filter((c) => topicSet.has(c.topic));
+      if (matching.length >= 4) return matching;
+    }
+    return playable;
+  }
+
+  function buildDodgeQuestion(excludeId) {
+    const playable = gameCards(allCards);
+    const battlePool = getBattleWordPool();
+    const statsMap = getCardStats(workingProfile.id);
+
+    const learnedPool = playable.filter((card) => {
+      if (excludeId && card.id === excludeId) return false;
+      const stat = statsMap[card.id];
+      if (!stat || typeof stat !== 'object') return false;
+      const box = Number.isInteger(stat.box) ? stat.box : 1;
+      return (Number(stat.seen) || 0) >= 1 && box >= 1;
+    });
+
+    const primaryPool = learnedPool.length > 0 ? learnedPool : battlePool;
+    return pickDodgeQuestion(primaryPool, excludeId, rng, battlePool);
+  }
+
+  function finishCounterPhase({
+    dodged,
+    givenValue,
+    boxBefore,
+    mainElapsedMs,
+    prevEnemyHp,
+    prevPlayerHp,
+  }) {
+    if (closed) return;
+
+    const { state: nextState, events } = answer(battleState, {
+      correct: false,
+      dodged,
+      box: boxBefore,
+      questionType: currentQuestion.type,
+      elapsedMs: mainElapsedMs,
+      limitMs: currentTimeLimitMs,
+      hintLevel,
+    });
+    battleState = nextState;
+
+    if (events.includes('dodge')) {
+      audio.sfx('dodge');
+    } else if (events.includes('lose')) {
+      audio.sfx('lose');
+    } else if (events.includes('counter')) {
+      audio.sfx('counter');
+    }
+
+    const is3dMode = Boolean(arenaHandle);
+
+    if (is3dMode) {
+      syncStageHud({ enemyHp: prevEnemyHp, playerHp: prevPlayerHp });
+    } else {
+      syncStageHud();
+    }
+    syncHintButton();
+
+    if (battleState.status === 'lose') {
+      const retreatBtn = container.querySelector('#kr-retreat-btn');
+      const retreatBar = container.querySelector('#kr-retreat-confirm');
+      if (retreatBtn) retreatBtn.disabled = true;
+      if (retreatBar) retreatBar.hidden = true;
+      confirmRetreat = false;
+    }
+
+    renderFeedbackArea({
+      correct: false,
+      givenValue,
+      events,
+      gainedXp: 0,
+      dodged,
+    });
+
+    if (is3dMode) {
+      playCombatAnimations3d(events, { prevEnemyHp, prevPlayerHp }, { dodged });
+    } else {
+      setInputsLocked(false);
+      playCombatAnimations(events, givenValue);
+    }
+  }
+
+  function startDodgePhase(dodgeQ, ctx) {
+    const questionArea = container.querySelector('#kr-battle-question-area');
+    const dodgeArea = container.querySelector('#kr-battle-dodge-area');
+    if (!dodgeArea || !dodgeQ) {
+      finishCounterPhase({ ...ctx, dodged: false });
+      return;
+    }
+
+    isDodgePhase = true;
+    currentDodge = dodgeQ;
+    setInputsLocked(true);
+
+    dodgeArea.textContent = '';
+
+    const panel = el('div', 'battle-dodge-panel');
+    panel.id = 'kr-dodge-panel';
+
+    const header = el('div', 'battle-dodge-header');
+    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${TEXT.dodgeTitle}`));
+    const timerLabel = el(
+      'span',
+      'battle-dodge-timer-label',
+      `${(DODGE_LIMIT_MS / 1000).toFixed(1)}${TEXT.timeSuffix}`,
+    );
+    timerLabel.id = 'kr-dodge-timer-label';
+    header.appendChild(timerLabel);
+    panel.appendChild(header);
+
+    const track = el('div', 'battle-dodge-timer-track');
+    const fill = el('div', 'battle-dodge-timer-fill');
+    fill.id = 'kr-dodge-timer-fill';
+    fill.style.width = '100%';
+    track.appendChild(fill);
+    panel.appendChild(track);
+
+    panel.appendChild(el('div', 'battle-dodge-instruction', TEXT.dodgeInstruction));
+    panel.appendChild(
+      el('div', 'battle-dodge-prompt', `「${dodgeQ.word} = ${dodgeQ.shownZh}？」`),
+    );
+
+    const actions = el('div', 'battle-dodge-actions');
+
+    const yesBtn = el('button', 'battle-dodge-btn is-yes');
+    yesBtn.type = 'button';
+    yesBtn.id = 'kr-dodge-yes';
+    yesBtn.dataset.dodgeChoice = 'true';
+    yesBtn.appendChild(el('span', 'dodge-btn-main', `⭕ ${TEXT.dodgeYes}`));
+    yesBtn.appendChild(el('span', 'dodge-btn-key', TEXT.dodgeYesKey));
+
+    const noBtn = el('button', 'battle-dodge-btn is-no');
+    noBtn.type = 'button';
+    noBtn.id = 'kr-dodge-no';
+    noBtn.dataset.dodgeChoice = 'false';
+    noBtn.appendChild(el('span', 'dodge-btn-main', `✖️ ${TEXT.dodgeNo}`));
+    noBtn.appendChild(el('span', 'dodge-btn-key', TEXT.dodgeNoKey));
+
+    actions.appendChild(yesBtn);
+    actions.appendChild(noBtn);
+    panel.appendChild(actions);
+
+    dodgeArea.appendChild(panel);
+    if (questionArea) questionArea.hidden = true;
+    dodgeArea.hidden = false;
+
+    const resolveDodge = (choice) => {
+      if (!isDodgePhase || closed) return;
+      isDodgePhase = false;
+      dodgeResolveFn = null;
+      if (dodgeTimerInterval) {
+        clearInterval(dodgeTimerInterval);
+        dodgeTimerInterval = null;
+      }
+      if (arenaHandle) {
+        arenaHandle.stopDodgeRing();
+      }
+
+      const elapsedMs =
+        choice === null ? DODGE_LIMIT_MS : Math.max(0, performance.now() - dodgeStartAt);
+      const verdict = judgeDodge(choice, dodgeQ.isTrue, elapsedMs, DODGE_LIMIT_MS);
+
+      recordAttempt(workingProfile.id, {
+        cardId: dodgeQ.cardId,
+        type: 'dodge',
+        correct: verdict.dodged,
+        monsterId: monster.id,
+        elapsedMs: Math.round(elapsedMs),
+      });
+
+      currentDodge = null;
+      dodgeArea.textContent = '';
+      dodgeArea.hidden = true;
+      if (questionArea) questionArea.hidden = false;
+
+      finishCounterPhase({ ...ctx, dodged: verdict.dodged });
+    };
+
+    dodgeResolveFn = resolveDodge;
+    yesBtn.addEventListener('click', () => resolveDodge(true));
+    noBtn.addEventListener('click', () => resolveDodge(false));
+
+    // Start the 3.0s countdown ONLY after the dodge panel is rendered and visible.
+    dodgeStartAt = performance.now();
+
+    if (arenaHandle) {
+      arenaHandle.monsterAnim('windup').catch(() => {});
+      arenaHandle.startDodgeRing(DODGE_LIMIT_MS, { reducedMotion: prefersReducedMotion() });
+    }
+
+    const updateDodgeBar = () => {
+      if (!isDodgePhase || closed) {
+        if (dodgeTimerInterval) {
+          clearInterval(dodgeTimerInterval);
+          dodgeTimerInterval = null;
+        }
+        return;
+      }
+      const elapsed = performance.now() - dodgeStartAt;
+      const remain = Math.max(0, DODGE_LIMIT_MS - elapsed);
+      const pct = Math.max(0, Math.min(100, (remain / DODGE_LIMIT_MS) * 100));
+
+      fill.style.width = `${pct}%`;
+      timerLabel.textContent = `${(remain / 1000).toFixed(1)}${TEXT.timeSuffix}`;
+
+      if (remain <= 0) {
+        resolveDodge(null);
+      }
+    };
+
+    updateDodgeBar();
+    dodgeTimerInterval = setInterval(updateDodgeBar, 50);
+  }
+
   function handleSubmission(correct, givenValue, forcedElapsedMs = null) {
-    if (isResolved || isAnimating || closed || !currentQuestion) return;
+    if (isResolved || isAnimating || isDodgePhase || closed || !currentQuestion) return;
     isResolved = true;
 
     if (timerInterval) {
@@ -1061,16 +1347,26 @@ export function openBattle(monsterId, profile, options = {}) {
     const cardStat = currentCard ? getCardStat(workingProfile.id, currentCard.id) : { box: 1 };
     const boxBefore = cardStat.box;
 
-    const { state: nextState, events } = answer(battleState, {
-      correct,
-      box: boxBefore,
-      questionType: currentQuestion.type,
-      elapsedMs,
-      limitMs: currentTimeLimitMs,
-      hintLevel,
-    });
-    battleState = nextState;
+    // Disable inputs on current question
+    container
+      .querySelectorAll('.battle-option-btn, .order-chip, #kr-hint-btn, #kr-order-clear, #kr-order-submit')
+      .forEach((btn) => {
+        btn.disabled = true;
+      });
 
+    // Highlight selected/correct choice for meaning / talk
+    if (currentQuestion.type === 'meaning' || currentQuestion.type === 'talk') {
+      container.querySelectorAll('.battle-option-btn').forEach((btn) => {
+        const val = btn.dataset.optionValue;
+        if (val === currentQuestion.answer) {
+          btn.classList.add('is-correct');
+        } else if (!correct && val === givenValue) {
+          btn.classList.add('is-wrong');
+        }
+      });
+    }
+
+    // Record learning attempt and XP/skill progression for the main question once.
     recordAttempt(workingProfile.id, {
       cardId: currentCard?.id ?? null,
       type: currentQuestion.type,
@@ -1092,6 +1388,40 @@ export function openBattle(monsterId, profile, options = {}) {
     if (prog.levelUp) didLevelUp = true;
     if (prog.rankUp) didRankUp = true;
 
+    if (!correct) {
+      saveProfile(workingProfile);
+      const dodgeQ = buildDodgeQuestion(currentCard?.id ?? null);
+      if (dodgeQ) {
+        startDodgePhase(dodgeQ, {
+          givenValue,
+          boxBefore,
+          mainElapsedMs: elapsedMs,
+          prevEnemyHp,
+          prevPlayerHp,
+        });
+      } else {
+        finishCounterPhase({
+          dodged: false,
+          givenValue,
+          boxBefore,
+          mainElapsedMs: elapsedMs,
+          prevEnemyHp,
+          prevPlayerHp,
+        });
+      }
+      return;
+    }
+
+    const { state: nextState, events } = answer(battleState, {
+      correct: true,
+      box: boxBefore,
+      questionType: currentQuestion.type,
+      elapsedMs,
+      limitMs: currentTimeLimitMs,
+      hintLevel,
+    });
+    battleState = nextState;
+
     if (battleState.status === 'win' && monster.isBoss) {
       const bossRes = applyBossClear(workingProfile, monster);
       workingProfile = bossRes.profile;
@@ -1112,10 +1442,6 @@ export function openBattle(monsterId, profile, options = {}) {
     // Sound effects
     if (events.includes('win')) {
       audio.sfx('win');
-    } else if (events.includes('lose')) {
-      audio.sfx('lose');
-    } else if (events.includes('counter')) {
-      audio.sfx('counter');
     } else if (events.includes('crit') || events.includes('weak')) {
       audio.sfx('crit');
     } else if (events.includes('hit')) {
@@ -1138,13 +1464,7 @@ export function openBattle(monsterId, profile, options = {}) {
     }
     syncHintButton();
 
-    // Disable inputs on current question
-    container
-      .querySelectorAll('.battle-option-btn, .order-chip, #kr-hint-btn, #kr-order-clear, #kr-order-submit')
-      .forEach((btn) => {
-        btn.disabled = true;
-      });
-    if (battleState.status === 'win' || battleState.status === 'lose') {
+    if (battleState.status === 'win') {
       const retreatBtn = container.querySelector('#kr-retreat-btn');
       const retreatBar = container.querySelector('#kr-retreat-confirm');
       if (retreatBtn) retreatBtn.disabled = true;
@@ -1152,20 +1472,8 @@ export function openBattle(monsterId, profile, options = {}) {
       confirmRetreat = false;
     }
 
-    // Highlight selected/correct choice for meaning / talk
-    if (currentQuestion.type === 'meaning' || currentQuestion.type === 'talk') {
-      container.querySelectorAll('.battle-option-btn').forEach((btn) => {
-        const val = btn.dataset.optionValue;
-        if (val === currentQuestion.answer) {
-          btn.classList.add('is-correct');
-        } else if (!correct && val === givenValue) {
-          btn.classList.add('is-wrong');
-        }
-      });
-    }
-
     renderFeedbackArea({
-      correct,
+      correct: true,
       givenValue,
       events,
       gainedXp: prog.gainedXp,
@@ -1178,7 +1486,7 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
-  function renderFeedbackArea({ correct, givenValue, events, gainedXp }) {
+  function renderFeedbackArea({ correct, givenValue, events, gainedXp, dodged = false }) {
     const feedbackRoot = container.querySelector('#kr-battle-feedback');
     if (!feedbackRoot) return;
     feedbackRoot.textContent = '';
@@ -1231,8 +1539,13 @@ export function openBattle(monsterId, profile, options = {}) {
         cardEl.appendChild(recap);
       }
     } else {
-      topRow.appendChild(el('strong', 'battle-feedback-title', `💥 ${TEXT.wrongBanner}`));
-      topRow.appendChild(el('span', 'battle-tag is-danger', `-${monster.counterDamage} HP`));
+      if (dodged) {
+        topRow.appendChild(el('strong', 'battle-feedback-title', `⚡ ${TEXT.dodgeSuccessBanner}`));
+        topRow.appendChild(el('span', 'battle-tag is-dodge', TEXT.dodgeSuccessTag));
+      } else {
+        topRow.appendChild(el('strong', 'battle-feedback-title', `💥 ${TEXT.wrongBanner}`));
+        topRow.appendChild(el('span', 'battle-tag is-danger', `-${monster.counterDamage} HP`));
+      }
       cardEl.appendChild(topRow);
 
       const givenCard =
@@ -1661,6 +1974,12 @@ export function openBattle(monsterId, profile, options = {}) {
     questionArea.id = 'kr-battle-question-area';
     commandBox.appendChild(questionArea);
 
+    const dodgeArea = el('div', 'battle-dodge-area');
+    dodgeArea.id = 'kr-battle-dodge-area';
+    dodgeArea.setAttribute('aria-label', TEXT.dodgeAria);
+    dodgeArea.hidden = true;
+    commandBox.appendChild(dodgeArea);
+
     const feedbackArea = el('div', 'battle-feedback-area');
     feedbackArea.id = 'kr-battle-feedback';
     feedbackArea.hidden = true;
@@ -1712,11 +2031,17 @@ export function openBattle(monsterId, profile, options = {}) {
 
   function renderTurnContent() {
     const questionArea = container.querySelector('#kr-battle-question-area');
+    const dodgeArea = container.querySelector('#kr-battle-dodge-area');
     const feedbackArea = container.querySelector('#kr-battle-feedback');
     const retreatBar = container.querySelector('#kr-retreat-confirm');
     const retreatOk = container.querySelector('#kr-retreat-ok');
     if (!questionArea || !currentQuestion) return;
 
+    questionArea.hidden = false;
+    if (dodgeArea) {
+      dodgeArea.textContent = '';
+      dodgeArea.hidden = true;
+    }
     if (feedbackArea) {
       feedbackArea.textContent = '';
       feedbackArea.hidden = true;

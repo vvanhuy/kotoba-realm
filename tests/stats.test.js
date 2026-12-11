@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, dailyCounts, weakCards } from '../js/core/stats.js';
+import { summarize, dailyCounts, weakCards, dodgeSummary } from '../js/core/stats.js';
 import { save, profileKey, recordAttempt } from '../js/core/storage.js';
 
 function createMockStorage() {
@@ -91,4 +91,25 @@ test('weakCards sorts by wrong desc then box asc, excludes zero-wrong cards, and
   // Corrupted storage returns [] safely
   save(profileKey('p2', 'cardStats'), 'not-an-object');
   assert.deepEqual(weakCards('p2'), []);
+});
+
+test('summarize and dailyCounts exclude type="dodge" while dodgeSummary reports dodge stats', () => {
+  const now = new Date('2026-12-10T12:00:00+08:00');
+  const attempts = [
+    { cardId: 'w001', type: 'meaning', correct: true, at: '2026-12-10T10:00:00+08:00' },
+    { cardId: 'w002', type: 'meaning', correct: false, at: '2026-12-10T10:01:00+08:00' },
+    { cardId: 'w001', type: 'dodge', correct: true, at: '2026-12-10T10:01:02+08:00' },
+    { cardId: 'w003', type: 'dodge', correct: false, at: '2026-12-10T10:02:00+08:00' },
+  ];
+
+  // Learning summary ignores dodge attempts (1/2 = 50%, not 2/4)
+  assert.deepEqual(summarize(attempts), { total: 2, correct: 1, accuracy: 50 });
+
+  // 7-day chart counts only learning attempts (2 on 12/10, not 4)
+  const counts = dailyCounts(attempts, 7, now);
+  assert.equal(counts[6].count, 2);
+
+  // Separate dodgeSummary counts only type='dodge'
+  assert.deepEqual(dodgeSummary(attempts), { total: 2, dodged: 1, rate: 50 });
+  assert.deepEqual(dodgeSummary([]), { total: 0, dodged: 0, rate: 0 });
 });

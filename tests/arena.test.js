@@ -8,6 +8,7 @@ import {
   computeArenaCamera,
   ndcToContainerPx,
   sampleCameraShake,
+  sampleDodgeRing,
   sampleHealParticle,
   sampleMonsterIdle,
   sampleMonsterAnim,
@@ -22,7 +23,7 @@ test('ARENA_CONFIG places hero on left facing right and monster on right facing 
   assert.ok(ARENA_CONFIG.hero.facingY > 0);
   assert.ok(ARENA_CONFIG.monster.facingY < 0);
   assert.ok(ARENA_CONFIG.camera.angleDeg >= 20 && ARENA_CONFIG.camera.angleDeg <= 30);
-  assert.deepEqual(MONSTER_ANIM_NAMES, ['hit', 'attack', 'die']);
+  assert.deepEqual(MONSTER_ANIM_NAMES, ['hit', 'attack', 'die', 'windup']); // B3: thêm windup
 });
 
 test('computeArenaCamera produces ~22-25 deg JRPG diagonal framing keeping both actors in view and hero face visible', () => {
@@ -265,4 +266,67 @@ test('pure 3D FX helpers (projectile arc, camera shake, heal particle, NDC proje
   const clamped = ndcToContainerPx(-2.5, 2.5, 359, 214);
   assert.ok(clamped.x >= 28 && clamped.x <= 359 - 28);
   assert.ok(clamped.y >= 24 && clamped.y <= 214 - 24);
+});
+
+test('monster windup animation tenses cleanly and can be interrupted by attack', async () => {
+  const start = sampleMonsterAnim('windup', 0);
+  const mid = sampleMonsterAnim('windup', 0.5);
+  const late = sampleMonsterAnim('windup', 0.9);
+  assert.equal(start.opacity, 1);
+  assert.ok(mid.offsetX > 0);
+  assert.ok(mid.scaleY < 1);
+  assert.ok(late.flash > 0);
+
+  const ctrl = createMonsterAnimController('slime');
+  const pWindup = ctrl.play('windup');
+  assert.equal(ctrl.current, 'windup');
+  const s = ctrl.update(0.6);
+  assert.ok(s.offsetX > 0);
+
+  const pAttack = ctrl.play('attack');
+  const windupRes = await pWindup;
+  assert.deepEqual(windupRes, { name: 'windup', interrupted: true });
+  assert.equal(ctrl.current, 'attack');
+  ctrl.update(1.0);
+  const atkRes = await pAttack;
+  assert.deepEqual(atkRes, { name: 'attack', interrupted: false });
+});
+
+test('buildTurnSequence handles dodge success, dodge fail, lose, and reducedMotion', () => {
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter', 'dodge'], reducedMotion: false }),
+    ['dodgePrompt', 'monsterAttack', 'heroDodge', 'missText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter'], dodged: true, reducedMotion: true }),
+    ['dodgePrompt', 'monsterAttack', 'heroDodge', 'missText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter'], dodged: false, reducedMotion: false }),
+    ['dodgePrompt', 'monsterAttack', 'heroHit', 'dangerFlash', 'damageText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter'], dodged: false, reducedMotion: true }),
+    ['dodgePrompt', 'monsterAttack', 'heroHit', 'damageText'],
+  );
+  assert.deepEqual(
+    buildTurnSequence({ events: ['counter', 'lose'], dodged: false, reducedMotion: false }),
+    ['dodgePrompt', 'monsterAttack', 'heroHit', 'dangerFlash', 'damageText', 'heroDefeat'],
+  );
+});
+
+test('sampleDodgeRing shrinks over [0, 1] and stays non-flashing when reducedMotion is true', () => {
+  const r0 = sampleDodgeRing(0, { reducedMotion: false });
+  const rMid = sampleDodgeRing(0.5, { reducedMotion: false });
+  const r1 = sampleDodgeRing(1, { reducedMotion: false });
+  assert.ok(r0.outerScale > rMid.outerScale);
+  assert.ok(rMid.outerScale > r1.outerScale);
+  assert.ok(r1.outerScale > 0);
+
+  // Reduced motion: opacity stays steady (no pulsing/flashing)
+  const rmSamples = [0.1, 0.25, 0.4, 0.65, 0.85].map(
+    (p) => sampleDodgeRing(p, { reducedMotion: true }).opacity,
+  );
+  assert.equal(new Set(rmSamples).size, 1);
+  assert.ok(rmSamples[0] > 0.5 && rmSamples[0] <= 1);
 });

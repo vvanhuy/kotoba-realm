@@ -551,6 +551,10 @@
   animation: kr-actor-hit 0.42s ease;
 }
 
+.stage-actor-player.is-dodge .stage-sprite-frame {
+  animation: kr-actor-dodge 0.42s cubic-bezier(0.22, 0.8, 0.36, 1);
+}
+
 .stage-actor-player.is-heal .stage-sprite-frame .stage-placeholder,
 .stage-actor-player.is-heal .stage-sprite-frame .stage-sprite-img {
   filter: drop-shadow(0 0 18px rgba(74, 222, 128, 0.9));
@@ -648,6 +652,21 @@
 
 .battle-float-num.is-counter {
   color: var(--danger);
+}
+
+.battle-float-num.is-dodge {
+  color: #38bdf8;
+  letter-spacing: 0.08em;
+  text-shadow:
+    0 2px 0 #0c4a6e,
+    0 0 14px rgba(56, 189, 248, 0.9),
+    0 2px 10px rgba(0, 0, 0, 0.95);
+}
+
+@keyframes kr-actor-dodge {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  35% { transform: translateX(-28px) translateY(-6px) rotate(-8deg); }
+  65% { transform: translateX(-22px) translateY(-3px) rotate(-5deg); }
 }
 
 @keyframes kr-lunge-right {
@@ -854,6 +873,136 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+/* ===========================
+   Dodge QTE Panel (replaces question box for 3s; 3D arena stays fully visible)
+   =========================== */
+.battle-dodge-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.battle-dodge-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(60, 18, 30, 0.88), rgba(20, 14, 34, 0.96));
+  border: 2px solid rgba(248, 113, 113, 0.78);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.25);
+  min-width: 0;
+}
+
+.battle-dodge-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.battle-dodge-badge {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #fecaca;
+  letter-spacing: 0.04em;
+}
+
+.battle-dodge-timer-label {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.battle-dodge-timer-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(9, 14, 28, 0.92);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  overflow: hidden;
+}
+
+.battle-dodge-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #dc2626, #f87171, #fbbf24);
+  transition: width 0.05s linear;
+}
+
+.battle-dodge-instruction {
+  font-size: 0.84rem;
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+.battle-dodge-prompt {
+  padding: 12px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 17, 32, 0.9);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  text-align: center;
+  font-size: clamp(1.1rem, 4.2vw, 1.45rem);
+  font-weight: 800;
+  color: #ffffff;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+.battle-dodge-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.battle-dodge-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border-strong);
+  color: #ffffff;
+  font-weight: 800;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.battle-dodge-btn.is-yes {
+  background: linear-gradient(180deg, rgba(22, 163, 74, 0.88), rgba(21, 128, 61, 0.95));
+  border-color: rgba(74, 222, 128, 0.85);
+}
+
+.battle-dodge-btn.is-yes:hover:not(:disabled) {
+  background: linear-gradient(180deg, #22c55e, #16a34a);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.35);
+}
+
+.battle-dodge-btn.is-no {
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.88), rgba(185, 28, 28, 0.95));
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.battle-dodge-btn.is-no:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ef4444, #dc2626);
+  box-shadow: 0 0 14px rgba(248, 113, 113, 0.35);
+}
+
+.dodge-btn-main {
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+
+.dodge-btn-key {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.88;
 }
 
 .battle-instruction {
@@ -1189,6 +1338,12 @@
   color: #fecaca;
 }
 
+.battle-tag.is-dodge {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
 .battle-phase-alert {
   padding: 8px 12px;
   border-radius: var(--radius-sm);
@@ -1519,6 +1674,20 @@
     padding: 10px 12px;
   }
 
+  .battle-dodge-panel {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+
+  .battle-dodge-actions {
+    gap: 8px;
+  }
+
+  .battle-dodge-btn {
+    min-height: 52px;
+    padding: 8px 10px;
+  }
+
   @keyframes kr-lunge-right {
     0% { transform: translateX(0) scale(1); }
     38% { transform: translateX(22px) scale(1.04); }
@@ -1539,6 +1708,7 @@
   .stage-actor-player.is-lunge .stage-sprite-frame,
   .stage-actor-enemy.is-lunge .stage-sprite-frame,
   .stage-actor.is-hit .stage-sprite-frame,
+  .stage-actor-player.is-dodge .stage-sprite-frame,
   .battle-arena.is-danger-shake,
   .battle-arena.is-danger-border-flash .stage-flash-layer,
   .battle-arena.is-crit-flash .stage-flash-layer,
@@ -1578,7 +1748,8 @@
   }
 
   .stage-bar-fill,
-  .battle-timer-fill {
+  .battle-timer-fill,
+  .battle-dodge-timer-fill {
     transition: none;
   }
 }

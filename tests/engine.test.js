@@ -200,3 +200,38 @@ test('hintLevel 2 resets combo before hit and winning emits win', () => {
   assert.equal(res.state.status, 'win');
   assert.ok(res.events.includes('win'));
 });
+
+test('wrong answer with dodged=true prevents counter HP loss, resets streak, and emits dodge event', () => {
+  const slime = MONSTERS.slime;
+  const lowHpWithStreak = { ...createBattle(slime, 5), streak: 3 };
+
+  const dodgedRes = answer(lowHpWithStreak, {
+    correct: false,
+    dodged: true,
+    box: 2,
+    questionType: 'meaning',
+    elapsedMs: 5000,
+    limitMs: 8000,
+    hintLevel: 0,
+  });
+  assert.equal(dodgedRes.state.playerHp, 5);
+  assert.equal(dodgedRes.state.streak, 0);
+  assert.equal(dodgedRes.state.wrongCount, 1);
+  assert.equal(dodgedRes.state.turn, 1);
+  assert.equal(dodgedRes.state.status, 'ongoing');
+  assert.deepEqual(dodgedRes.events, ['counter', 'dodge']);
+
+  // dodged=false still applies full counter damage and can lose
+  const hitRes = answer(lowHpWithStreak, {
+    correct: false,
+    dodged: false,
+    box: 2,
+    questionType: 'meaning',
+    elapsedMs: 5000,
+    limitMs: 8000,
+    hintLevel: 0,
+  });
+  assert.equal(hitRes.state.playerHp, 0);
+  assert.equal(hitRes.state.status, 'lose');
+  assert.deepEqual(hitRes.events, ['counter', 'lose']);
+});

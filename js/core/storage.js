@@ -51,6 +51,10 @@ function loadCardStatsMap(profileId) {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 }
 
+export function getCardStats(profileId) {
+  return loadCardStatsMap(profileId);
+}
+
 export function getCardStat(profileId, cardId) {
   const statsMap = loadCardStatsMap(profileId);
   const entry = statsMap[cardId];
@@ -69,19 +73,23 @@ export function getCardStat(profileId, cardId) {
 }
 
 export function recordAttempt(profileId, attempt) {
+  const isDodge = attempt?.type === 'dodge';
   const hintLevel = Number(attempt?.hintLevel) || 0;
-  const markedReview = Boolean(attempt?.markedReview) || hintLevel >= 3;
+  const markedReview = !isDodge && (Boolean(attempt?.markedReview) || hintLevel >= 3);
   // Design rule: hint level 3 reveals the answer, so it counts as wrong for Leitner review.
-  const isCorrect = hintLevel >= 3 ? false : Boolean(attempt?.correct);
+  const isCorrect = !isDodge && hintLevel >= 3 ? false : Boolean(attempt?.correct);
   const cardId = attempt?.cardId;
 
   const statsMap = loadCardStatsMap(profileId);
   const prev = cardId ? getCardStat(profileId, cardId) : defaultCardStat();
-  const nextBox = isCorrect
-    ? Math.min(LIMITS.maxBox, prev.box + 1)
-    : LIMITS.minBox;
+  // Dodge QTE is purely defensive: never alters Leitner boxes or card mastery counts.
+  const nextBox = isDodge
+    ? prev.box
+    : isCorrect
+      ? Math.min(LIMITS.maxBox, prev.box + 1)
+      : LIMITS.minBox;
 
-  if (cardId) {
+  if (cardId && !isDodge) {
     statsMap[cardId] = {
       box: nextBox,
       seen: prev.seen + 1,

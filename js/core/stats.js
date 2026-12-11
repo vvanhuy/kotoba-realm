@@ -33,15 +33,39 @@ export function summarize(attempts) {
   if (!Array.isArray(attempts) || attempts.length === 0) {
     return { total: 0, correct: 0, accuracy: 0 };
   }
-  const total = attempts.length;
+  let total = 0;
   let correct = 0;
   for (const item of attempts) {
-    if (item && item.correct) {
+    if (!item || item.type === 'dodge') continue;
+    total += 1;
+    if (item.correct) {
       correct += 1;
     }
   }
+  if (total === 0) {
+    return { total: 0, correct: 0, accuracy: 0 };
+  }
   const accuracy = Math.round((correct / total) * 100);
   return { total, correct, accuracy };
+}
+
+export function dodgeSummary(attempts) {
+  if (!Array.isArray(attempts) || attempts.length === 0) {
+    return { total: 0, dodged: 0, rate: 0 };
+  }
+  let total = 0;
+  let dodged = 0;
+  for (const item of attempts) {
+    if (!item || item.type !== 'dodge') continue;
+    total += 1;
+    if (item.correct) {
+      dodged += 1;
+    }
+  }
+  if (total === 0) {
+    return { total: 0, dodged: 0, rate: 0 };
+  }
+  return { total, dodged, rate: Math.round((dodged / total) * 100) };
 }
 
 export function dailyCounts(attempts, days = 7, now = new Date()) {
@@ -70,7 +94,8 @@ export function dailyCounts(attempts, days = 7, now = new Date()) {
 
   if (Array.isArray(attempts)) {
     for (const item of attempts) {
-      const ts = toEpochMs(item?.at);
+      if (!item || item.type === 'dodge') continue;
+      const ts = toEpochMs(item.at);
       if (!Number.isFinite(ts)) continue;
       const { key } = taipeiDayParts(ts);
       const bucket = byKey.get(key);

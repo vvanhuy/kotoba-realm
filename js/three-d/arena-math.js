@@ -10,7 +10,7 @@ import {
   phaseCurve,
 } from './hero-animator.js';
 
-export const MONSTER_ANIM_NAMES = Object.freeze(['hit', 'attack', 'die']);
+export const MONSTER_ANIM_NAMES = Object.freeze(['hit', 'attack', 'die', 'windup']);
 const MONSTER_ANIM_SET = new Set(MONSTER_ANIM_NAMES);
 
 const DEG2RAD = Math.PI / 180;
@@ -79,6 +79,10 @@ export const ARENA_CONFIG = {
     dieDurationSec: 0.7,
     dieEndScale: 0.12,
     dieLiftY: 0.35,
+    windupDurationSec: 3.0,
+    windupPullX: 0.24,
+    windupSquash: 0.12,
+    windupLeanZ: -0.12,
   },
   // Perimeter trees surrounding the clearing, keeping front camera sightline clear (z < 3.6)
   trees: [
@@ -234,6 +238,22 @@ export function sampleMonsterAnim(name, progress) {
     };
   }
 
+  if (name === 'windup') {
+    if (t <= 0) return base;
+    const ramp = easeOutCubic(Math.min(1, t / 0.16));
+    const tense = Math.sin(t * Math.PI * 14) * 0.018 * ramp;
+    const squash = m.windupSquash * ramp;
+    return {
+      ...base,
+      offsetX: m.windupPullX * ramp + tense,
+      rotZ: m.windupLeanZ * ramp,
+      scaleX: 1 + squash,
+      scaleY: 1 - squash,
+      scaleZ: 1 + squash * 0.6,
+      flash: (0.08 + 0.16 * t) * ramp,
+    };
+  }
+
   return base;
 }
 
@@ -281,7 +301,9 @@ export function createMonsterAnimController(monsterId = 'slime') {
         ? ARENA_CONFIG.monsterAnim.hitDurationSec
         : name === 'attack'
           ? ARENA_CONFIG.monsterAnim.attackDurationSec
-          : ARENA_CONFIG.monsterAnim.dieDurationSec;
+          : name === 'windup'
+            ? ARENA_CONFIG.monsterAnim.windupDurationSec
+            : ARENA_CONFIG.monsterAnim.dieDurationSec;
 
     defeated = false;
     return new Promise((resolve) => {
@@ -404,6 +426,11 @@ export const ARENA_FX_CONFIG = {
   critFlashMs: 240,
   critBannerMs: 760,
   dangerFlashMs: 380,
+  dodgeLimitMs: 3000,
+  dodgeRingColor: 0xff3b3b,
+  dodgeRingGlow: 0xff7b7b,
+  dodgeRingStartScale: 1.0,
+  dodgeRingEndScale: 0.22,
 };
 
 /**
@@ -448,6 +475,19 @@ export function buildTurnSequence(outcome = {}) {
   }
 
   if (isCounter) {
+    const hasDodgeSuccess = events.includes('dodge') || outcome.dodged === true;
+    const hasDodgeFail =
+      !hasDodgeSuccess && (events.includes('dodgeFail') || outcome.dodged === false);
+
+    if (hasDodgeSuccess) {
+      steps.push('dodgePrompt', 'monsterAttack', 'heroDodge', 'missText');
+      return steps;
+    }
+
+    if (hasDodgeFail) {
+      steps.push('dodgePrompt');
+    }
+
     steps.push('monsterAttack', 'heroHit');
     if (!reducedMotion) {
       steps.push('dangerFlash');
@@ -459,6 +499,28 @@ export function buildTurnSequence(outcome = {}) {
   }
 
   return steps;
+}
+
+/**
+ * Pure sampler for the shrinking red telegraph ring under the hero during the 3s dodge window.
+ * When reducedMotion is true, opacity remains steady (never pulses/flashes).
+ */
+export function sampleDodgeRing(progress, { reducedMotion = false } = {}) {
+  const t = clamp01(progress);
+  const outerScale = lerp(
+    ARENA_FX_CONFIG.dodgeRingStartScale,
+    ARENA_FX_CONFIG.dodgeRingEndScale,
+    t,
+  );
+  const opacity = reducedMotion
+    ? 0.85
+    : clamp01(0.72 + Math.sin(t * Math.PI * 12) * 0.22 + t * 0.08);
+  const haloOpacity = reducedMotion ? 0.3 : clamp01(opacity * 0.42);
+  return {
+    outerScale,
+    opacity,
+    haloOpacity,
+  };
 }
 
 /**

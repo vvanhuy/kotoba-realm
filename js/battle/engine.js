@@ -69,7 +69,7 @@ function activeWeaknessFor(state) {
 
 export function answer(
   state,
-  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0 } = {},
+  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0, dodged = false } = {},
 ) {
   if (!state || state.status !== 'ongoing') {
     return { state: state ? { ...state } : state, events: [] };
@@ -79,9 +79,26 @@ export function answer(
   const events = [];
 
   if (!correct) {
+    events.push('counter');
+
+    if (dodged) {
+      events.push('dodge');
+      return {
+        state: {
+          ...state,
+          playerHp: state.playerHp,
+          streak: 0,
+          turn: nextTurn,
+          wrongCount: (state.wrongCount || 0) + 1,
+          lastDamage: 0,
+          status: 'ongoing',
+        },
+        events,
+      };
+    }
+
     const counterDamage = Math.max(0, Number(state.monster?.counterDamage) || 0);
     const nextPlayerHp = Math.max(0, state.playerHp - counterDamage);
-    events.push('counter');
 
     const status = nextPlayerHp <= 0 ? 'lose' : 'ongoing';
     if (status === 'lose') {

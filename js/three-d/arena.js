@@ -19,6 +19,7 @@ import {
   createMonsterAnimController,
   ndcToContainerPx,
   sampleCameraShake,
+  sampleDodgeRing,
   sampleHealParticle,
   sampleProjectileArc,
 } from './arena-math.js';
@@ -539,10 +540,11 @@ export function createArena(container, { heroVrm = null } = {}) {
     return monsterAnimCtrl.play(name);
   }
 
-  // --- 3D Battle FX (spell projectile, heal sparkles, camera shake, screen projection) ---
+  // --- 3D Battle FX (spell projectile, heal sparkles, dodge ring, camera shake, screen projection) ---
   const activeFx = new Set();
   const projVec = new THREE.Vector3();
   let cameraShake = null; // { elapsed, duration, amplitude }
+  let activeDodgeRing = null;
 
   function getMonsterHeight(monsterId) {
     if (monsterId === 'slime') {
@@ -761,6 +763,102 @@ export function createArena(container, { heroVrm = null } = {}) {
     });
   }
 
+  function stopDodgeRing() {
+    if (activeDodgeRing) {
+      activeDodgeRing.cleanup();
+      activeDodgeRing = null;
+    }
+  }
+
+  function startDodgeRing(durationMs = ARENA_FX_CONFIG.dodgeLimitMs, { reducedMotion = false } = {}) {
+    stopDodgeRing();
+    if (disposed) return;
+
+    const durationSec = Math.max(0.1, (Number(durationMs) || ARENA_FX_CONFIG.dodgeLimitMs) / 1000);
+    const fxGroup = new THREE.Group();
+    fxGroup.position.set(ARENA_CONFIG.hero.x, ARENA_CONFIG.hero.y + 0.03, ARENA_CONFIG.hero.z);
+
+    // Outer shrinking crimson ring
+    const ringGeo = new THREE.RingGeometry(0.94, 1.14, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ARENA_FX_CONFIG.dodgeRingColor,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    fxGroup.add(ringMesh);
+
+    // Soft additive red halo
+    const haloGeo = new THREE.RingGeometry(0.84, 1.24, 48);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: ARENA_FX_CONFIG.dodgeRingGlow,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.rotation.x = -Math.PI / 2;
+    haloMesh.position.y = -0.005;
+    fxGroup.add(haloMesh);
+
+    // Static inner target ring around hero feet so shrink target is legible
+    const innerGeo = new THREE.RingGeometry(0.22, 0.27, 32);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: ARENA_FX_CONFIG.dodgeRingColor,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+    innerMesh.rotation.x = -Math.PI / 2;
+    fxGroup.add(innerMesh);
+
+    scene.add(fxGroup);
+
+    let elapsed = 0;
+    const fx = {
+      update(dt) {
+        elapsed += dt;
+        const progress = Math.min(1, elapsed / durationSec);
+        const s = sampleDodgeRing(progress, { reducedMotion });
+        ringMesh.scale.setScalar(s.outerScale);
+        haloMesh.scale.setScalar(s.outerScale);
+        ringMat.opacity = s.opacity;
+        haloMat.opacity = s.haloOpacity;
+        return false;
+      },
+      cleanup() {
+        if (!activeFx.has(fx)) return;
+        activeFx.delete(fx);
+        if (activeDodgeRing === fx) activeDodgeRing = null;
+        scene.remove(fxGroup);
+        ringGeo.dispose();
+        ringMat.dispose();
+        haloGeo.dispose();
+        haloMat.dispose();
+        innerGeo.dispose();
+        innerMat.dispose();
+      },
+    };
+
+    const initial = sampleDodgeRing(0, { reducedMotion });
+    ringMesh.scale.setScalar(initial.outerScale);
+    haloMesh.scale.setScalar(initial.outerScale);
+    ringMat.opacity = initial.opacity;
+    haloMat.opacity = initial.haloOpacity;
+
+    activeDodgeRing = fx;
+    activeFx.add(fx);
+  }
+
   function shakeCamera({
     durationSec = ARENA_FX_CONFIG.cameraShakeDurationSec,
     amplitude = ARENA_FX_CONFIG.cameraShakeAmplitude,
@@ -879,6 +977,7 @@ export function createArena(container, { heroVrm = null } = {}) {
 
     monsterAnimCtrl.reset();
     cameraShake = null;
+    stopDodgeRing();
     for (const fx of Array.from(activeFx)) {
       fx.cleanup();
     }
@@ -906,6 +1005,8 @@ export function createArena(container, { heroVrm = null } = {}) {
     monsterAnim,
     launchProjectile,
     spawnHealParticles,
+    startDodgeRing,
+    stopDodgeRing,
     shakeCamera,
     projectToScreen,
     dispose,

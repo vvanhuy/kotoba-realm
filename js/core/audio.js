@@ -154,6 +154,10 @@ const SYNTH_PRESETS = {
   counter: [
     { freq: 220, endFreq: 110, dur: 0.14, type: 'sawtooth' },
   ],
+  dodge: [
+    { freq: 520, endFreq: 860, dur: 0.08, type: 'sine' },
+    { freq: 780, endFreq: 1040, dur: 0.09, type: 'triangle' },
+  ],
   heal: [
     { freq: 440, dur: 0.08, type: 'sine' },
     { freq: 554.37, dur: 0.08, type: 'sine' },

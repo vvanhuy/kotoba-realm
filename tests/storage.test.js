@@ -6,6 +6,7 @@ import {
   profileKey,
   recordAttempt,
   getCardStat,
+  getCardStats,
   getAttempts,
 } from '../js/core/storage.js';
 
@@ -189,4 +190,33 @@ test('save triggers storageError toast when localStorage fails in a DOM environm
       globalThis.document = prevDoc;
     }
   }
+});
+
+test('recordAttempt with type="dodge" logs to attempts without modifying cardStats/Leitner', () => {
+  globalThis.localStorage = createMockStorage();
+
+  recordAttempt('p1', { cardId: 'w001', correct: true, type: 'meaning' });
+  const before = getCardStat('p1', 'w001');
+  assert.deepEqual(before, { box: 2, seen: 1, correct: 1, wrong: 0 });
+
+  // Failed dodge on w001 must NOT reset Leitner box or increment seen/wrong
+  const dodgeFail = recordAttempt('p1', { cardId: 'w001', correct: false, type: 'dodge', elapsedMs: 3000 });
+  assert.equal(dodgeFail.box, 2);
+  assert.deepEqual(getCardStat('p1', 'w001'), before);
+
+  // Successful dodge on unseen w002 must NOT mark it seen or advance box
+  const dodgeOk = recordAttempt('p1', { cardId: 'w002', correct: true, type: 'dodge', elapsedMs: 1100 });
+  assert.equal(dodgeOk.box, 1);
+  assert.deepEqual(getCardStat('p1', 'w002'), { box: 1, seen: 0, correct: 0, wrong: 0 });
+
+  // getCardStats reflects only real learning records
+  const statsMap = getCardStats('p1');
+  assert.ok(statsMap.w001);
+  assert.equal(statsMap.w002, undefined);
+
+  // Dodge entries are stored in attempts history under type='dodge'
+  const dodgeEntries = getAttempts('p1', { type: 'dodge' });
+  assert.equal(dodgeEntries.length, 2);
+  assert.equal(dodgeEntries[0].correct, false);
+  assert.equal(dodgeEntries[1].correct, true);
 });

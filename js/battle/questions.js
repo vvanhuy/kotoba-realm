@@ -160,3 +160,69 @@ export function makeTalkQuestion(rng = Math.random) {
     answer: entry.answer,
   };
 }
+
+function isDodgeCard(card) {
+  return (
+    Boolean(card) &&
+    typeof card === 'object' &&
+    card.pos !== 'phrase' &&
+    typeof card.word === 'string' &&
+    card.word.trim().length > 0 &&
+    typeof card.zh === 'string' &&
+    card.zh.trim().length > 0
+  );
+}
+
+function pickRandomItem(list, rng) {
+  const raw = Number(rng());
+  const clamped = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
+  return list[Math.floor(clamped * list.length) % list.length];
+}
+
+export function pickDodgeQuestion(words, excludeId = null, rng = Math.random, distractorPool = null) {
+  const candidates = (Array.isArray(words) ? words : []).filter(
+    (card) => isDodgeCard(card) && (excludeId === null || excludeId === undefined || card.id !== excludeId),
+  );
+  if (candidates.length === 0) return null;
+
+  const target = pickRandomItem(candidates, rng);
+  const wantTrue = rng() < 0.5;
+
+  const targetZhNorm = target.zh.trim().toLowerCase();
+  const decoySource = Array.isArray(distractorPool) && distractorPool.length > 0 ? distractorPool : words;
+  const decoys = (Array.isArray(decoySource) ? decoySource : []).filter(
+    (card) =>
+      isDodgeCard(card) &&
+      card.id !== target.id &&
+      (excludeId === null || excludeId === undefined || card.id !== excludeId) &&
+      card.zh.trim().toLowerCase() !== targetZhNorm,
+  );
+
+  const isTrue = wantTrue || decoys.length === 0;
+  const shownZh = isTrue ? target.zh : pickRandomItem(decoys, rng).zh;
+
+  return {
+    type: 'dodge',
+    cardId: target.id,
+    word: target.word,
+    shownZh,
+    correctZh: target.zh,
+    isTrue,
+    prompt: `${target.word} = ${shownZh}？`,
+  };
+}
+
+export function judgeDodge(answer, isTrue, elapsedMs, limitMs = 3000) {
+  const validLimit = typeof limitMs === 'number' && Number.isFinite(limitMs) && limitMs > 0;
+  const validElapsed =
+    typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs >= 0;
+
+  if (!validLimit || !validElapsed || elapsedMs > limitMs || typeof answer !== 'boolean') {
+    return { dodged: false, reason: 'timeout' };
+  }
+
+  if (answer === Boolean(isTrue)) {
+    return { dodged: true, reason: 'dodged' };
+  }
+  return { dodged: false, reason: 'wrong' };
+}

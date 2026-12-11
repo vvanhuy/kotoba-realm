@@ -7,6 +7,8 @@ import {
   isAnswerCorrect,
   makeTalkQuestion,
   pickQuestionCard,
+  pickDodgeQuestion,
+  judgeDodge,
 } from '../js/battle/questions.js';
 import { WORDS } from '../data/words.js';
 import { BOSS_DIALOGUES, BOSS_TAUNTS } from '../data/dialogues.js';
@@ -127,4 +129,65 @@ test('isAnswerCorrect evaluates meaning, talk, and order questions cleanly', () 
   assert.equal(isAnswerCorrect(orderQ, ['Jimmy', 'was', 'born', 'in', 'january']), false);
   assert.equal(isAnswerCorrect(orderQ, 'Jimmy was born in January.'), true);
   assert.equal(isAnswerCorrect(null, 'shield'), false);
+});
+
+test('pickDodgeQuestion excludes excludeId, drops phrases, and pairs 50% true / 50% decoy zh', () => {
+  const pool = [
+    { id: 'w1', word: 'deliver', pos: 'v.', zh: '送到' },
+    { id: 'w2', word: 'protect', pos: 'v.', zh: '保護' },
+    { id: 'w3', word: 'ancient', pos: 'adj.', zh: '古老的' },
+    { id: 'p1', word: 'look for', pos: 'phrase', zh: '尋找' },
+  ];
+
+  // rng() < 0.5 for truth roll -> isTrue === true
+  const trueQ = pickDodgeQuestion(pool, 'w1', makeSeqRng([0.0, 0.2]));
+  assert.equal(trueQ.type, 'dodge');
+  assert.notEqual(trueQ.cardId, 'w1');
+  assert.notEqual(trueQ.cardId, 'p1');
+  assert.equal(trueQ.isTrue, true);
+  assert.equal(trueQ.shownZh, trueQ.correctZh);
+  assert.equal(trueQ.prompt, `${trueQ.word} = ${trueQ.shownZh}？`);
+
+  // rng() >= 0.5 for truth roll -> isTrue === false with decoy zh from another word
+  const falseQ = pickDodgeQuestion(pool, 'w1', makeSeqRng([0.0, 0.8, 0.0]));
+  assert.equal(falseQ.type, 'dodge');
+  assert.notEqual(falseQ.cardId, 'w1');
+  assert.notEqual(falseQ.cardId, 'p1');
+  assert.equal(falseQ.isTrue, false);
+  assert.notEqual(falseQ.shownZh, falseQ.correctZh);
+  assert.equal(falseQ.prompt, `${falseQ.word} = ${falseQ.shownZh}？`);
+
+  // Never picks excluded card across many deterministic rolls
+  for (let i = 0; i < 20; i += 1) {
+    const q = pickDodgeQuestion(pool, 'w2', makeSeqRng([(i * 0.17) % 1, (i * 0.31) % 1, (i * 0.43) % 1]));
+    assert.notEqual(q.cardId, 'w2');
+    assert.notEqual(q.cardId, 'p1');
+  }
+
+  // Fallback to isTrue=true if only 1 eligible word exists and no distractor pool is provided
+  const singleQ = pickDodgeQuestion([pool[0], pool[1]], 'w1', makeSeqRng([0.0, 0.9]));
+  assert.equal(singleQ.cardId, 'w2');
+  assert.equal(singleQ.isTrue, true);
+  assert.equal(singleQ.shownZh, '保護');
+
+  // Uses distractorPool when primary learned list has 1 card so decoy is still possible
+  const decoyFromPoolQ = pickDodgeQuestion([pool[1]], 'w1', makeSeqRng([0.0, 0.9, 0.0]), pool);
+  assert.equal(decoyFromPoolQ.cardId, 'w2');
+  assert.equal(decoyFromPoolQ.isTrue, false);
+  assert.notEqual(decoyFromPoolQ.shownZh, '保護');
+
+  // Empty pool returns null cleanly
+  assert.equal(pickDodgeQuestion([], 'w1', makeSeqRng([0.1])), null);
+  assert.equal(pickDodgeQuestion([pool[0]], 'w1', makeSeqRng([0.1])), null);
+});
+
+test('judgeDodge evaluates boolean answer and 3000ms time limit accurately', () => {
+  assert.deepEqual(judgeDodge(true, true, 1200, 3000), { dodged: true, reason: 'dodged' });
+  assert.deepEqual(judgeDodge(false, false, 3000, 3000), { dodged: true, reason: 'dodged' });
+  assert.deepEqual(judgeDodge(true, false, 900, 3000), { dodged: false, reason: 'wrong' });
+  assert.deepEqual(judgeDodge(false, true, 1500, 3000), { dodged: false, reason: 'wrong' });
+  assert.deepEqual(judgeDodge(true, true, 3001, 3000), { dodged: false, reason: 'timeout' });
+  assert.deepEqual(judgeDodge(null, true, 3000, 3000), { dodged: false, reason: 'timeout' });
+  assert.deepEqual(judgeDodge(undefined, false, 1000, 3000), { dodged: false, reason: 'timeout' });
+  assert.deepEqual(judgeDodge(true, true, -5, 3000), { dodged: false, reason: 'timeout' });
 });
