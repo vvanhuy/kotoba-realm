@@ -353,16 +353,37 @@
 }
 
 .stage-bar-fill.is-player-hp {
-  background: linear-gradient(90deg, #16a34a, #4ade80);
+  background: var(--hp, linear-gradient(90deg, #5fe07a, #2f9e4a));
 }
 
 .stage-bar-fill.is-player-mp {
-  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  background: var(--mp, linear-gradient(90deg, #5fb6ff, #2b6fd1));
 }
 
 .stage-bar-fill.is-player-mp.is-full {
   background: linear-gradient(90deg, #eab308, #fde047);
   box-shadow: 0 0 8px rgba(245, 185, 66, 0.7);
+}
+
+.stage-bar-track.is-mp {
+  position: relative;
+}
+
+.mp-steps-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  pointer-events: none;
+}
+
+.mp-step-seg {
+  border-right: 1px solid rgba(10, 16, 24, 0.75);
+}
+
+.mp-step-seg:last-child {
+  border-right: none;
 }
 
 .stage-bar-fill.is-enemy-hp {
@@ -1749,7 +1770,658 @@
 
   .stage-bar-fill,
   .battle-timer-fill,
-  .battle-dodge-timer-fill {
+  .battle-dodge-timer-fill,
+  .battle-result-xp-fill {
     transition: none;
+  }
+
+  .option-cursor {
+    animation: none !important;
+  }
+}
+
+/* ======================================================
+   B-UI: DQ-inspired 3D Battle Overlay, HUD, Narration & Result
+   ====================================================== */
+
+/* Hero portrait + info inside DQ HUD */
+.hero-hud-layout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hero-hud-portrait {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 8px;
+  border: 1.5px solid var(--panel-border);
+  background: rgba(12, 20, 30, 0.9);
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.55);
+}
+
+.hero-hud-portrait-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.hero-hud-portrait-fallback .chibi-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hero-hud-portrait-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.hero-hud-portrait.has-portrait .hero-hud-portrait-img {
+  opacity: 1;
+}
+
+.hero-hud-portrait.has-portrait .hero-hud-portrait-fallback {
+  display: none;
+}
+
+.hero-hud-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* DQ panel styling for HUD cards (override legacy stage-head-hud) */
+.stage-head-hud.kr-dq-panel {
+  background: var(--panel-bg);
+  border: var(--panel-border-width) solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  padding: 8px 11px;
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+}
+
+.stage-head-hud.kr-dq-panel.is-enemy {
+  border-color: var(--panel-border);
+}
+
+.stage-head-hud.kr-dq-panel .stage-actor-sub,
+.stage-head-hud.kr-dq-panel .stage-bar-labels {
+  color: var(--text-dim);
+}
+
+/* Center-bottom combat narration (no panel, crisp white text with black stroke) */
+.battle-narration-line {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 15;
+  max-width: min(90%, 640px);
+  padding: 2px 10px;
+  text-align: center;
+  font-family: var(--font-serif);
+  font-size: clamp(1.15rem, 2.4vw, 1.55rem);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  pointer-events: none;
+  text-shadow:
+    -2px -2px 0 rgba(0, 0, 0, 0.92),
+     2px -2px 0 rgba(0, 0, 0, 0.92),
+    -2px  2px 0 rgba(0, 0, 0, 0.92),
+     2px  2px 0 rgba(0, 0, 0, 0.92),
+     0    3px 10px rgba(0, 0, 0, 0.88);
+}
+
+/* Hide command panel during combat animations so 3D stage & narration shine */
+.battle-overlay.is-anim-narration .battle-command-box {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+}
+
+/* DQ Command Box (both 2D & 3D) */
+.battle-command-box.kr-dq-panel {
+  padding: 14px 16px 10px;
+  gap: 10px;
+  background: var(--panel-bg);
+  border: var(--panel-border-width) solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.dq-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--panel-inner-line);
+}
+
+.dq-panel-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dq-panel-title {
+  font-size: clamp(1.06rem, 2vw, 1.25rem);
+  font-weight: 800;
+  color: var(--text);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.dq-panel-box {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* 2x2 DQ Spell Options with blinking gold-teal ▶ cursor and >= 20px text */
+.battle-command-box.kr-dq-panel .battle-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.battle-command-box.kr-dq-panel .battle-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 50px;
+  padding: 9px 12px;
+  background: rgba(12, 21, 30, 0.56);
+  border: 1px solid rgba(201, 164, 92, 0.32);
+  border-radius: 6px;
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.battle-command-box.kr-dq-panel .battle-option-btn.is-selected,
+.battle-command-box.kr-dq-panel .battle-option-btn:hover:not(:disabled),
+.battle-command-box.kr-dq-panel .battle-option-btn:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.battle-command-box.kr-dq-panel .battle-option-btn.is-correct {
+  border-color: #5fe07a;
+  background: rgba(47, 158, 74, 0.34);
+  box-shadow: 0 0 12px rgba(95, 224, 122, 0.45);
+}
+
+.battle-command-box.kr-dq-panel .battle-option-btn.is-wrong {
+  border-color: #f87171;
+  background: rgba(220, 38, 38, 0.32);
+  box-shadow: none;
+}
+
+.option-cursor {
+  display: inline-block;
+  width: 14px;
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  line-height: 1;
+  color: #f0d28c;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.battle-option-btn.is-selected .option-cursor,
+.battle-option-btn:hover:not(:disabled) .option-cursor,
+.battle-option-btn:focus-visible .option-cursor {
+  opacity: 1;
+  animation: kr-dq-cursor-blink 1.15s ease-in-out infinite;
+}
+
+@keyframes kr-dq-cursor-blink {
+  0%, 100% {
+    color: #f0d28c;
+    transform: translateX(0);
+    text-shadow: 0 0 8px rgba(240, 210, 140, 0.75);
+  }
+  50% {
+    color: var(--accent);
+    transform: translateX(2px);
+    text-shadow: 0 0 10px rgba(46, 196, 182, 0.9);
+  }
+}
+
+.battle-command-box.kr-dq-panel .option-key {
+  width: 22px;
+  height: 22px;
+  font-size: 0.76rem;
+  border-radius: 4px;
+  background: rgba(12, 20, 28, 0.82);
+  border: 1px solid rgba(201, 164, 92, 0.48);
+  color: #f0d28c;
+}
+
+.battle-command-box.kr-dq-panel .option-text {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.battle-command-box.kr-dq-panel .battle-option-btn.is-talk .option-text {
+  font-size: 1rem;
+}
+
+/* Compact utility footer inside command panel (提示 / 撤退) */
+.battle-command-box.kr-dq-panel .battle-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--panel-inner-line);
+}
+
+.battle-util-btn {
+  min-height: 32px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: rgba(12, 20, 30, 0.52);
+  border: 1px solid rgba(201, 164, 92, 0.38);
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-shadow: var(--text-shadow);
+}
+
+.battle-util-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.battle-command-box.kr-dq-panel .battle-hint-btn {
+  flex: 0 1 auto;
+}
+
+.battle-command-box.kr-dq-panel .battle-retreat-btn {
+  flex: 0 0 auto;
+}
+
+/* Dodge QTE panel using DQ tokens */
+.battle-dodge-panel.kr-dq-panel {
+  background: linear-gradient(180deg, rgba(52, 20, 30, 0.92), var(--panel-bg));
+  border: var(--panel-border-width) solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.32), 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+/* 3D Full-Frame Stage Layout (Desktop) */
+.battle-overlay.is-3d-active {
+  padding: 8px;
+  justify-content: center;
+}
+
+.battle-overlay.is-3d-active .battle-shell {
+  position: relative;
+  width: min(100%, 1280px);
+  max-width: 1280px;
+  height: calc(100vh - 16px);
+  max-height: 820px;
+  min-height: 500px;
+  gap: 0;
+}
+
+.battle-overlay.is-3d-active .battle-arena {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-color: var(--panel-border);
+  border-width: 1.5px;
+  border-radius: var(--panel-radius);
+}
+
+/* Keep stage-floor covering full 3D canvas so HUDs can anchor to corners */
+.battle-overlay.is-3d-active .stage-floor {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  pointer-events: none;
+}
+
+.battle-overlay.is-3d-active .stage-actor {
+  position: static;
+}
+
+/* 3D Hero HUD anchored BOTTOM-RIGHT */
+.battle-overlay.is-3d-active #kr-player-hud {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: min(300px, 34vw);
+  max-width: 300px;
+  padding: 10px 12px;
+  z-index: 12;
+  pointer-events: auto;
+}
+
+/* 3D Enemy HUD anchored TOP-RIGHT (thin compact card) */
+.battle-overlay.is-3d-active #kr-enemy-hud {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  width: min(240px, 30vw);
+  max-width: 240px;
+  padding: 7px 10px;
+  z-index: 12;
+}
+
+/* 3D Turn pill anchored TOP-LEFT */
+.battle-overlay.is-3d-active .stage-topbar {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  transform: none;
+  max-width: 44%;
+  align-items: flex-start;
+  gap: 5px;
+  z-index: 12;
+}
+
+.battle-overlay.is-3d-active .stage-turn-pill {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+  font-family: var(--font-serif);
+  padding: 4px 12px;
+  font-size: 0.82rem;
+}
+
+/* 3D Command Box overlaid BOTTOM-LEFT (~40% desktop) */
+.battle-overlay.is-3d-active .battle-command-box {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  width: clamp(300px, 42%, 520px);
+  max-width: calc(100% - 332px);
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
+  z-index: 13;
+}
+
+.battle-overlay.is-3d-active #kr-player-hud .stage-actor-name {
+  font-size: 0.94rem;
+}
+
+.battle-overlay.is-3d-active #kr-player-hud .stage-actor-sub,
+.battle-overlay.is-3d-active #kr-player-hud .stage-bar-labels {
+  font-size: 0.72rem;
+}
+
+.battle-overlay.is-3d-active #kr-player-hud .stage-bar-track {
+  height: 8px;
+}
+
+.battle-overlay.is-3d-active #kr-player-hud .stage-bar-track.is-mp {
+  height: 7px;
+}
+
+.battle-overlay.is-3d-active #kr-enemy-hud .stage-actor-name {
+  font-size: 0.86rem;
+}
+
+.battle-overlay.is-3d-active #kr-enemy-hud .stage-bar-track {
+  height: 7px;
+}
+
+/* Result screen using DQ tokens + hero-victory.png + animated XP bar */
+.battle-result-card.kr-dq-panel {
+  padding: 22px 20px;
+  background: var(--panel-bg);
+  border: var(--panel-border-width) solid var(--panel-border);
+  border-radius: var(--panel-radius);
+}
+
+.battle-result-victory-art {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 0 auto;
+  border-radius: 10px;
+  border: 1.5px solid var(--panel-border);
+  background: radial-gradient(circle at 50% 35%, rgba(46, 196, 182, 0.24), rgba(12, 20, 30, 0.92));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 0 18px rgba(201, 164, 92, 0.28);
+}
+
+.battle-result-victory-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.battle-result-victory-art.has-art .battle-result-victory-img {
+  opacity: 1;
+}
+
+.battle-result-victory-art.has-art .battle-result-icon {
+  display: none;
+}
+
+.battle-result-title.kr-dq-title {
+  font-size: 1.6rem;
+  color: #f4e2b8;
+}
+
+.battle-result-xp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(11, 18, 26, 0.72);
+  border: 1px solid var(--panel-inner-line);
+  text-align: left;
+}
+
+.battle-result-xp-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.battle-result-xp-gain {
+  color: #f0d28c;
+}
+
+.battle-result-xp-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(8, 13, 22, 0.92);
+  border: 1px solid rgba(201, 164, 92, 0.42);
+  overflow: hidden;
+}
+
+.battle-result-xp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2ec4b6, #72f0e4);
+  box-shadow: 0 0 10px rgba(46, 196, 182, 0.55);
+  transition: width 0.85s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.battle-result-xp-sub {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+/* ======================================================
+   RWD <= 480px (375x812): Full-width bottom question box,
+   compact hero HUD top-right, enemy HUD top-left, zero overflow
+   ====================================================== */
+@media (max-width: 480px) {
+  .battle-overlay.is-3d-active {
+    padding: 4px;
+  }
+
+  .battle-overlay.is-3d-active .battle-shell {
+    height: calc(100vh - 8px);
+    height: calc(100dvh - 8px);
+    max-height: none;
+    min-height: 0;
+  }
+
+  .battle-overlay.is-3d-active .stage-topbar {
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    align-items: center;
+    max-width: 96%;
+    z-index: 11;
+  }
+
+  /* Enemy card top-left */
+  .battle-overlay.is-3d-active #kr-enemy-hud {
+    top: 32px;
+    left: 6px;
+    right: auto;
+    width: calc(50% - 10px);
+    max-width: 174px;
+    padding: 5px 7px;
+  }
+
+  /* Compact Hero HUD moved to top-right on 375px */
+  .battle-overlay.is-3d-active #kr-player-hud {
+    top: 32px;
+    right: 6px;
+    bottom: auto;
+    left: auto;
+    width: calc(50% - 10px);
+    max-width: 176px;
+    padding: 5px 7px;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .hero-hud-layout {
+    gap: 6px;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .hero-hud-portrait {
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .stage-actor-name {
+    font-size: 0.72rem;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .stage-actor-sub {
+    display: inline;
+    font-size: 0.62rem;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .battle-rank-pill {
+    display: none;
+  }
+
+  /* Full-width question box anchored at bottom */
+  .battle-overlay.is-3d-active .battle-command-box {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: 54vh;
+    padding: 10px 10px 8px;
+  }
+
+  .battle-command-box.kr-dq-panel .battle-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .battle-command-box.kr-dq-panel .battle-option-btn {
+    min-height: 46px;
+    padding: 8px 8px;
+    gap: 5px;
+  }
+
+  .battle-command-box.kr-dq-panel .option-cursor {
+    width: 11px;
+    font-size: 0.78rem;
+  }
+
+  .battle-command-box.kr-dq-panel .option-key {
+    width: 20px;
+    height: 20px;
+    font-size: 0.7rem;
+  }
+
+  .battle-command-box.kr-dq-panel .option-text {
+    font-size: 17px;
+    line-height: 1.2;
+  }
+
+  .battle-narration-line {
+    bottom: 18px;
+    font-size: 1.05rem;
+    max-width: 94%;
+  }
+
+  .hero-hud-portrait {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-option-btn.is-selected .option-cursor,
+  .battle-option-btn:hover:not(:disabled) .option-cursor,
+  .battle-option-btn:focus-visible .option-cursor {
+    animation: none !important;
+    transform: none;
+  }
+
+  .battle-command-box.kr-dq-panel,
+  .battle-result-xp-fill,
+  .hero-hud-portrait-img,
+  .battle-result-victory-img {
+    transition: none !important;
   }
 }

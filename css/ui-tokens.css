@@ -1,0 +1,78 @@
+/* Shared DQ-inspired fantasy UI tokens & corner-accent panel primitives.
+ * Pure CSS + system fonts only (no external CDN, no image assets). */
+
+:root {
+  --panel-bg: rgba(18, 28, 38, 0.88);
+  --panel-border: #c9a45c;
+  --panel-border-width: 1.5px;
+  --panel-radius: 8px;
+  --panel-inner-line: rgba(201, 164, 92, 0.35);
+
+  --accent: #2ec4b6;
+  --accent-soft: rgba(46, 196, 182, 0.22);
+  --accent-glow: 0 0 12px rgba(46, 196, 182, 0.45);
+
+  --text: #f4f1ea;
+  --text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+  --text-dim: #b8b2a6;
+
+  --hp: linear-gradient(90deg, #5fe07a, #2f9e4a);
+  --mp: linear-gradient(90deg, #5fb6ff, #2b6fd1);
+
+  --font-serif: "Noto Serif TC", "PMingLiU", "Microsoft JhengHei", serif;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+}
+
+/* DQ-inspired framed window: inner hairline (::before) + 4 gold corner ticks (::after) */
+.kr-dq-panel {
+  position: relative;
+  background: var(--panel-bg);
+  border: var(--panel-border-width) solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 240, 200, 0.1);
+  backdrop-filter: blur(6px);
+}
+
+.kr-dq-panel::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--panel-inner-line);
+  border-radius: calc(var(--panel-radius) - 3px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.kr-dq-panel::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: var(--panel-radius);
+  pointer-events: none;
+  z-index: 1;
+  background:
+    linear-gradient(#f0d28c, #f0d28c) top left / 11px 2px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) top left / 2px 11px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) top right / 11px 2px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) top right / 2px 11px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) bottom left / 11px 2px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) bottom left / 2px 11px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) bottom right / 11px 2px no-repeat,
+    linear-gradient(#f0d28c, #f0d28c) bottom right / 2px 11px no-repeat;
+}
+
+.kr-dq-panel > * {
+  position: relative;
+  z-index: 2;
+}
+
+.kr-dq-title {
+  font-family: var(--font-serif);
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+  letter-spacing: 0.05em;
+}
