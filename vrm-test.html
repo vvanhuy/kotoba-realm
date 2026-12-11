@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>言靈之境 · VRM 模型載入測試</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "@wllama/wllama": "./vendor/wllama/esm/index.js",
+        "@pixiv/three-vrm": "./vendor/three-vrm/three-vrm.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #262930;
+      --panel-bg: rgba(18, 21, 28, 0.82);
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --error-bg: rgba(127, 29, 29, 0.92);
+      --error-border: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+    }
+
+    #vrm-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      touch-action: none;
+    }
+
+    .hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      max-width: calc(100vw - 24px);
+      min-width: 210px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(6px);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+
+    .hud-title {
+      margin: 0 0 6px;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .hud-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 2px 12px;
+      margin: 0;
+    }
+
+    .hud-grid dt {
+      color: var(--muted);
+    }
+
+    .hud-grid dd {
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    .status-loading {
+      color: var(--warn);
+    }
+
+    .status-ok {
+      color: var(--ok);
+    }
+
+    .status-error {
+      color: #fca5a5;
+    }
+
+    .hud-hint {
+      margin: 8px 0 0;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+
+    .error-box {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      width: min(460px, calc(100vw - 24px));
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      line-height: 1.55;
+    }
+
+    .error-box[hidden] {
+      display: none;
+    }
+
+    .error-title {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .error-msg {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+    }
+
+    .error-detail {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.35);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="vrm-canvas" aria-label="VRM 模型預覽畫布"></canvas>
+
+  <aside class="hud" aria-live="polite">
+    <h1 class="hud-title" id="hud-title">VRM 模型載入測試</h1>
+    <dl class="hud-grid">
+      <dt id="label-fps">FPS</dt>
+      <dd id="val-fps">--</dd>
+      <dt id="label-poly">多邊形數</dt>
+      <dd id="val-poly">--</dd>
+      <dt id="label-model">模型</dt>
+      <dd id="val-model">--</dd>
+      <dt id="label-vrm">格式</dt>
+      <dd id="val-vrm">--</dd>
+      <dt id="label-status">狀態</dt>
+      <dd id="val-status" class="status-loading">初始化中…</dd>
+    </dl>
+    <p class="hud-hint" id="hud-hint">左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移</p>
+  </aside>
+
+  <section id="error-box" class="error-box" role="alert" hidden>
+    <h2 id="error-title" class="error-title">載入失敗</h2>
+    <p id="error-msg" class="error-msg"></p>
+    <pre id="error-detail" class="error-detail"></pre>
+  </section>
+
+  <script>
+    (function () {
+      if (window.location.protocol !== 'file:') return;
+      var box = document.getElementById('error-box');
+      var title = document.getElementById('error-title');
+      var msg = document.getElementById('error-msg');
+      var detail = document.getElementById('error-detail');
+      var status = document.getElementById('val-status');
+      var text = '本頁面使用瀏覽器 ES 模組，無法直接以 file:// 開啟。請透過本機伺服器開啟（例如執行 server.ps1 或 啟動遊戲.bat 後造訪 http://localhost:8765/vrm-test.html）。';
+      if (title) title.textContent = '無法以檔案路徑直接開啟';
+      if (msg) msg.textContent = text;
+      if (detail) detail.textContent = window.location.href;
+      if (box) box.hidden = false;
+      if (status) {
+        status.textContent = '載入失敗';
+        status.className = 'status-error';
+      }
+      console.error('[vrm-test]', text);
+    })();
+  </script>
+
+  <script type="module">
+    const TEXT = {
+      title: 'VRM 模型載入測試',
+      labelFps: 'FPS',
+      labelPoly: '多邊形數',
+      labelModel: '模型',
+      labelVrm: '格式',
+      labelStatus: '狀態',
+      hint: '左鍵拖曳旋轉 · 滾輪縮放 · 右鍵平移',
+      statusInit: '初始化中…',
+      statusLoading: '載入中…',
+      statusLoaded: '已載入',
+      statusFailed: '載入失敗',
+      errTitle: '模型載入失敗',
+      errInvalidModel: '網址參數 model 格式無效，僅允許英數字、底線與連字號（例如 ?model=hero）。',
+      errModuleImport: '無法載入 Three.js 或 VRM 模組，請確認 vendor/ 檔案齊全。',
+      errWebGL: '無法初始化 WebGL 繪圖環境，請確認瀏覽器支援 WebGL。',
+      errLoadModel: '無法載入指定的 VRM 模型檔案，請確認檔案路徑是否存在且格式正確。',
+      errMissingVrm: '檔案已讀取，但未找到有效的 VRM 資料（gltf.userData.vrm 為空）。',
+      errContextLost: 'WebGL 繪圖內容已遺失，請重新整理頁面。',
+      errUnexpected: '執行時發生未預期錯誤。',
+      vrm0: 'VRM 0.x',
+      vrm1: 'VRM 1.0',
+      vrmUnknown: 'VRM',
+    };
+
+    const BG_COLOR = 0x262930;
+    const MODEL_NAME_RE = /^[A-Za-z0-9_-]+$/;
+
+    const canvas = document.getElementById('vrm-canvas');
+    const valFps = document.getElementById('val-fps');
+    const valPoly = document.getElementById('val-poly');
+    const valModel = document.getElementById('val-model');
+    const valVrm = document.getElementById('val-vrm');
+    const valStatus = document.getElementById('val-status');
+    const errorBox = document.getElementById('error-box');
+    const errorTitle = document.getElementById('error-title');
+    const errorMsg = document.getElementById('error-msg');
+    const errorDetail = document.getElementById('error-detail');
+
+    // Sync static labels from TEXT
+    document.getElementById('hud-title').textContent = TEXT.title;
+    document.getElementById('label-fps').textContent = TEXT.labelFps;
+    document.getElementById('label-poly').textContent = TEXT.labelPoly;
+    document.getElementById('label-model').textContent = TEXT.labelModel;
+    document.getElementById('label-vrm').textContent = TEXT.labelVrm;
+    document.getElementById('label-status').textContent = TEXT.labelStatus;
+    document.getElementById('hud-hint').textContent = TEXT.hint;
+    errorTitle.textContent = TEXT.errTitle;
+
+    function setStatus(text, kind) {
+      valStatus.textContent = text;
+      valStatus.className = kind === 'ok'
+        ? 'status-ok'
+        : kind === 'error'
+          ? 'status-error'
+          : 'status-loading';
+    }
+
+    function formatError(err) {
+      if (!err) return '';
+      if (err instanceof Error) return err.message || String(err);
+      if (typeof err === 'object' && 'message' in err && err.message) return String(err.message);
+      return String(err);
+    }
+
+    function showError(message, err, extraPath = '') {
+      console.error('[vrm-test]', message, err || '');
+      setStatus(TEXT.statusFailed, 'error');
+      errorMsg.textContent = message;
+      const lines = [];
+      if (extraPath) lines.push(extraPath);
+      const detailText = formatError(err);
+      if (detailText) lines.push(detailText);
+      errorDetail.textContent = lines.join('\n');
+      errorDetail.hidden = lines.length === 0;
+      errorBox.hidden = false;
+    }
+
+    window.addEventListener('error', (event) => {
+      if (!errorBox.hidden) return;
+      showError(TEXT.errUnexpected, event.error || event.message);
+    });
+
+    window.addEventListener('unhandledrejection', (event) => {
+      if (!errorBox.hidden) return;
+      showError(TEXT.errUnexpected, event.reason);
+    });
+
+    function parseModelName() {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('model');
+      const trimmed = raw === null ? '' : raw.trim();
+      const name = trimmed || 'hero';
+      if (!MODEL_NAME_RE.test(name)) {
+        return { ok: false, raw: name };
+      }
+      return { ok: true, name, url: `./assets/models/${name}.vrm` };
+    }
+
+    function countTriangles(root) {
+      let triangles = 0;
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const geom = obj.geometry;
+        if (geom.index) {
+          triangles += geom.index.count / 3;
+        } else if (geom.attributes && geom.attributes.position) {
+          triangles += geom.attributes.position.count / 3;
+        }
+      });
+      return Math.round(triangles);
+    }
+
+    function frameFullBody(THREE, root, camera, controls) {
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      if (box.isEmpty()) return;
+
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const vFov = THREE.MathUtils.degToRad(camera.fov);
+      const aspect = Math.max(camera.aspect, 0.25);
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+
+      const fitHeight = (size.y * 0.5) / Math.tan(vFov / 2);
+      const fitWidth = (size.x * 0.5) / Math.tan(hFov / 2);
+      const dist = Math.max(fitHeight, fitWidth, 1.0) * 1.2 + size.z * 0.5;
+
+      camera.position.set(center.x, center.y + size.y * 0.03, center.z + dist);
+      camera.near = Math.max(0.05, dist / 100);
+      camera.far = Math.max(30, dist * 15);
+      camera.updateProjectionMatrix();
+
+      controls.target.set(center.x, center.y, center.z);
+      controls.minDistance = Math.max(0.4, size.y * 0.35);
+      controls.maxDistance = Math.max(8, dist * 4);
+      controls.update();
+    }
+
+    async function main() {
+      if (window.location.protocol === 'file:') return;
+
+      setStatus(TEXT.statusInit, 'loading');
+
+      const parsed = parseModelName();
+      if (!parsed.ok) {
+        valModel.textContent = parsed.raw;
+        showError(TEXT.errInvalidModel, `model=${parsed.raw}`);
+        return;
+      }
+
+      valModel.textContent = `${parsed.name}.vrm`;
+
+      let THREE;
+      let GLTFLoader;
+      let OrbitControls;
+      let VRMLoaderPlugin;
+      let VRMUtils;
+
+      try {
+        const [threeMod, gltfMod, orbitMod, vrmMod] = await Promise.all([
+          import('three'),
+          import('three/addons/loaders/GLTFLoader.js'),
+          import('three/addons/controls/OrbitControls.js'),
+          import('@pixiv/three-vrm'),
+        ]);
+        THREE = threeMod;
+        GLTFLoader = gltfMod.GLTFLoader;
+        OrbitControls = orbitMod.OrbitControls;
+        VRMLoaderPlugin = vrmMod.VRMLoaderPlugin;
+        VRMUtils = vrmMod.VRMUtils;
+      } catch (err) {
+        showError(TEXT.errModuleImport, err);
+        return;
+      }
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: true,
+          powerPreference: 'high-performance',
+        });
+      } catch (err) {
+        showError(TEXT.errWebGL, err);
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.shadowMap.enabled = false;
+
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        showError(TEXT.errContextLost, event);
+      });
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(BG_COLOR);
+
+      const camera = new THREE.PerspectiveCamera(
+        35,
+        window.innerWidth / Math.max(window.innerHeight, 1),
+        0.1,
+        50,
+      );
+      camera.position.set(0, 1.0, 3.2);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(0, 0.9, 0);
+      controls.update();
+
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3a3d46, 1.2);
+      hemiLight.position.set(0, 4, 0);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+      dirLight.position.set(1.5, 2.5, 2.5);
+      scene.add(dirLight);
+
+      let currentVrm = null;
+
+      window.addEventListener('resize', () => {
+        const w = window.innerWidth;
+        const h = Math.max(window.innerHeight, 1);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      });
+
+      // Render loop: update VRM spring bones, controls, and FPS counter
+      const clock = new THREE.Clock();
+      let fpsFrames = 0;
+      let fpsElapsed = 0;
+
+      function animate() {
+        window.requestAnimationFrame(animate);
+        const rawDelta = clock.getDelta();
+        const delta = Math.min(rawDelta, 0.1);
+
+        if (currentVrm) {
+          currentVrm.update(delta);
+        }
+        controls.update();
+        renderer.render(scene, camera);
+
+        fpsFrames += 1;
+        fpsElapsed += rawDelta;
+        if (fpsElapsed >= 0.5) {
+          valFps.textContent = String(Math.round(fpsFrames / fpsElapsed));
+          fpsFrames = 0;
+          fpsElapsed = 0;
+        }
+      }
+
+      animate();
+
+      // Load VRM model
+      setStatus(TEXT.statusLoading, 'loading');
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+
+      loader.load(
+        parsed.url,
+        (gltf) => {
+          const vrm = gltf.userData && gltf.userData.vrm;
+          if (!vrm) {
+            showError(TEXT.errMissingVrm, null, parsed.url);
+            return;
+          }
+
+          VRMUtils.rotateVRM0(vrm);
+          vrm.scene.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.frustumCulled = false;
+            }
+          });
+
+          scene.add(vrm.scene);
+          currentVrm = vrm;
+
+          const metaVer = vrm.meta && vrm.meta.metaVersion;
+          valVrm.textContent = metaVer === '0'
+            ? TEXT.vrm0
+            : metaVer === '1'
+              ? TEXT.vrm1
+              : TEXT.vrmUnknown;
+
+          const polyCount = countTriangles(vrm.scene);
+          valPoly.textContent = polyCount.toLocaleString('zh-Hant-TW');
+
+          frameFullBody(THREE, vrm.scene, camera, controls);
+          setStatus(TEXT.statusLoaded, 'ok');
+        },
+        (progress) => {
+          if (progress && progress.lengthComputable && progress.total > 0) {
+            const pct = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+            setStatus(`${TEXT.statusLoading} ${pct}%`, 'loading');
+          }
+        },
+        (err) => {
+          showError(TEXT.errLoadModel, err, parsed.url);
+        },
+      );
+    }
+
+    main();
+  </script>
+</body>
+</html>

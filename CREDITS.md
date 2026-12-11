@@ -6,6 +6,8 @@
 |---|---|---|---|---|
 | Three.js (`three`) | 0.160.0 | 3D 場景與角色繪製 | MIT | https://threejs.org/ |
 | wllama (`@wllama/wllama`) | 3.13.0 | 瀏覽器內 WASM LLM 推論 | MIT | https://github.com/ngxson/wllama |
+| @pixiv/three-vrm | 3.6.1 | 載入 VRM 3D 角色 | MIT | https://github.com/pixiv/three-vrm |
+| three.js addons（GLTFLoader、BufferGeometryUtils、OrbitControls） | 0.160.0 | 載入 glTF／VRM、鏡頭控制 | MIT | https://threejs.org/ |
 
 ## 語言模型（In-Browser AI Models）
 
@@ -25,3 +27,6 @@
 ## 語音朗讀（TTS）
 
 - 瀏覽器內建 Web Speech API (`window.speechSynthesis`, `en-US`)。
+## 3D 角色模型 (3D Models)
+
+- **主角**：AvatarSample_R（pixiv VRoid Project，VRoid Studio 範例模型，依其使用條款使用）— https://vroid.com/
