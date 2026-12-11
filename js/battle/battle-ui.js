@@ -44,6 +44,7 @@ const TEXT = {
   maxHintReached: '本題已達最高提示等級',
   critWindow: '⚡ 暴擊時機',
   critBanner: '暴擊！',
+  cutInTitle: '言靈 · 暴擊',
   timeSuffix: ' 秒',
   meaningInstruction: '選出對應中文意思的英文單字（可按鍵盤 1–4）：',
   orderInstruction: '依序點擊單字片語，拼出正確英文例句：',
@@ -129,6 +130,7 @@ const SKILL_BY_TYPE = {
 const HERO_ART = './assets/art/hero.png';
 const HERO_PORTRAIT_ART = './assets/art/hero-portrait.png';
 const HERO_VICTORY_ART = './assets/art/hero-victory.png';
+const HERO_CUTIN_ART = './assets/art/hero-cutin.png';
 
 const STAGE_BG_ART = {
   town: './assets/art/bg-town.jpg',
@@ -545,6 +547,24 @@ export function openBattle(monsterId, profile, options = {}) {
     if (overlayEl) {
       overlayEl.classList.toggle('is-anim-narration', Boolean(hidden));
     }
+  }
+
+  function playCritCutIn(reduced = prefersReducedMotion()) {
+    const layer = container.querySelector('#kr-stage-cutin');
+    const duration = reduced ? ARENA_FX_CONFIG.cutInReducedMs : ARENA_FX_CONFIG.cutInDurationMs;
+    if (!layer || closed) return waitMs(duration);
+
+    layer.hidden = false;
+    layer.classList.remove('is-active', 'is-reduced');
+    void layer.offsetWidth;
+    layer.classList.add(reduced ? 'is-reduced' : 'is-active');
+
+    return waitMs(duration).then(() => {
+      if (!closed && layer) {
+        layer.classList.remove('is-active', 'is-reduced');
+        layer.hidden = true;
+      }
+    });
   }
 
   function triggerAnimClass(node, className, durationMs) {
@@ -1028,51 +1048,69 @@ export function openBattle(monsterId, profile, options = {}) {
     if (events.includes('hit')) {
       const isCrit = events.includes('crit');
       const spellText = spellLabelForSubmission(givenValue);
+      const cutInDelay = isCrit
+        ? reduced
+          ? ARENA_FX_CONFIG.cutInReducedMs
+          : ARENA_FX_CONFIG.cutInDurationMs
+        : 0;
 
-      setNarration(`${workingProfile.name}${TEXT.narrCastSuffix}`);
-      triggerAnimClass(playerActor, 'is-lunge', reduced ? 120 : 440);
-      schedule(() => {
-        spawnSpellProjectile(spellText, isCrit);
-      }, reduced ? 0 : 60);
-
-      const impactDelay = reduced ? 40 : 250;
-      schedule(() => {
-        const prefix = isCrit ? `${TEXT.critTag} ` : '';
-        spawnFloatingText('enemy', `${prefix}-${battleState.lastDamage}`, isCrit ? 'crit' : 'hit');
-        setNarration(
-          `${isCrit ? TEXT.narrCritPrefix : ''}${monster.name}${TEXT.narrDamageMid}${battleState.lastDamage}${TEXT.narrDamageSuffix}`,
-        );
-        if (events.includes('weak')) {
-          schedule(() => spawnFloatingText('enemy', TEXT.weakTag, 'weak'), reduced ? 40 : 120);
-        }
-        triggerAnimClass(enemyActor, 'is-hit', reduced ? 160 : 440);
-
-        if (isCrit) {
-          triggerAnimClass(arenaEl, 'is-crit-flash', reduced ? 160 : 460);
-          triggerAnimClass(critBanner, 'is-active', reduced ? 320 : 780);
-        }
-      }, impactDelay);
-
-      if (events.includes('heal')) {
-        schedule(() => {
-          triggerAnimClass(playerActor, 'is-heal', reduced ? 160 : 560);
-          spawnFloatingText('player', TEXT.healTag, 'heal');
-          setNarration(TEXT.narrHeal);
-        }, reduced ? 60 : 300);
+      if (isCrit) {
+        setNarration(`「${TEXT.cutInTitle}」`);
+        playCritCutIn(reduced);
       }
 
-      schedule(() => setNarration(''), reduced ? 420 : 1100);
+      const startSpellSequence = () => {
+        setNarration(`${workingProfile.name}${TEXT.narrCastSuffix}`);
+        triggerAnimClass(playerActor, 'is-lunge', reduced ? 120 : 440);
+        schedule(() => {
+          spawnSpellProjectile(spellText, isCrit);
+        }, reduced ? 0 : 60);
 
-      if (events.includes('win')) {
-        const dissolveStart = reduced ? 100 : 500;
-        const resultDelay = reduced ? 420 : 1280;
+        const impactDelay = reduced ? 40 : 250;
         schedule(() => {
-          enemyActor?.classList.add('is-defeated');
-          setNarration(`${monster.name}${TEXT.narrDefeatEnemySuffix}`);
-        }, dissolveStart);
-        schedule(() => {
-          transitionToResultScreen();
-        }, resultDelay);
+          const prefix = isCrit ? `${TEXT.critTag} ` : '';
+          spawnFloatingText('enemy', `${prefix}-${battleState.lastDamage}`, isCrit ? 'crit' : 'hit');
+          setNarration(
+            `${isCrit ? TEXT.narrCritPrefix : ''}${monster.name}${TEXT.narrDamageMid}${battleState.lastDamage}${TEXT.narrDamageSuffix}`,
+          );
+          if (events.includes('weak')) {
+            schedule(() => spawnFloatingText('enemy', TEXT.weakTag, 'weak'), reduced ? 40 : 120);
+          }
+          triggerAnimClass(enemyActor, 'is-hit', reduced ? 160 : 440);
+
+          if (isCrit) {
+            triggerAnimClass(arenaEl, 'is-crit-flash', reduced ? 160 : 460);
+            triggerAnimClass(critBanner, 'is-active', reduced ? 320 : 780);
+          }
+        }, impactDelay);
+
+        if (events.includes('heal')) {
+          schedule(() => {
+            triggerAnimClass(playerActor, 'is-heal', reduced ? 160 : 560);
+            spawnFloatingText('player', TEXT.healTag, 'heal');
+            setNarration(TEXT.narrHeal);
+          }, reduced ? 60 : 300);
+        }
+
+        schedule(() => setNarration(''), reduced ? 420 : 1100);
+
+        if (events.includes('win')) {
+          const dissolveStart = reduced ? 100 : 500;
+          const resultDelay = reduced ? 420 : 1280;
+          schedule(() => {
+            enemyActor?.classList.add('is-defeated');
+            setNarration(`${monster.name}${TEXT.narrDefeatEnemySuffix}`);
+          }, dissolveStart);
+          schedule(() => {
+            transitionToResultScreen();
+          }, resultDelay);
+        }
+      };
+
+      if (cutInDelay > 0) {
+        schedule(startSpellSequence, cutInDelay);
+      } else {
+        startSpellSequence();
       }
     }
 
@@ -1111,6 +1149,11 @@ export function openBattle(monsterId, profile, options = {}) {
     try {
       if (steps.includes('heroCast')) {
         const isCrit = steps.includes('projectileCrit');
+        if (steps.includes('cutIn')) {
+          setNarration(`「${TEXT.cutInTitle}」`);
+          await playCritCutIn(reduced);
+          if (closed || !arenaHandle) return;
+        }
         setNarration(`${workingProfile.name}${TEXT.narrCastSuffix}`);
         const castPromise = arenaHandle.animator.play('cast');
 
@@ -2112,6 +2155,32 @@ export function openBattle(monsterId, profile, options = {}) {
     critBanner.id = 'kr-stage-crit-banner';
     critBanner.setAttribute('aria-hidden', 'true');
     arena.appendChild(critBanner);
+
+    // B5: Critical hit anime cut-in overlay (assets/art/hero-cutin.png + diagonal teal-gold band)
+    const cutInLayer = el('div', 'stage-cutin-layer');
+    cutInLayer.id = 'kr-stage-cutin';
+    cutInLayer.setAttribute('aria-hidden', 'true');
+    cutInLayer.hidden = true;
+
+    const cutInBand = el('div', 'cutin-band');
+    const cutInArtWrap = el('div', 'cutin-art-wrap');
+    const cutInImg = el('img', 'cutin-art-img');
+    cutInImg.alt = '';
+    cutInImg.decoding = 'async';
+    cutInImg.addEventListener('error', () => {
+      cutInImg.hidden = true;
+    });
+    cutInImg.src = HERO_CUTIN_ART;
+    cutInArtWrap.appendChild(cutInImg);
+
+    const cutInLabelWrap = el('div', 'cutin-label-wrap');
+    cutInLabelWrap.appendChild(el('span', 'cutin-kicker', 'CRITICAL SPELL'));
+    cutInLabelWrap.appendChild(el('div', 'cutin-title kr-dq-title', `「${TEXT.cutInTitle}」`));
+
+    cutInBand.appendChild(cutInArtWrap);
+    cutInBand.appendChild(cutInLabelWrap);
+    cutInLayer.appendChild(cutInBand);
+    arena.appendChild(cutInLayer);
 
     const arenaFloatLayer = el('div', 'arena-float-layer');
     arenaFloatLayer.id = 'kr-arena-float-layer';

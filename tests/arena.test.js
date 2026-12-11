@@ -192,14 +192,14 @@ test('buildTurnSequence produces ordered step arrays for correct, crit, heal, wi
     ['heroCast', 'projectile', 'monsterHit', 'damageText', 'weakText'],
   );
 
-  // Critical hit (full motion vs reduced motion)
+  // Critical hit (full motion vs reduced motion) — B5: thêm bước cutIn trước khi bắn cầu phép vàng
   assert.deepEqual(
     buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: false }),
-    ['heroCast', 'projectileCrit', 'critFlash', 'cameraShake', 'critBanner', 'monsterHit', 'damageText'],
+    ['cutIn', 'heroCast', 'projectileCrit', 'critFlash', 'cameraShake', 'critBanner', 'monsterHit', 'damageText'],
   );
   assert.deepEqual(
     buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: true }),
-    ['heroCast', 'projectileCrit', 'critBanner', 'monsterHit', 'damageText'],
+    ['cutIn', 'heroCast', 'projectileCrit', 'critBanner', 'monsterHit', 'damageText'],
   );
 
   // Correct + MP 4/4 heal
@@ -407,4 +407,28 @@ test('B6 sampleGolemParts animates idle float, hit explode/reassemble, attack ar
   assert.ok(Math.hypot(dieMid.leftArm.x, dieMid.leftArm.z) > 0.2);
   assert.ok(dieEnd.head.y < 0);
   assert.ok(dieEnd.opacity === 0);
+});
+
+test('B5 crit cutIn step precedes projectileCrit and keeps total turn duration within ~1.9s', () => {
+  assert.equal(ARENA_FX_CONFIG.cutInDurationMs, 600);
+  assert.equal(ARENA_FX_CONFIG.cutInReducedMs, 300);
+
+  const normal = buildTurnSequence({ events: ['hit'], reducedMotion: false });
+  assert.equal(normal.includes('cutIn'), false);
+
+  const critFull = buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: false });
+  assert.ok(critFull.includes('cutIn'));
+  assert.ok(critFull.indexOf('cutIn') < critFull.indexOf('projectileCrit'));
+
+  const critReduced = buildTurnSequence({ events: ['hit', 'crit'], reducedMotion: true });
+  assert.ok(critReduced.includes('cutIn'));
+  assert.ok(critReduced.indexOf('cutIn') < critReduced.indexOf('projectileCrit'));
+
+  // Budget check: cutIn + castLaunchDelay + projectile + monsterHit <= 1900ms
+  const totalMs =
+    ARENA_FX_CONFIG.cutInDurationMs +
+    ARENA_FX_CONFIG.castLaunchDelayMs +
+    ARENA_FX_CONFIG.projectileDurationSec * 1000 +
+    ARENA_CONFIG.monsterAnim.hitDurationSec * 1000;
+  assert.ok(totalMs <= 1900, `Crit turn total ${totalMs}ms exceeds 1900ms budget`);
 });

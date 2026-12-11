@@ -432,6 +432,8 @@ export const ARENA_FX_CONFIG = {
   floatDurationMs: 900,
   critFlashMs: 240,
   critBannerMs: 760,
+  cutInDurationMs: 600,
+  cutInReducedMs: 300,
   dangerFlashMs: 380,
   dodgeLimitMs: 3000,
   dodgeRingColor: 0xef4444,
@@ -460,6 +462,9 @@ export function buildTurnSequence(outcome = {}) {
   const steps = [];
 
   if (isHit) {
+    if (isCrit) {
+      steps.push('cutIn');
+    }
     steps.push('heroCast');
     steps.push(isCrit ? 'projectileCrit' : 'projectile');
     if (isCrit) {

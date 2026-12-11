@@ -2424,4 +2424,194 @@
   .battle-result-victory-img {
     transition: none !important;
   }
+
+  .stage-cutin-layer.is-active .cutin-band,
+  .stage-cutin-layer.is-active .cutin-art-wrap,
+  .stage-cutin-layer.is-active .cutin-label-wrap {
+    animation: none !important;
+    opacity: 1;
+    transform: skewY(-5deg);
+  }
+
+  .stage-cutin-layer.is-active .cutin-art-wrap,
+  .stage-cutin-layer.is-active .cutin-label-wrap {
+    transform: skewY(5deg);
+  }
+}
+
+/* ======================================================
+   B5: Critical Hit Cut-in (0.6s slide-in / 0.3s static reduced-motion)
+   ====================================================== */
+.stage-cutin-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 40% 50%, rgba(46, 196, 182, 0.22), rgba(7, 11, 21, 0.52) 72%);
+}
+
+.cutin-band {
+  position: relative;
+  width: 118%;
+  height: clamp(118px, 28%, 190px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 3vw, 32px);
+  padding: 0 12%;
+  background: linear-gradient(
+    102deg,
+    rgba(12, 32, 42, 0.96) 0%,
+    rgba(46, 196, 182, 0.92) 38%,
+    rgba(240, 210, 140, 0.96) 72%,
+    rgba(250, 204, 21, 0.92) 100%
+  );
+  border-top: 3px solid #fef08a;
+  border-bottom: 3px solid #2ec4b6;
+  box-shadow:
+    0 0 32px rgba(46, 196, 182, 0.65),
+    0 10px 30px rgba(0, 0, 0, 0.68);
+  transform: skewY(-5deg);
+}
+
+.cutin-art-wrap {
+  position: relative;
+  height: 132%;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform: skewY(5deg);
+}
+
+.cutin-art-img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+}
+
+.cutin-label-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  transform: skewY(5deg);
+  min-width: 0;
+}
+
+.cutin-kicker {
+  font-size: clamp(0.68rem, 1.4vw, 0.85rem);
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: #0b1922;
+  background: rgba(254, 240, 138, 0.92);
+  padding: 2px 10px;
+  border-radius: 3px;
+  text-shadow: none;
+}
+
+.cutin-title {
+  font-size: clamp(1.35rem, 4.2vw, 2.55rem);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+  white-space: nowrap;
+  text-shadow:
+    -2px -2px 0 #10202b,
+     2px -2px 0 #10202b,
+    -2px  2px 0 #10202b,
+     2px  2px 0 #10202b,
+     0    4px 16px rgba(0, 0, 0, 0.85);
+}
+
+.stage-cutin-layer.is-active .cutin-band {
+  animation: kr-cutin-band-slide 0.6s cubic-bezier(0.16, 0.86, 0.26, 1) forwards;
+}
+
+.stage-cutin-layer.is-active .cutin-art-wrap {
+  animation: kr-cutin-art-slide 0.6s cubic-bezier(0.16, 0.86, 0.26, 1) forwards;
+}
+
+.stage-cutin-layer.is-active .cutin-label-wrap {
+  animation: kr-cutin-text-slide 0.6s cubic-bezier(0.16, 0.86, 0.26, 1) forwards;
+}
+
+.stage-cutin-layer.is-reduced {
+  opacity: 1;
+}
+
+@keyframes kr-cutin-band-slide {
+  0% {
+    opacity: 0;
+    transform: translateX(-32%) skewY(-5deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(0) skewY(-5deg);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(0) skewY(-5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(16%) skewY(-5deg);
+  }
+}
+
+@keyframes kr-cutin-art-slide {
+  0% {
+    opacity: 0;
+    transform: translateX(-85px) skewY(5deg) scale(0.92);
+  }
+  22% {
+    opacity: 1;
+    transform: translateX(0) skewY(5deg) scale(1.04);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(8px) skewY(5deg) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(32px) skewY(5deg) scale(1);
+  }
+}
+
+@keyframes kr-cutin-text-slide {
+  0% {
+    opacity: 0;
+    transform: translateX(48px) skewY(5deg);
+  }
+  24% {
+    opacity: 1;
+    transform: translateX(0) skewY(5deg);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(-4px) skewY(5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-22px) skewY(5deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .cutin-band {
+    height: 112px;
+    gap: 10px;
+    padding: 0 8%;
+  }
+
+  .cutin-title {
+    font-size: 1.35rem;
+  }
 }
