@@ -235,3 +235,31 @@ test('wrong answer with dodged=true prevents counter HP loss, resets streak, and
   assert.equal(hitRes.state.status, 'lose');
   assert.deepEqual(hitRes.events, ['counter', 'lose']);
 });
+
+test('B4 spellslash skillMult=2 doubles existing damage formula and still respects 30% maxHp cap', () => {
+  // Base box=1, streak=0, normal=15 -> x2 = 30 (well below 30% of 300 = 90)
+  assert.equal(
+    damageFor({ box: 1, streak: 0, weakness: 1, fast: false, maxHp: 300, skillMult: 2 }),
+    30,
+  );
+  // Base box=2, streak=2 (combo 1.5 -> 30), fast=true (crit x2 -> 60), skillMult=2 -> 120 capped at 90
+  assert.equal(
+    damageFor({ box: 2, streak: 2, weakness: 1, fast: true, maxHp: 300, skillMult: 2 }),
+    90,
+  );
+  // Through answer()
+  const boss = MONSTERS.boss1;
+  const state = createBattle(boss, 100);
+  const res = answer(state, {
+    correct: true,
+    box: 2,
+    questionType: 'spell',
+    elapsedMs: 5000,
+    limitMs: 0,
+    hintLevel: 0,
+    skillMult: 2,
+  });
+  // box=2 base=20 * skillMult 2 = 40
+  assert.equal(res.state.lastDamage, 40);
+  assert.equal(res.state.enemyHp, boss.maxHp - 40);
+});

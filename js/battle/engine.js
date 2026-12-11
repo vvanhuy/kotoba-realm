@@ -8,7 +8,7 @@ const HEAL_STREAK_STEP = 4;
 const HEAL_AMOUNT = 15;
 const DEFAULT_PLAYER_MAX_HP = 100;
 
-export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp }) {
+export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp, skillMult = 1 }) {
   const safeBox = Math.min(5, Math.max(1, Math.floor(Number(box) || 1)));
   const safeStreak = Math.max(0, Math.floor(Number(streak) || 0));
   const safeMaxHp = Math.max(1, Number(maxHp) || 1);
@@ -19,8 +19,10 @@ export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp }
   const combo = COMBO_TABLE[Math.min(safeStreak, COMBO_TABLE.length - 1)];
   const weakMult = Number(weakness) > 0 ? Number(weakness) : 1;
   const critMult = fast ? 2 : 1;
+  const sMult = Number(skillMult) > 0 ? Number(skillMult) : 1;
 
-  const raw = Math.round(base * combo * weakMult * critMult);
+  const baseDamage = Math.round(base * combo * weakMult * critMult);
+  const raw = Math.round(baseDamage * sMult);
   const cap = Math.ceil(DAMAGE_CAP_RATIO * safeMaxHp);
   return Math.min(raw, cap);
 }
@@ -69,7 +71,7 @@ function activeWeaknessFor(state) {
 
 export function answer(
   state,
-  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0, dodged = false } = {},
+  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0, dodged = false, skillMult = 1 } = {},
 ) {
   if (!state || state.status !== 'ongoing') {
     return { state: state ? { ...state } : state, events: [] };
@@ -139,6 +141,7 @@ export function answer(
     weakness,
     fast,
     maxHp: state.enemyMaxHp,
+    skillMult,
   });
 
   const nextEnemyHp = Math.max(0, state.enemyHp - damage);

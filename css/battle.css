@@ -2615,3 +2615,172 @@
     font-size: 1.35rem;
   }
 }
+
+/* ======================================================
+   B4: 2-Column DQ Skill Menu, SpellSlash Input, & Listen Controls
+   ====================================================== */
+.battle-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.battle-skill-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 9px 12px;
+  text-align: left;
+  background: rgba(12, 21, 30, 0.62);
+  border: 1px solid rgba(201, 164, 92, 0.38);
+  border-radius: 6px;
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+  width: 100%;
+  min-width: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.battle-skill-btn.is-selected,
+.battle-skill-btn:hover:not(:disabled),
+.battle-skill-btn:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.battle-skill-btn.is-selected .option-cursor,
+.battle-skill-btn:hover:not(:disabled) .option-cursor,
+.battle-skill-btn:focus-visible .option-cursor {
+  opacity: 1;
+  animation: kr-dq-cursor-blink 1.15s ease-in-out infinite;
+}
+
+.skill-btn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.skill-btn-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.skill-btn-name {
+  font-family: var(--font-serif);
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.battle-skill-btn.is-power .skill-btn-name {
+  color: #f4d88c;
+}
+
+.skill-weak-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 185, 66, 0.24);
+  border: 1px solid #f0d28c;
+  color: #fde68a;
+  font-size: 0.66rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.skill-btn-desc {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* SpellSlash input form */
+.battle-spell-form {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.battle-spell-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(9, 15, 24, 0.9);
+  border: 1.5px solid var(--panel-border);
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.battle-spell-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.battle-spell-submit {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 10px 16px;
+  white-space: nowrap;
+}
+
+/* Listen replay bar */
+.battle-listen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.battle-listen-replay {
+  width: 100%;
+  min-height: 44px;
+  background: rgba(46, 196, 182, 0.16);
+  border: 1px solid var(--accent);
+  color: var(--text);
+}
+
+@media (max-width: 480px) {
+  .battle-skill-grid {
+    gap: 6px;
+  }
+
+  .battle-skill-btn {
+    min-height: 52px;
+    padding: 7px 8px;
+    gap: 5px;
+  }
+
+  .skill-btn-name {
+    font-size: 1rem;
+  }
+
+  .skill-btn-desc {
+    font-size: 0.68rem;
+  }
+
+  .battle-spell-form {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-skill-btn.is-selected .option-cursor,
+  .battle-skill-btn:hover:not(:disabled) .option-cursor,
+  .battle-skill-btn:focus-visible .option-cursor {
+    animation: none !important;
+    transform: none;
+  }
+}

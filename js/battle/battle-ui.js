@@ -17,8 +17,10 @@ import { answer, createBattle } from './engine.js';
 import {
   isAnswerCorrect,
   judgeDodge,
+  makeListenQuestion,
   makeMeaningQuestion,
   makeOrderQuestion,
+  makeSpellQuestion,
   makeTalkQuestion,
   pickDodgeQuestion,
   pickQuestionCard,
@@ -103,10 +105,25 @@ const TEXT = {
   stageAria: '戰鬥舞台',
   commandAria: '戰鬥指令區',
   skillFireball: '火球',
+  skillSpellSlash: '拼字斬',
+  skillListen: '聆聽',
   skillOrder: '重組',
   skillTalk: '對話',
+  skillMenuTitle: '選擇技能',
+  skillMenuHint: '↑↓←→ 或 1–4 選擇，Enter 確認',
+  skillFireballDesc: '選擇詞義 · 普通',
+  skillSpellSlashDesc: '拼寫單字 · 傷害 ×2',
+  skillListenDesc: '聽音選義 · 朗讀',
+  skillOrderDesc: '重組例句 · 文法',
+  skillSpellTag: '拼字斬 ×2',
+  spellPlaceholder: '輸入英文單字…',
+  spellSubmit: '確認施法',
+  listenHeaderSub: '聽音選義',
+  listenReplay: '重聽發音',
   orderHeaderSub: '例句咒語',
   talkHeaderSub: '破除挑釁',
+  narrCastMid: ' 的',
+  narrCastEnd: '！',
   narrCastSuffix: ' 的火球！',
   narrDamageMid: ' 受到 ',
   narrDamageSuffix: ' 點傷害！',
@@ -121,9 +138,42 @@ const TEXT = {
 
 const SKILL_BY_TYPE = {
   meaning: 'vocab',
+  spell: 'vocab',
+  listen: 'listening',
   order: 'grammar',
   talk: 'talk',
 };
+
+const BATTLE_SKILLS = [
+  {
+    id: 'fireball',
+    name: TEXT.skillFireball,
+    desc: TEXT.skillFireballDesc,
+    questionType: 'meaning',
+    skillMult: 1,
+  },
+  {
+    id: 'spellslash',
+    name: TEXT.skillSpellSlash,
+    desc: TEXT.skillSpellSlashDesc,
+    questionType: 'spell',
+    skillMult: 2,
+  },
+  {
+    id: 'listen',
+    name: TEXT.skillListen,
+    desc: TEXT.skillListenDesc,
+    questionType: 'listen',
+    skillMult: 1,
+  },
+  {
+    id: 'order',
+    name: TEXT.skillOrder,
+    desc: TEXT.skillOrderDesc,
+    questionType: 'order',
+    skillMult: 1,
+  },
+];
 
 // Art asset configuration: only real monster IDs defined in data/monsters.js.
 // Missing images automatically fall back to CSS placeholder cards with the existing SVG art.
@@ -216,7 +266,7 @@ function maskWordInExample(example, word) {
 }
 
 function buildFallbackExplanation({ question, card, givenCard, given }) {
-  if (question.type === 'meaning' && card) {
+  if ((question.type === 'meaning' || question.type === 'spell' || question.type === 'listen') && card) {
     if (givenCard) {
       return `正確答案是 ${card.word}：${card.zh}。你選的 ${givenCard.word} 是：${givenCard.zh}。`;
     }
@@ -331,6 +381,9 @@ export function openBattle(monsterId, profile, options = {}) {
   let eliminatedTalkIndex = -1;
   let placedOrderIndices = [];
   let selectedOptionIndex = 0;
+  let isSkillMenuPhase = false;
+  let selectedSkillIndex = 0;
+  let activeSkill = BATTLE_SKILLS[0];
   let isResolved = false;
   let confirmRetreat = false;
   let retreatArmedAt = 0;
@@ -419,7 +472,9 @@ export function openBattle(monsterId, profile, options = {}) {
       if (nextBtn) nextBtn.disabled = true;
       confirmRetreat = false;
       container
-        .querySelectorAll('.battle-option-btn, .order-chip, #kr-order-clear, #kr-order-submit')
+        .querySelectorAll(
+          '.battle-option-btn, .battle-skill-btn, .order-chip, #kr-order-clear, #kr-order-submit, #kr-spell-input, #kr-spell-submit',
+        )
         .forEach((btn) => {
           btn.disabled = true;
         });
@@ -450,16 +505,67 @@ export function openBattle(monsterId, profile, options = {}) {
       return;
     }
 
+    if (isSkillMenuPhase) {
+      if (isAnimating || confirmRetreat) return;
+      if (performance.now() < inputUnlockedAt) return;
+      const skillBtns = Array.from(container.querySelectorAll('.battle-skill-btn')).filter(
+        (b) => !b.disabled,
+      );
+      if (skillBtns.length === 0) return;
+      const count = skillBtns.length;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setSelectedSkill((selectedSkillIndex + 1) % count);
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setSelectedSkill((selectedSkillIndex - 1 + count) % count);
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedSkill((selectedSkillIndex + 2) % count);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedSkill((selectedSkillIndex - 2 + count) % count);
+        return;
+      }
+      if (e.key === 'Enter') {
+        const chosen = skillBtns[selectedSkillIndex] || skillBtns[0];
+        if (chosen && !chosen.disabled) {
+          e.preventDefault();
+          chosen.click();
+        }
+        return;
+      }
+      const sIdx = Number(e.key) - 1;
+      if (Number.isInteger(sIdx) && sIdx >= 0 && sIdx < skillBtns.length) {
+        e.preventDefault();
+        setSelectedSkill(sIdx);
+        skillBtns[sIdx].click();
+      }
+      return;
+    }
+
     if (isResolved || isAnimating || confirmRetreat || !currentQuestion) return;
     if (performance.now() < inputUnlockedAt) return;
 
-    if (currentQuestion.type !== 'meaning' && currentQuestion.type !== 'talk') return;
+    if (
+      currentQuestion.type !== 'meaning' &&
+      currentQuestion.type !== 'talk' &&
+      currentQuestion.type !== 'listen'
+    ) {
+      return;
+    }
 
     const optionBtns = Array.from(container.querySelectorAll('.battle-option-btn')).filter(
       (b) => !b.disabled,
     );
     if (optionBtns.length > 0) {
-      const isGrid = currentQuestion.type === 'meaning';
+      const isGrid = currentQuestion.type === 'meaning' || currentQuestion.type === 'listen';
       const cols = isGrid ? 2 : 1;
       const count = optionBtns.length;
       if (e.key === 'ArrowRight') {
@@ -496,7 +602,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!Number.isInteger(idx) || idx < 0 || idx > 3) return;
 
     const selector =
-      currentQuestion.type === 'meaning'
+      currentQuestion.type === 'meaning' || currentQuestion.type === 'listen'
         ? `.battle-option-btn[data-option-index="${idx}"]`
         : `.battle-option-btn[data-talk-index="${idx}"]`;
     const btn = container.querySelector(selector);
@@ -524,6 +630,17 @@ export function openBattle(monsterId, profile, options = {}) {
     if (btns.length === 0) return;
     const clamped = Math.max(0, Math.min(btns.length - 1, idx));
     selectedOptionIndex = clamped;
+    btns.forEach((btn, i) => {
+      const active = i === clamped && !btn.disabled;
+      btn.classList.toggle('is-selected', active);
+    });
+  }
+
+  function setSelectedSkill(idx) {
+    const btns = Array.from(container.querySelectorAll('.battle-skill-btn'));
+    if (btns.length === 0) return;
+    const clamped = Math.max(0, Math.min(btns.length - 1, idx));
+    selectedSkillIndex = clamped;
     btns.forEach((btn, i) => {
       const active = i === clamped && !btn.disabled;
       btn.classList.toggle('is-selected', active);
@@ -703,9 +820,12 @@ export function openBattle(monsterId, profile, options = {}) {
     return picked;
   }
 
-  function buildNextQuestion() {
+  function buildNextQuestion(forcedType = null) {
     const cfg = currentQuestionConfig(monster, battleState);
-    currentTimeLimitMs = cfg.timeLimitMs;
+    const questionType = forcedType || cfg.questionType;
+    const defaultTimedLimit = cfg.timeLimitMs > 0 ? cfg.timeLimitMs : monster.timeLimitMs || 8000;
+    currentTimeLimitMs =
+      questionType === 'meaning' || questionType === 'listen' ? defaultTimedLimit : 0;
     hintLevel = 0;
     eliminatedTalkIndex = -1;
     placedOrderIndices = [];
@@ -714,7 +834,7 @@ export function openBattle(monsterId, profile, options = {}) {
     retreatArmedAt = 0;
     hintLocked = false;
 
-    if (cfg.questionType === 'meaning') {
+    if (questionType === 'meaning') {
       currentCard = pickNonRepeatingCard(allCards, {
         topic: monster.topic,
         topics: monster.topics,
@@ -722,7 +842,23 @@ export function openBattle(monsterId, profile, options = {}) {
       });
       lastCardId = currentCard.id;
       currentQuestion = makeMeaningQuestion(currentCard, allCards, rng);
-    } else if (cfg.questionType === 'order') {
+    } else if (questionType === 'spell') {
+      currentCard = pickNonRepeatingCard(allCards, {
+        topic: monster.topic,
+        topics: monster.topics,
+        rng,
+      });
+      lastCardId = currentCard.id;
+      currentQuestion = makeSpellQuestion(currentCard);
+    } else if (questionType === 'listen') {
+      currentCard = pickNonRepeatingCard(allCards, {
+        topic: monster.topic,
+        topics: monster.topics,
+        rng,
+      });
+      lastCardId = currentCard.id;
+      currentQuestion = makeListenQuestion(currentCard, allCards, rng);
+    } else if (questionType === 'order') {
       currentCard = pickNonRepeatingCard(officialCards, {
         topic: monster.topic,
         topics: monster.topics,
@@ -745,6 +881,7 @@ export function openBattle(monsterId, profile, options = {}) {
       getDodge: () => (currentDodge ? { ...currentDodge } : null),
       getMonster: () => ({ ...monster }),
       getArena: () => arenaHandle,
+      getSkill: () => (activeSkill ? { ...activeSkill } : null),
     });
   }
 
@@ -789,7 +926,12 @@ export function openBattle(monsterId, profile, options = {}) {
     if (hintLevel <= 0 || !currentQuestion) return [];
     const lines = [];
 
-    if (currentQuestion.type === 'meaning' && currentCard) {
+    if (
+      (currentQuestion.type === 'meaning' ||
+        currentQuestion.type === 'spell' ||
+        currentQuestion.type === 'listen') &&
+      currentCard
+    ) {
       if (hintLevel >= 1) {
         const firstChar = currentCard.word.slice(0, 1);
         const ipaPart = currentCard.ipa ? ` ${currentCard.ipa}` : '';
@@ -858,7 +1000,8 @@ export function openBattle(monsterId, profile, options = {}) {
     const scrolls = workingProfile.hintScrolls || 0;
     const nextLv = Math.min(3, hintLevel + 1);
     hintBtn.textContent = `📜 ${TEXT.hintBtn} Lv.${nextLv}（${TEXT.hintScrollsLeft} ${scrolls}）`;
-    hintBtn.disabled = isResolved || isAnimating || hintLocked || hintLevel >= 3 || scrolls <= 0;
+    hintBtn.disabled =
+      isSkillMenuPhase || isResolved || isAnimating || hintLocked || hintLevel >= 3 || scrolls <= 0;
   }
 
   function startQuestionTimer() {
@@ -866,7 +1009,12 @@ export function openBattle(monsterId, profile, options = {}) {
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    if (currentQuestion?.type !== 'meaning' || currentTimeLimitMs <= 0) return;
+    if (
+      (currentQuestion?.type !== 'meaning' && currentQuestion?.type !== 'listen') ||
+      currentTimeLimitMs <= 0
+    ) {
+      return;
+    }
 
     const updateBar = () => {
       if (isResolved || closed) {
@@ -1028,7 +1176,11 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   function spellLabelForSubmission(givenValue) {
-    if (currentQuestion?.type === 'meaning') {
+    if (
+      currentQuestion?.type === 'meaning' ||
+      currentQuestion?.type === 'spell' ||
+      currentQuestion?.type === 'listen'
+    ) {
       return currentCard?.word || currentQuestion.answer || String(givenValue || '');
     }
     if (currentQuestion?.type === 'order') {
@@ -1060,7 +1212,8 @@ export function openBattle(monsterId, profile, options = {}) {
       }
 
       const startSpellSequence = () => {
-        setNarration(`${workingProfile.name}${TEXT.narrCastSuffix}`);
+        const castName = activeSkill?.name || TEXT.skillFireball;
+        setNarration(`${workingProfile.name}${TEXT.narrCastMid}${castName}${TEXT.narrCastEnd}`);
         triggerAnimClass(playerActor, 'is-lunge', reduced ? 120 : 440);
         schedule(() => {
           spawnSpellProjectile(spellText, isCrit);
@@ -1154,7 +1307,8 @@ export function openBattle(monsterId, profile, options = {}) {
           await playCritCutIn(reduced);
           if (closed || !arenaHandle) return;
         }
-        setNarration(`${workingProfile.name}${TEXT.narrCastSuffix}`);
+        const castName = activeSkill?.name || TEXT.skillFireball;
+        setNarration(`${workingProfile.name}${TEXT.narrCastMid}${castName}${TEXT.narrCastEnd}`);
         const castPromise = arenaHandle.animator.play('cast');
 
         await waitMs(
@@ -1541,13 +1695,19 @@ export function openBattle(monsterId, profile, options = {}) {
 
     // Disable inputs on current question
     container
-      .querySelectorAll('.battle-option-btn, .order-chip, #kr-hint-btn, #kr-order-clear, #kr-order-submit')
+      .querySelectorAll(
+        '.battle-option-btn, .battle-skill-btn, .order-chip, #kr-hint-btn, #kr-order-clear, #kr-order-submit, #kr-spell-input, #kr-spell-submit',
+      )
       .forEach((btn) => {
         btn.disabled = true;
       });
 
-    // Highlight selected/correct choice for meaning / talk
-    if (currentQuestion.type === 'meaning' || currentQuestion.type === 'talk') {
+    // Highlight selected/correct choice for meaning / listen / talk
+    if (
+      currentQuestion.type === 'meaning' ||
+      currentQuestion.type === 'listen' ||
+      currentQuestion.type === 'talk'
+    ) {
       container.querySelectorAll('.battle-option-btn').forEach((btn) => {
         const val = btn.dataset.optionValue;
         if (val === currentQuestion.answer) {
@@ -1611,6 +1771,7 @@ export function openBattle(monsterId, profile, options = {}) {
       elapsedMs,
       limitMs: currentTimeLimitMs,
       hintLevel,
+      skillMult: activeSkill?.skillMult || 1,
     });
     battleState = nextState;
 
@@ -1696,6 +1857,7 @@ export function openBattle(monsterId, profile, options = {}) {
       const tags = [];
       if (battleState.lastDamage > 0) tags.push(`-${battleState.lastDamage} HP`);
       if (gainedXp > 0) tags.push(`+${gainedXp} XP`);
+      if ((activeSkill?.skillMult || 1) > 1) tags.push(TEXT.skillSpellTag);
       if (events.includes('crit')) tags.push(TEXT.critTag);
       if (events.includes('weak')) tags.push(TEXT.weakTag);
       if (events.includes('heal')) tags.push(TEXT.healTag);
@@ -1823,8 +1985,7 @@ export function openBattle(monsterId, profile, options = {}) {
         if (battleFinished) {
           transitionToResultScreen();
         } else {
-          buildNextQuestion();
-          renderTurnContent();
+          startNextTurn();
         }
       } catch (err) {
         toast(err?.message || TEXT.questionError);
@@ -2293,6 +2454,135 @@ export function openBattle(monsterId, profile, options = {}) {
     });
   }
 
+  function renderSkillMenu() {
+    const questionArea = container.querySelector('#kr-battle-question-area');
+    const dodgeArea = container.querySelector('#kr-battle-dodge-area');
+    const feedbackArea = container.querySelector('#kr-battle-feedback');
+    const retreatBar = container.querySelector('#kr-retreat-confirm');
+    const retreatOk = container.querySelector('#kr-retreat-ok');
+    if (!questionArea) return;
+
+    isSkillMenuPhase = true;
+    currentQuestion = null;
+    currentCard = null;
+    isResolved = false;
+    hintLevel = 0;
+    selectedSkillIndex = 0;
+    confirmRetreat = false;
+    retreatArmedAt = 0;
+
+    questionArea.hidden = false;
+    if (dodgeArea) {
+      dodgeArea.textContent = '';
+      dodgeArea.hidden = true;
+    }
+    if (feedbackArea) {
+      feedbackArea.textContent = '';
+      feedbackArea.hidden = true;
+    }
+    if (retreatBar) retreatBar.hidden = true;
+    if (retreatOk) retreatOk.disabled = true;
+
+    renderHintBox();
+    syncStageHud();
+    syncHintButton();
+
+    questionArea.textContent = '';
+
+    const header = el('div', 'dq-panel-header');
+    header.appendChild(el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillMenuTitle}」`));
+    header.appendChild(el('span', 'dq-panel-box', TEXT.skillMenuHint));
+    questionArea.appendChild(header);
+
+    const grid = el('div', 'battle-skill-grid');
+    grid.id = 'kr-battle-skill-grid';
+
+    const cfg = currentQuestionConfig(monster, battleState);
+    const activeWeakType = monster.isBoss
+      ? monster.phases?.[battleState.phase]?.weakTo || null
+      : monster.weakTo || null;
+
+    BATTLE_SKILLS.forEach((skillDef, idx) => {
+      const isWeakMatch = Boolean(activeWeakType && activeWeakType === skillDef.questionType);
+      const btn = el(
+        'button',
+        `battle-skill-btn${idx === 0 ? ' is-selected' : ''}${skillDef.skillMult > 1 ? ' is-power' : ''}`,
+      );
+      btn.type = 'button';
+      btn.dataset.skillIndex = String(idx);
+      btn.dataset.skillId = skillDef.id;
+
+      const cursorEl = el('span', 'option-cursor', '▶');
+      cursorEl.setAttribute('aria-hidden', 'true');
+      btn.appendChild(cursorEl);
+      btn.appendChild(el('span', 'option-key', String(idx + 1)));
+
+      const textCol = el('span', 'skill-btn-body');
+      const nameRow = el('span', 'skill-btn-name-row');
+      nameRow.appendChild(el('span', 'skill-btn-name', skillDef.name));
+      if (isWeakMatch) {
+        nameRow.appendChild(el('span', 'skill-weak-badge', '弱點'));
+      }
+      textCol.appendChild(nameRow);
+      textCol.appendChild(el('span', 'skill-btn-desc', skillDef.desc));
+      btn.appendChild(textCol);
+
+      btn.addEventListener('mouseenter', () => {
+        if (isSkillMenuPhase && !btn.disabled) setSelectedSkill(idx);
+      });
+      btn.addEventListener('focus', () => {
+        if (isSkillMenuPhase && !btn.disabled) setSelectedSkill(idx);
+      });
+      btn.addEventListener('click', () => {
+        if (!isSkillMenuPhase || isAnimating || performance.now() < inputUnlockedAt) return;
+        setSelectedSkill(idx);
+        audio.sfx('click');
+        isSkillMenuPhase = false;
+        activeSkill = skillDef;
+        try {
+          buildNextQuestion(skillDef.questionType);
+          renderTurnContent();
+        } catch (err) {
+          toast(err?.message || TEXT.questionError);
+          closeOverlay('error');
+        }
+      });
+
+      grid.appendChild(btn);
+    });
+
+    questionArea.appendChild(grid);
+    inputUnlockedAt = performance.now() + 140;
+
+    updateDebugBattleHook({
+      getState: () => ({ ...battleState }),
+      getQuestion: () => null,
+      getCard: () => null,
+      getDodge: () => null,
+      getMonster: () => ({ ...monster }),
+      getArena: () => arenaHandle,
+      getSkill: () => (activeSkill ? { ...activeSkill } : null),
+      isSkillMenu: () => isSkillMenuPhase,
+    });
+  }
+
+  function startNextTurn() {
+    const cfg = currentQuestionConfig(monster, battleState);
+    if (cfg.questionType === 'talk') {
+      isSkillMenuPhase = false;
+      activeSkill = {
+        id: 'talk',
+        name: TEXT.skillTalk,
+        questionType: 'talk',
+        skillMult: 1,
+      };
+      buildNextQuestion('talk');
+      renderTurnContent();
+      return;
+    }
+    renderSkillMenu();
+  }
+
   function renderTurnContent() {
     const questionArea = container.querySelector('#kr-battle-question-area');
     const dodgeArea = container.querySelector('#kr-battle-dodge-area');
@@ -2358,6 +2648,133 @@ export function openBattle(monsterId, profile, options = {}) {
       timerFill.style.width = '100%';
       timerTrack.appendChild(timerFill);
       questionArea.appendChild(timerTrack);
+
+      const grid = el('div', 'battle-options-grid');
+      currentQuestion.options.forEach((opt, idx) => {
+        const btn = el('button', `battle-option-btn is-spell-cmd${idx === 0 ? ' is-selected' : ''}`);
+        btn.type = 'button';
+        btn.dataset.optionIndex = String(idx);
+        btn.dataset.optionValue = opt;
+
+        const cursorEl = el('span', 'option-cursor', '▶');
+        cursorEl.setAttribute('aria-hidden', 'true');
+        btn.appendChild(cursorEl);
+        btn.appendChild(el('span', 'option-key', String(idx + 1)));
+        btn.appendChild(el('span', 'option-text', opt));
+
+        btn.addEventListener('mouseenter', () => {
+          if (!isResolved && !btn.disabled) setSelectedOption(idx);
+        });
+        btn.addEventListener('focus', () => {
+          if (!isResolved && !btn.disabled) setSelectedOption(idx);
+        });
+        btn.addEventListener('click', () => {
+          if (isResolved || performance.now() < inputUnlockedAt) return;
+          setSelectedOption(idx);
+          const isCorrect = isAnswerCorrect(currentQuestion, opt);
+          handleSubmission(isCorrect, opt);
+        });
+
+        grid.appendChild(btn);
+      });
+      questionArea.appendChild(grid);
+    } else if (currentQuestion.type === 'spell') {
+      const panelHeader = el('div', 'dq-panel-header');
+      const titleWrap = el('div', 'dq-panel-title-wrap');
+      titleWrap.appendChild(
+        el(
+          'div',
+          'dq-panel-title kr-dq-title',
+          `「${TEXT.skillSpellSlash} · ${currentQuestion.prompt}」`,
+        ),
+      );
+      if (cardBox) {
+        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+      }
+      panelHeader.appendChild(titleWrap);
+      panelHeader.appendChild(el('span', 'battle-crit-badge', TEXT.skillSpellTag));
+      questionArea.appendChild(panelHeader);
+
+      const spellForm = el('form', 'battle-spell-form');
+      const spellInput = el('input', 'battle-spell-input');
+      spellInput.type = 'text';
+      spellInput.id = 'kr-spell-input';
+      spellInput.autocomplete = 'off';
+      spellInput.autocapitalize = 'none';
+      spellInput.spellcheck = false;
+      spellInput.placeholder = TEXT.spellPlaceholder;
+      spellInput.setAttribute('aria-label', TEXT.spellPlaceholder);
+
+      const spellSubmit = el('button', 'btn-primary battle-spell-submit', TEXT.spellSubmit);
+      spellSubmit.type = 'submit';
+      spellSubmit.id = 'kr-spell-submit';
+
+      spellForm.appendChild(spellInput);
+      spellForm.appendChild(spellSubmit);
+      questionArea.appendChild(spellForm);
+
+      spellForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        if (isResolved || performance.now() < inputUnlockedAt) return;
+        const val = spellInput.value.trim();
+        if (!val) return;
+        const isCorrect = isAnswerCorrect(currentQuestion, val);
+        handleSubmission(isCorrect, val);
+      });
+
+      schedule(() => {
+        if (!closed && !isResolved) {
+          spellInput.focus();
+        }
+      }, 40);
+    } else if (currentQuestion.type === 'listen') {
+      const panelHeader = el('div', 'dq-panel-header');
+      const titleWrap = el('div', 'dq-panel-title-wrap');
+      titleWrap.appendChild(
+        el(
+          'div',
+          'dq-panel-title kr-dq-title',
+          `「${TEXT.skillListen} · ${TEXT.listenHeaderSub}」`,
+        ),
+      );
+      if (cardBox) {
+        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+      }
+      panelHeader.appendChild(titleWrap);
+
+      const timerRight = el('span', 'battle-timer-right');
+      const critBadge = el('span', 'battle-crit-badge', TEXT.critWindow);
+      critBadge.id = 'kr-timer-crit';
+      const timerLabel = el(
+        'span',
+        'battle-timer-label',
+        `${(currentTimeLimitMs / 1000).toFixed(1)}${TEXT.timeSuffix}`,
+      );
+      timerLabel.id = 'kr-timer-label';
+      timerRight.appendChild(critBadge);
+      timerRight.appendChild(timerLabel);
+      panelHeader.appendChild(timerRight);
+      questionArea.appendChild(panelHeader);
+
+      const timerTrack = el('div', 'battle-timer-track');
+      const timerFill = el('div', 'battle-timer-fill is-crit');
+      timerFill.id = 'kr-timer-fill';
+      timerFill.style.width = '100%';
+      timerTrack.appendChild(timerFill);
+      questionArea.appendChild(timerTrack);
+
+      const listenBar = el('div', 'battle-listen-bar');
+      const replayBtn = el('button', 'btn-secondary battle-listen-replay', `🔊 ${TEXT.listenReplay}`);
+      replayBtn.type = 'button';
+      replayBtn.id = 'kr-listen-replay';
+      replayBtn.addEventListener('click', () => {
+        speak(currentQuestion.prompt);
+      });
+      listenBar.appendChild(replayBtn);
+      questionArea.appendChild(listenBar);
+
+      // Speak the target word automatically when entering a listen turn
+      speak(currentQuestion.prompt);
 
       const grid = el('div', 'battle-options-grid');
       currentQuestion.options.forEach((opt, idx) => {
@@ -2678,8 +3095,7 @@ export function openBattle(monsterId, profile, options = {}) {
       load2dFallbackArt();
     }
     attachKeyListener();
-    buildNextQuestion();
-    renderTurnContent();
+    startNextTurn();
   } catch (err) {
     toast(err?.message || TEXT.questionError);
     closeOverlay('error');

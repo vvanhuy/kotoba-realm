@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   makeMeaningQuestion,
+  makeSpellQuestion,
+  makeListenQuestion,
   makeOrderQuestion,
   isOrderCorrect,
+  isSpellCorrect,
   isAnswerCorrect,
   makeTalkQuestion,
   pickQuestionCard,
@@ -207,4 +210,38 @@ test('judgeDodge evaluates boolean answer and 3000ms time limit accurately', () 
   assert.deepEqual(judgeDodge(null, true, 3000, 3000), { dodged: false, reason: 'timeout' });
   assert.deepEqual(judgeDodge(undefined, false, 1000, 3000), { dodged: false, reason: 'timeout' });
   assert.deepEqual(judgeDodge(true, true, -5, 3000), { dodged: false, reason: 'timeout' });
+});
+
+test('B4 spell question and isSpellCorrect match case-insensitively with trim', () => {
+  const target = WORDS.find((w) => w.id === 'w001');
+  const q = makeSpellQuestion(target);
+  assert.equal(q.type, 'spell');
+  assert.equal(q.prompt, target.zh);
+  assert.equal(q.answer, target.word);
+  assert.equal(q.cardId, target.id);
+
+  assert.equal(isSpellCorrect(target.word, target.word), true);
+  assert.equal(isSpellCorrect(`  ${target.word.toUpperCase()}  `, target.word), true);
+  assert.equal(isSpellCorrect(`${target.word}s`, target.word), false);
+  assert.equal(isSpellCorrect('   ', target.word), false);
+  assert.equal(isSpellCorrect(null, target.word), false);
+
+  assert.equal(isAnswerCorrect(q, `  ${target.word.toUpperCase()} `), true);
+  assert.equal(isAnswerCorrect(q, 'wrongword'), false);
+});
+
+test('B4 listen question builds 4 distinct zh options containing the answer', () => {
+  const rng = makeSeqRng([0.19, 0.53, 0.81, 0.37, 0.64]);
+  const target = WORDS.find((w) => w.id === 'w001');
+  const q = makeListenQuestion(target, WORDS, rng);
+
+  assert.equal(q.type, 'listen');
+  assert.equal(q.prompt, target.word);
+  assert.equal(q.answer, target.zh);
+  assert.equal(q.cardId, target.id);
+  assert.equal(q.options.length, 4);
+  assert.equal(new Set(q.options).size, 4);
+  assert.ok(q.options.includes(target.zh));
+  assert.equal(isAnswerCorrect(q, target.zh), true);
+  assert.equal(isAnswerCorrect(q, '肯定不是正確意思'), false);
 });

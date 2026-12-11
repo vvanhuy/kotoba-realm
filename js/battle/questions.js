@@ -67,6 +67,41 @@ export function makeMeaningQuestion(card, pool, rng = Math.random) {
   };
 }
 
+export function makeSpellQuestion(card) {
+  if (!card || card.pos === 'phrase' || typeof card.word !== 'string' || !card.word.trim()) {
+    throw new Error('題目單字不可為空或片語');
+  }
+  return {
+    type: 'spell',
+    prompt: card.zh,
+    answer: card.word.trim(),
+    cardId: card.id,
+  };
+}
+
+export function isSpellCorrect(given, expected) {
+  if (typeof given !== 'string' || typeof expected !== 'string') return false;
+  const cleanGiven = given.trim().toLowerCase();
+  const cleanExpected = expected.trim().toLowerCase();
+  if (!cleanGiven || !cleanExpected) return false;
+  return cleanGiven === cleanExpected;
+}
+
+export function makeListenQuestion(card, pool, rng = Math.random) {
+  if (!card || card.pos === 'phrase') {
+    throw new Error('題目單字不可為空或片語');
+  }
+  const distractors = pickDistractors(card, 3, pool, rng);
+  const options = shuffle([card.zh, ...distractors.map((d) => d.zh)], rng);
+  return {
+    type: 'listen',
+    prompt: card.word,
+    options,
+    answer: card.zh,
+    cardId: card.id,
+  };
+}
+
 export function makeOrderQuestion(card, rng = Math.random) {
   if (!card || card.pos === 'phrase' || typeof card.example !== 'string' || !card.example.trim()) {
     throw new Error('缺少可用於重組的例句');
@@ -138,7 +173,11 @@ export function isAnswerCorrect(question, given) {
     return false;
   }
 
-  if (question.type === 'meaning' || question.type === 'talk') {
+  if (question.type === 'spell') {
+    return isSpellCorrect(given, question.answer);
+  }
+
+  if (question.type === 'meaning' || question.type === 'talk' || question.type === 'listen') {
     if (typeof given !== 'string' || typeof question.answer !== 'string') {
       return false;
     }
