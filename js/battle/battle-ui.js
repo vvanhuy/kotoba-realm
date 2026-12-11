@@ -2377,6 +2377,9 @@ export function openBattle(monsterId, profile, options = {}) {
         handleSubmission(isCorrect, givenSentence);
       });
     } else {
+      if (arenaHandle && monster.id === 'boss1') {
+        arenaHandle.monsterAnim('wave').catch(() => {});
+      }
       const talkHeader = el('div', 'dq-panel-header');
       talkHeader.appendChild(
         el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillTalk} · ${TEXT.talkHeaderSub}」`),

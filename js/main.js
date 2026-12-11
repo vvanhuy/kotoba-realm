@@ -17,7 +17,7 @@ import { esc, toast } from './core/ui.js';
 import { openGrimoire } from './screens/grimoire.js';
 import { openStatus } from './screens/status.js';
 import { mountTitle, renderChibiSvg } from './screens/title.js';
-import { getPreloadedHeroVrm, preloadHeroVrm } from './three-d/arena.js';
+import { getPreloadedHeroVrm, preloadBattleModels, preloadHeroVrm } from './three-d/arena.js';
 import { createRenderPauseState } from './three-d/arena-math.js';
 import {
   disposeWorld,
@@ -527,8 +527,8 @@ function enterWorld(profile) {
     resumeWorld();
   }
 
-  // Preload & warm-compile hero VRM once in the background when entering the village
-  preloadHeroVrm();
+  // Preload & warm-compile hero VRM and battle monster GLBs once in the background
+  preloadBattleModels();
 
   if (!unsubscribeInteract) {
     unsubscribeInteract = onInteract(handleWorldInteract);

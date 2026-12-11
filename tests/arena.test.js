@@ -6,9 +6,12 @@ import {
   MONSTER_ANIM_NAMES,
   buildTurnSequence,
   computeArenaCamera,
+  computeNormalizedModelScale,
   ndcToContainerPx,
+  resolveMonsterClipName,
   sampleCameraShake,
   sampleDodgeRing,
+  sampleGolemParts,
   sampleHealParticle,
   sampleMonsterIdle,
   sampleMonsterAnim,
@@ -333,4 +336,75 @@ test('sampleDodgeRing shrinks over [0, 1] and stays non-flashing when reducedMot
   );
   assert.equal(new Set(rmSamples).size, 1);
   assert.equal(rmSamples[0], 0.8);
+});
+
+test('B6 resolveMonsterClipName maps boss1 and slime GLB clip names with fallbacks', () => {
+  const bossClips = [
+    'CharacterArmature|Death',
+    'CharacterArmature|Duck',
+    'CharacterArmature|HitReact',
+    'CharacterArmature|Idle',
+    'CharacterArmature|Punch',
+    'CharacterArmature|Wave',
+    'CharacterArmature|Weapon',
+  ];
+  assert.equal(resolveMonsterClipName(bossClips, 'idle'), 'CharacterArmature|Idle');
+  assert.equal(resolveMonsterClipName(bossClips, 'attack'), 'CharacterArmature|Weapon');
+  assert.equal(resolveMonsterClipName(bossClips, 'hit'), 'CharacterArmature|HitReact');
+  assert.equal(resolveMonsterClipName(bossClips, 'die'), 'CharacterArmature|Death');
+  assert.equal(resolveMonsterClipName(bossClips, 'windup'), 'CharacterArmature|Duck');
+  assert.equal(resolveMonsterClipName(bossClips, 'wave'), 'CharacterArmature|Wave');
+
+  // Fallback attack -> Punch when Weapon is absent
+  const noWeapon = bossClips.filter((c) => !c.endsWith('Weapon'));
+  assert.equal(resolveMonsterClipName(noWeapon, 'attack'), 'CharacterArmature|Punch');
+
+  // Slime GLB clip names (note Quaternius spelling HitRecieve & Bite_Front)
+  const slimeClips = [
+    'CharacterArmature|Bite_Front',
+    'CharacterArmature|Death',
+    'CharacterArmature|HitRecieve',
+    'CharacterArmature|Idle',
+  ];
+  assert.equal(resolveMonsterClipName(slimeClips, 'idle'), 'CharacterArmature|Idle');
+  assert.equal(resolveMonsterClipName(slimeClips, 'attack'), 'CharacterArmature|Bite_Front');
+  assert.equal(resolveMonsterClipName(slimeClips, 'hit'), 'CharacterArmature|HitRecieve');
+  assert.equal(resolveMonsterClipName(slimeClips, 'die'), 'CharacterArmature|Death');
+  assert.equal(resolveMonsterClipName(slimeClips, 'windup'), 'CharacterArmature|Idle');
+});
+
+test('B6 computeNormalizedModelScale targets ~1.2x hero height for boss1 safely', () => {
+  const targetBossH = ARENA_CONFIG.hero.approxHeight * 1.2;
+  const scale = computeNormalizedModelScale(3.0, targetBossH);
+  assert.ok(Math.abs(scale * 3.0 - targetBossH) < 0.001);
+  assert.equal(computeNormalizedModelScale(0, targetBossH), 1);
+  assert.equal(computeNormalizedModelScale(-2, targetBossH), 1);
+});
+
+test('B6 sampleGolemParts animates idle float, hit explode/reassemble, attack arm swing, and die scatter', () => {
+  // Idle floats gently
+  const i0 = sampleGolemParts('idle', 0, 0);
+  const i1 = sampleGolemParts('idle', 0, 0.7);
+  assert.notEqual(i0.torso.y, i1.torso.y);
+  assert.equal(i0.opacity, 1);
+
+  // Hit separates blocks outward around ~0.15s (progress ~0.33 of 0.45s) and reassembles at t=1
+  const hMid = sampleGolemParts('hit', 0.33, 0);
+  const hEnd = sampleGolemParts('hit', 1, 0);
+  assert.ok(Math.abs(hMid.leftArm.x) > 0.15 && Math.abs(hMid.rightArm.x) > 0.15);
+  assert.ok(hMid.head.y > 0.12);
+  assert.equal(hEnd.leftArm.x, 0);
+  assert.equal(hEnd.head.y, 0);
+  assert.equal(hEnd.opacity, 1);
+
+  // Attack swings arms dramatically
+  const atkPeak = sampleGolemParts('attack', 0.45, 0);
+  assert.ok(Math.abs(atkPeak.rightArm.rotX) > 0.6 || Math.abs(atkPeak.leftArm.rotX) > 0.6);
+
+  // Die scatters blocks downward/outward and fades to opacity 0
+  const dieMid = sampleGolemParts('die', 0.5, 0);
+  const dieEnd = sampleGolemParts('die', 1, 0);
+  assert.ok(Math.hypot(dieMid.leftArm.x, dieMid.leftArm.z) > 0.2);
+  assert.ok(dieEnd.head.y < 0);
+  assert.ok(dieEnd.opacity === 0);
 });

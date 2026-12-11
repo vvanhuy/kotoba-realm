@@ -35,8 +35,8 @@ export const ARENA_CONFIG = {
     // Village slime raw height is ~1.42m; 0.72 yields ~1.02m (~0.6x hero visual height).
     slimeRawHeight: 1.42,
     slimeScale: 0.72,
-    golemHeight: 1.55,
-    bossHeight: 1.95,
+    golemHeight: 1.72,
+    bossHeight: 2.23,
   },
   camera: {
     fov: 36,
@@ -346,6 +346,13 @@ export function createMonsterAnimController(monsterId = 'slime') {
     get current() {
       return active ? active.name : 'idle';
     },
+    get progress() {
+      if (!active) return defeated ? 1 : 0;
+      return clamp01(active.elapsed / Math.max(0.001, active.duration));
+    },
+    get idleElapsed() {
+      return idleElapsed;
+    },
     get isDefeated() {
       return defeated;
     },
@@ -602,5 +609,192 @@ export function ndcToContainerPx(ndcX, ndcY, width, height, padX = 28, padY = 24
     x: Math.max(mx, Math.min(safeW - mx, rawX)),
     y: Math.max(my, Math.min(safeH - my, rawY)),
   };
+}
+
+// --- B6: GLB clip resolution, normalized model scaling, and procedural Golem part animation ---
+
+const CLIP_CANDIDATES = {
+  idle: ['Idle'],
+  attack: ['Weapon', 'Bite_Front', 'Punch'],
+  hit: ['HitReact', 'HitRecieve', 'HitReceive'],
+  die: ['Death'],
+  windup: ['Duck', 'Idle'],
+  wave: ['Wave', 'Yes', 'Idle'],
+};
+
+/**
+ * Pure clip-name resolver for Quaternius GLB monsters (e.g. "CharacterArmature|Idle").
+ * Matches by exact suffix after '|' or exact clip name, respecting priority fallbacks.
+ */
+export function resolveMonsterClipName(clipNames = [], actionName = 'idle') {
+  if (!Array.isArray(clipNames) || clipNames.length === 0) return null;
+  const candidates = CLIP_CANDIDATES[actionName] || [actionName];
+
+  const normalized = clipNames.map((raw) => {
+    const str = String(raw || '');
+    const pipeIdx = str.lastIndexOf('|');
+    const shortName = pipeIdx >= 0 ? str.slice(pipeIdx + 1) : str;
+    return { raw: str, shortLower: shortName.toLowerCase(), fullLower: str.toLowerCase() };
+  });
+
+  for (const cand of candidates) {
+    const target = String(cand).toLowerCase();
+    const exact = normalized.find((c) => c.shortLower === target || c.fullLower === target);
+    if (exact) return exact.raw;
+  }
+
+  for (const cand of candidates) {
+    const target = String(cand).toLowerCase();
+    const partial = normalized.find((c) => c.shortLower.includes(target));
+    if (partial) return partial.raw;
+  }
+
+  return null;
+}
+
+/**
+ * Compute uniform scale factor to fit a model's measured bounding-box height to targetHeight.
+ */
+export function computeNormalizedModelScale(rawHeight, targetHeight) {
+  if (!Number.isFinite(rawHeight) || rawHeight <= 0.001) return 1;
+  if (!Number.isFinite(targetHeight) || targetHeight <= 0.001) return 1;
+  return targetHeight / rawHeight;
+}
+
+function zeroPart() {
+  return { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0 };
+}
+
+/**
+ * Pure procedural part-level animation sampler for the low-poly stone Golem ('golem').
+ * - idle: gentle floating bob + breathing rune glow
+ * - hit: stone parts separate outward around ~0.15s (t ~ 0.33) and reassemble cleanly at t = 1
+ * - attack: swings both heavy stone arms overhead and forward toward hero
+ * - windup: pulls arms back and intensifies rune glow
+ * - die: blocks scatter outward/downward onto the grass and fade opacity to 0
+ */
+export function sampleGolemParts(animName = 'idle', progress = 0, elapsedSec = 0) {
+  const t = clamp01(progress);
+  const sec = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+
+  const torso = zeroPart();
+  const head = zeroPart();
+  const leftArm = zeroPart();
+  const rightArm = zeroPart();
+  const leftLeg = zeroPart();
+  const rightLeg = zeroPart();
+  let runeIntensity = 0.85;
+  let opacity = 1;
+
+  if (animName === 'idle') {
+    const bob = Math.sin(sec * Math.PI * 0.9);
+    const armBob = Math.sin(sec * Math.PI * 0.9 - 0.6);
+    torso.y = bob * 0.055;
+    head.y = bob * 0.075;
+    head.rotY = Math.sin(sec * Math.PI * 0.45) * 0.08;
+    leftArm.y = armBob * 0.07;
+    rightArm.y = -armBob * 0.07;
+    leftArm.rotZ = 0.05 + bob * 0.04;
+    rightArm.rotZ = -0.05 - bob * 0.04;
+    runeIntensity = 0.78 + Math.sin(sec * Math.PI * 1.3) * 0.22;
+    return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+  }
+
+  if (animName === 'hit') {
+    if (t <= 0 || t >= 1) {
+      return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+    }
+    // Sharp outward burst peaking around t ~ 0.33 (~0.15s of 0.45s), then snapping back together
+    const burst = phaseCurve(t, { attack: 0.28, hold: 0.1, release: 0.62 });
+    torso.z = -0.08 * burst;
+    torso.rotX = -0.14 * burst;
+    head.y = 0.24 * burst;
+    head.rotZ = 0.22 * burst;
+    leftArm.x = -0.32 * burst;
+    leftArm.y = 0.1 * burst;
+    leftArm.rotZ = 0.42 * burst;
+    rightArm.x = 0.32 * burst;
+    rightArm.y = 0.1 * burst;
+    rightArm.rotZ = -0.42 * burst;
+    leftLeg.x = -0.12 * burst;
+    rightLeg.x = 0.12 * burst;
+    runeIntensity = 1.6 * burst + 0.6;
+    return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+  }
+
+  if (animName === 'attack') {
+    if (t <= 0 || t >= 1) {
+      return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+    }
+    let swing = 0;
+    if (t < 0.28) {
+      // Raise arms back
+      swing = -easeOutCubic(t / 0.28) * 1.15;
+    } else if (t < 0.56) {
+      // Smash forward
+      swing = lerp(-1.15, 1.35, easeOutCubic((t - 0.28) / 0.28));
+    } else {
+      // Return to rest
+      swing = lerp(1.35, 0, easeInOutCubic((t - 0.56) / 0.44));
+    }
+    torso.rotX = swing * 0.22;
+    head.rotX = swing * 0.12;
+    leftArm.rotX = swing * 0.85;
+    rightArm.rotX = swing * 1.05;
+    leftArm.z = Math.max(0, swing) * 0.22;
+    rightArm.z = Math.max(0, swing) * 0.28;
+    runeIntensity = 0.95 + Math.abs(swing) * 0.45;
+    return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+  }
+
+  if (animName === 'windup') {
+    const ramp = easeOutCubic(Math.min(1, t / 0.2));
+    const tremor = Math.sin(t * Math.PI * 16) * 0.025 * ramp;
+    torso.y = -0.06 * ramp;
+    leftArm.rotX = -0.75 * ramp;
+    rightArm.rotX = -0.75 * ramp;
+    leftArm.x = tremor;
+    rightArm.x = -tremor;
+    runeIntensity = 1.0 + 0.8 * ramp;
+    return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+  }
+
+  if (animName === 'die') {
+    const fall = easeOutCubic(t);
+    const drop = t * t;
+    torso.y = -0.42 * drop;
+    torso.rotX = 0.65 * fall;
+    torso.rotZ = 0.32 * fall;
+
+    head.x = 0.24 * fall;
+    head.y = -0.82 * drop + Math.sin(t * Math.PI) * 0.22;
+    head.z = 0.36 * fall;
+    head.rotX = 1.4 * fall;
+    head.rotZ = -0.9 * fall;
+
+    leftArm.x = -0.78 * fall;
+    leftArm.y = -0.68 * drop + Math.sin(t * Math.PI) * 0.14;
+    leftArm.z = 0.28 * fall;
+    leftArm.rotZ = 1.35 * fall;
+
+    rightArm.x = 0.82 * fall;
+    rightArm.y = -0.66 * drop + Math.sin(t * Math.PI) * 0.16;
+    rightArm.z = -0.24 * fall;
+    rightArm.rotZ = -1.4 * fall;
+
+    leftLeg.x = -0.34 * fall;
+    leftLeg.y = -0.18 * drop;
+    leftLeg.rotZ = 0.7 * fall;
+
+    rightLeg.x = 0.38 * fall;
+    rightLeg.y = -0.18 * drop;
+    rightLeg.rotZ = -0.75 * fall;
+
+    runeIntensity = Math.max(0, 0.9 * (1 - fall));
+    opacity = clamp01(1 - easeInOutSine(Math.max(0, (t - 0.15) / 0.85)));
+    return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
+  }
+
+  return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
 }
 

@@ -16,26 +16,38 @@ import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
   computeArenaCamera,
+  computeNormalizedModelScale,
   createMonsterAnimController,
   ndcToContainerPx,
+  resolveMonsterClipName,
   sampleCameraShake,
   sampleDodgeRing,
+  sampleGolemParts,
   sampleHealParticle,
   sampleProjectileArc,
 } from './arena-math.js';
 import { createHeroAnimator } from './hero-animator.js';
 
 const DEFAULT_HERO_VRM_URL = './assets/models/hero.vrm';
+const DEFAULT_BOSS_GLB_URL = './assets/models/monsters/boss1.glb';
+const DEFAULT_SLIME_GLB_URL = './assets/models/monsters/slime.glb';
 const OUTLINE_COLOR = 0x101626;
 const FLASH_COLOR = new THREE.Color(0xffffff);
+const BOSS_PURPLE_TINT = new THREE.Color('#5a2a7a');
+const BOSS_EYE_EMISSIVE = new THREE.Color('#a78bfa');
+const SLIME_BLUE_TINT = new THREE.Color('#38bdf8');
+const GOLEM_RUNE_COLOR = '#2ec4b6';
 
-// Shared battle renderer & cached hero VRM so shaders stay compiled across battles
+// Shared battle renderer & cached hero/monster models so shaders stay compiled across battles
 // and the app keeps at most 2 WebGL contexts (village + battle).
 let sharedRenderer = null;
 let sharedCanvas = null;
 let heroPreloadPromise = null;
 let preloadedHeroVrm = null;
 let heroPreloadFailed = false;
+const preloadedMonsterGlbs = new Map();
+const monsterGlbPromises = new Map();
+const monsterGlbFailed = new Set();
 
 function getOrCreateArenaRenderer() {
   if (sharedRenderer && sharedCanvas) {
@@ -216,28 +228,392 @@ function buildPlaceholderBlock({ width, height, depth, bodyColor, accentColor, l
   return { group, extraTextures: [texture] };
 }
 
+function buildGolemMesh() {
+  const root = new THREE.Group();
+  const outlineMat = new THREE.MeshBasicMaterial({
+    color: OUTLINE_COLOR,
+    side: THREE.BackSide,
+  });
+  const runeMats = [];
+
+  const addOutlined = (parent, geo, color, extra = {}) => {
+    const mesh = makeToonMesh(geo, color, { outlineMaterial: outlineMat, ...extra });
+    mesh.traverse((o) => {
+      if (o.material === outlineMat) o.userData.ownedOutline = true;
+    });
+    parent.add(mesh);
+    return mesh;
+  };
+
+  const makeRuneMat = (intensity = 0.95) => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: GOLEM_RUNE_COLOR,
+      emissive: new THREE.Color(GOLEM_RUNE_COLOR),
+      emissiveIntensity: intensity,
+      roughness: 0.3,
+      metalness: 0.1,
+    });
+    runeMats.push(mat);
+    return mat;
+  };
+
+  // Torso (faceted stone block + armored shoulders + glowing teal rune sigil on chest)
+  const torso = new THREE.Group();
+  const torsoBase = { x: 0, y: 0.94, z: 0 };
+  torso.position.set(torsoBase.x, torsoBase.y, torsoBase.z);
+
+  addOutlined(torso, new THREE.BoxGeometry(0.84, 0.72, 0.56), '#586475');
+  const waist = addOutlined(torso, new THREE.BoxGeometry(0.62, 0.24, 0.44), '#475569');
+  waist.position.y = -0.38;
+
+  const shoulderL = addOutlined(torso, new THREE.DodecahedronGeometry(0.24, 0), '#6c7a8e');
+  shoulderL.position.set(-0.48, 0.28, 0);
+  shoulderL.scale.set(1.15, 0.85, 1.0);
+
+  const shoulderR = addOutlined(torso, new THREE.DodecahedronGeometry(0.24, 0), '#6c7a8e');
+  shoulderR.position.set(0.48, 0.28, 0);
+  shoulderR.scale.set(1.15, 0.85, 1.0);
+
+  // Chest teal rune core + carved cross bars
+  const chestRuneMat = makeRuneMat(1.0);
+  const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), chestRuneMat);
+  chestCore.position.set(0, 0.04, 0.28);
+  chestCore.scale.set(1.0, 1.35, 0.45);
+  torso.add(chestCore);
+
+  const runeBarH = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.055, 0.04), chestRuneMat);
+  runeBarH.position.set(0, 0.04, 0.29);
+  torso.add(runeBarH);
+
+  const runeBarV = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.4, 0.04), chestRuneMat);
+  runeBarV.position.set(0, 0.04, 0.29);
+  torso.add(runeBarV);
+
+  root.add(torso);
+
+  // Head (angular stone monolith + brow ridge + glowing teal eyes)
+  const head = new THREE.Group();
+  const headBase = { x: 0, y: 1.54, z: 0.04 };
+  head.position.set(headBase.x, headBase.y, headBase.z);
+
+  addOutlined(head, new THREE.BoxGeometry(0.46, 0.42, 0.44), '#64748b');
+  const crownRock = addOutlined(head, new THREE.OctahedronGeometry(0.18, 0), '#4b5563');
+  crownRock.position.set(0, 0.24, -0.02);
+  crownRock.scale.set(1.25, 0.7, 1.1);
+
+  const eyeMat = makeRuneMat(1.25);
+  const eyeGeo = new THREE.BoxGeometry(0.11, 0.055, 0.05);
+  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeL.position.set(-0.11, 0.03, 0.22);
+  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeR.position.set(0.11, 0.03, 0.22);
+  head.add(eyeL, eyeR);
+
+  root.add(head);
+
+  // Heavy low-poly stone arms (left & right)
+  const makeArm = (sideSign) => {
+    const arm = new THREE.Group();
+    const upper = addOutlined(arm, new THREE.BoxGeometry(0.28, 0.46, 0.28), '#586475');
+    upper.position.set(0, -0.18, 0);
+    const forearm = addOutlined(arm, new THREE.BoxGeometry(0.36, 0.5, 0.36), '#64748b');
+    forearm.position.set(sideSign * 0.04, -0.58, 0.06);
+    const wristRune = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.06, 0.38),
+      makeRuneMat(0.85),
+    );
+    wristRune.position.set(sideSign * 0.04, -0.44, 0.06);
+    arm.add(wristRune);
+    return arm;
+  };
+
+  const leftArm = makeArm(-1);
+  const leftArmBase = { x: -0.64, y: 1.24, z: 0.02 };
+  leftArm.position.set(leftArmBase.x, leftArmBase.y, leftArmBase.z);
+  root.add(leftArm);
+
+  const rightArm = makeArm(1);
+  const rightArmBase = { x: 0.64, y: 1.24, z: 0.02 };
+  rightArm.position.set(rightArmBase.x, rightArmBase.y, rightArmBase.z);
+  root.add(rightArm);
+
+  // Short sturdy stone legs
+  const makeLeg = () => {
+    const leg = new THREE.Group();
+    addOutlined(leg, new THREE.BoxGeometry(0.3, 0.44, 0.34), '#475569');
+    return leg;
+  };
+
+  const leftLeg = makeLeg();
+  const leftLegBase = { x: -0.24, y: 0.22, z: 0 };
+  leftLeg.position.set(leftLegBase.x, leftLegBase.y, leftLegBase.z);
+  root.add(leftLeg);
+
+  const rightLeg = makeLeg();
+  const rightLegBase = { x: 0.24, y: 0.22, z: 0 };
+  rightLeg.position.set(rightLegBase.x, rightLegBase.y, rightLegBase.z);
+  root.add(rightLeg);
+
+  return {
+    root,
+    golemRig: {
+      parts: { torso, head, leftArm, rightArm, leftLeg, rightLeg },
+      base: {
+        torso: torsoBase,
+        head: headBase,
+        leftArm: leftArmBase,
+        rightArm: rightArmBase,
+        leftLeg: leftLegBase,
+        rightLeg: rightLegBase,
+      },
+      runeMats,
+    },
+  };
+}
+
+function tintMonsterMaterials(monsterId, sceneObj) {
+  sceneObj.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    obj.frustumCulled = false;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      const name = String(mat.name || '');
+      if (monsterId === 'boss1') {
+        const isReddish =
+          name === 'Demon_Main' ||
+          (mat.color && mat.color.r > mat.color.g * 1.4 && mat.color.r > mat.color.b * 1.2);
+        if (isReddish && mat.color) {
+          mat.color.lerp(BOSS_PURPLE_TINT, 0.72);
+        } else if (name === 'Eye_White' && mat.emissive) {
+          mat.emissive.copy(BOSS_EYE_EMISSIVE);
+          mat.emissiveIntensity = 0.35;
+        }
+      } else if (monsterId === 'slime') {
+        const isGreenish =
+          name === 'Green_Main' ||
+          (mat.color && mat.color.g > mat.color.r * 1.25 && mat.color.g > mat.color.b * 1.15);
+        if (isGreenish && mat.color) {
+          mat.color.copy(SLIME_BLUE_TINT);
+        }
+      }
+    }
+  });
+}
+
+function collectMatRecords(root) {
+  const matRecords = [];
+  const seenMats = new Set();
+  root.traverse((obj) => {
+    if (!obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (seenMats.has(mat)) continue;
+      seenMats.add(mat);
+      matRecords.push({
+        mat,
+        baseTransparent: Boolean(mat.transparent),
+        baseOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
+        baseEmissive: mat.emissive ? mat.emissive.clone() : null,
+        baseEmissiveIntensity:
+          typeof mat.emissiveIntensity === 'number' ? mat.emissiveIntensity : 0,
+      });
+    }
+  });
+  return matRecords;
+}
+
+function createGlbMonsterController(cached) {
+  const mixer = new THREE.AnimationMixer(cached.scene);
+  const clipNames = cached.animations.map((c) => c.name);
+  const actions = {};
+  const actionKeys = ['idle', 'attack', 'hit', 'die', 'windup', 'wave'];
+
+  for (const key of actionKeys) {
+    const clipName = resolveMonsterClipName(clipNames, key);
+    if (!clipName) continue;
+    const clip = cached.animations.find((c) => c.name === clipName);
+    if (!clip) continue;
+    const action = mixer.clipAction(clip);
+    if (key === 'idle') {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+    } else if (key === 'windup') {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      if (clipName.toLowerCase().endsWith('idle')) {
+        action.timeScale = 0.45;
+      }
+    } else if (key === 'die') {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    } else {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+    }
+    actions[key] = { action, duration: Math.max(0.25, clip.duration || 0.6) };
+  }
+
+  let currentKey = 'idle';
+  let activePending = null; // { name, action, resolve, timerId }
+  let defeated = false;
+
+  function playIdle(fadeSec = 0.18) {
+    const idleEntry = actions.idle;
+    if (!idleEntry) return;
+    idleEntry.action.reset();
+    idleEntry.action.enabled = true;
+    idleEntry.action.setEffectiveWeight(1);
+    idleEntry.action.fadeIn(fadeSec).play();
+    currentKey = 'idle';
+  }
+
+  function clearPending(interrupted) {
+    if (!activePending) return;
+    const prev = activePending;
+    activePending = null;
+    if (prev.timerId) clearTimeout(prev.timerId);
+    prev.resolve({ name: prev.name, interrupted });
+  }
+
+  function onFinished(event) {
+    if (!activePending || event.action !== activePending.action) return;
+    const finished = activePending;
+    activePending = null;
+    if (finished.timerId) clearTimeout(finished.timerId);
+    if (finished.name === 'die') {
+      defeated = true;
+    } else {
+      playIdle(0.16);
+    }
+    finished.resolve({ name: finished.name, interrupted: false });
+  }
+
+  mixer.addEventListener('finished', onFinished);
+  playIdle(0);
+
+  function play(name) {
+    const entry = actions[name];
+    if (!entry) {
+      return Promise.resolve({ name, interrupted: false });
+    }
+
+    if (activePending) {
+      activePending.action.fadeOut(0.1);
+      clearPending(true);
+    } else if (actions.idle && actions.idle.action !== entry.action) {
+      actions.idle.action.fadeOut(0.12);
+    }
+
+    defeated = false;
+    currentKey = name;
+    entry.action.reset();
+    entry.action.enabled = true;
+    entry.action.setEffectiveWeight(1);
+    entry.action.fadeIn(0.1).play();
+
+    if (name === 'windup') {
+      // Looping telegraph until interrupted by attack or reset
+      return new Promise((resolve) => {
+        const timerId = setTimeout(() => {
+          if (activePending && activePending.action === entry.action) {
+            entry.action.fadeOut(0.12);
+            clearPending(false);
+            playIdle(0.14);
+          }
+        }, Math.round(ARENA_CONFIG.monsterAnim.windupDurationSec * 1000) + 120);
+        activePending = { name, action: entry.action, resolve, timerId };
+      });
+    }
+
+    return new Promise((resolve) => {
+      const safetyMs = Math.round(entry.duration * 1000) + 220;
+      const timerId = setTimeout(() => {
+        if (activePending && activePending.action === entry.action) {
+          const done = activePending;
+          activePending = null;
+          if (done.name === 'die') {
+            defeated = true;
+          } else {
+            playIdle(0.16);
+          }
+          done.resolve({ name: done.name, interrupted: false });
+        }
+      }, safetyMs);
+      activePending = { name, action: entry.action, resolve, timerId };
+    });
+  }
+
+  function update(dt) {
+    mixer.update(dt);
+  }
+
+  function reset() {
+    clearPending(true);
+    defeated = false;
+    mixer.stopAllAction();
+    playIdle(0);
+  }
+
+  function dispose() {
+    clearPending(true);
+    mixer.removeEventListener('finished', onFinished);
+    mixer.stopAllAction();
+    mixer.uncacheRoot(cached.scene);
+  }
+
+  return {
+    play,
+    update,
+    reset,
+    dispose,
+    get current() {
+      return currentKey;
+    },
+    get isDefeated() {
+      return defeated;
+    },
+  };
+}
+
 function buildMonsterVisual(monsterId) {
   const def = getMonster(monsterId);
   const label = def?.name || String(monsterId || '魔物');
   const root = new THREE.Group();
   let extraTextures = [];
+  let golemRig = null;
+  let glbCtrl = null;
+  let isCachedGlb = false;
 
-  if (monsterId === 'slime') {
+  const cachedGlb = preloadedMonsterGlbs.get(monsterId);
+
+  if (monsterId === 'boss1' && cachedGlb) {
+    if (cachedGlb.wrapper.parent) {
+      cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
+    }
+    cachedGlb.wrapper.position.set(0, 0, 0);
+    cachedGlb.wrapper.rotation.set(0, 0, 0);
+    cachedGlb.wrapper.scale.set(1, 1, 1);
+    cachedGlb.wrapper.visible = true;
+    root.add(cachedGlb.wrapper);
+    glbCtrl = createGlbMonsterController(cachedGlb);
+    isCachedGlb = true;
+  } else if (monsterId === 'slime' && cachedGlb) {
+    if (cachedGlb.wrapper.parent) {
+      cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
+    }
+    cachedGlb.wrapper.position.set(0, 0, 0);
+    cachedGlb.wrapper.rotation.set(0, 0, 0);
+    cachedGlb.wrapper.scale.set(1, 1, 1);
+    cachedGlb.wrapper.visible = true;
+    root.add(cachedGlb.wrapper);
+    glbCtrl = createGlbMonsterController(cachedGlb);
+    isCachedGlb = true;
+  } else if (monsterId === 'slime') {
     const slime = buildSlimeMesh('#38bdf8', { ownOutline: true });
     slime.scale.setScalar(ARENA_CONFIG.monster.slimeScale);
     root.add(slime);
   } else if (monsterId === 'golem') {
-    const built = buildPlaceholderBlock({
-      width: 1.05,
-      height: ARENA_CONFIG.monster.golemHeight,
-      depth: 0.95,
-      bodyColor: '#64748b',
-      accentColor: '#f59e0b',
-      label,
-      crown: false,
-    });
-    root.add(built.group);
-    extraTextures = built.extraTextures;
+    const built = buildGolemMesh();
+    root.add(built.root);
+    golemRig = built.golemRig;
   } else if (monsterId === 'boss1') {
     const built = buildPlaceholderBlock({
       width: 1.18,
@@ -264,26 +640,8 @@ function buildMonsterVisual(monsterId) {
     extraTextures = built.extraTextures;
   }
 
-  // Collect owned materials so monsterAnim can fade opacity & flash safely
-  const matRecords = [];
-  const seenMats = new Set();
-  root.traverse((obj) => {
-    if (!obj.material) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
-      if (seenMats.has(mat)) continue;
-      seenMats.add(mat);
-      matRecords.push({
-        mat,
-        baseTransparent: Boolean(mat.transparent),
-        baseOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
-        baseEmissive: mat.emissive ? mat.emissive.clone() : null,
-        baseEmissiveIntensity: typeof mat.emissiveIntensity === 'number' ? mat.emissiveIntensity : 0,
-      });
-    }
-  });
-
-  return { root, matRecords, extraTextures };
+  const matRecords = collectMatRecords(root);
+  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb };
 }
 
 function disposeObjectSubtree(root, extraTextures = []) {
@@ -393,6 +751,112 @@ export function isHeroVrmFailed() {
   return heroPreloadFailed;
 }
 
+/**
+ * Preload & warm-compile a GLB monster (boss1 or slime) once on village entry.
+ * Never throws; resolves null on failure so fallback procedural visuals stay intact.
+ */
+export function preloadMonsterGlb(monsterId, customUrl = null) {
+  if (preloadedMonsterGlbs.has(monsterId)) {
+    return Promise.resolve(preloadedMonsterGlbs.get(monsterId));
+  }
+  if (monsterGlbPromises.has(monsterId)) {
+    return monsterGlbPromises.get(monsterId);
+  }
+
+  const url =
+    customUrl ||
+    (monsterId === 'boss1'
+      ? DEFAULT_BOSS_GLB_URL
+      : monsterId === 'slime'
+        ? DEFAULT_SLIME_GLB_URL
+        : null);
+  if (!url) return Promise.resolve(null);
+
+  const targetHeight =
+    monsterId === 'boss1'
+      ? ARENA_CONFIG.hero.approxHeight * 1.2
+      : ARENA_CONFIG.monster.slimeRawHeight * ARENA_CONFIG.monster.slimeScale;
+
+  const promise = new Promise((resolve) => {
+    const loader = new GLTFLoader();
+    loader.load(
+      url,
+      (gltf) => {
+        if (!gltf || !gltf.scene) {
+          monsterGlbFailed.add(monsterId);
+          monsterGlbPromises.delete(monsterId);
+          resolve(null);
+          return;
+        }
+
+        const model = gltf.scene;
+        tintMonsterMaterials(monsterId, model);
+
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const scale = computeNormalizedModelScale(size.y, targetHeight);
+        model.scale.setScalar(scale);
+        model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+        const wrapper = new THREE.Group();
+        wrapper.add(model);
+
+        // Warm-compile shaders on the shared battle WebGL renderer
+        try {
+          const renderer = getOrCreateArenaRenderer();
+          const warmupScene = new THREE.Scene();
+          addArenaLights(warmupScene);
+          warmupScene.add(wrapper);
+          const camSpec = computeArenaCamera(ARENA_CONFIG);
+          const warmupCam = new THREE.PerspectiveCamera(
+            camSpec.fov,
+            16 / 9,
+            camSpec.near,
+            camSpec.far,
+          );
+          warmupCam.position.set(camSpec.position.x, camSpec.position.y, camSpec.position.z);
+          warmupCam.lookAt(camSpec.target.x, camSpec.target.y, camSpec.target.z);
+          renderer.compile(warmupScene, warmupCam);
+          warmupScene.remove(wrapper);
+        } catch {
+          // Safe to ignore warmup errors; createArena compiles on mount as well.
+        }
+
+        const entry = {
+          wrapper,
+          scene: model,
+          animations: Array.isArray(gltf.animations) ? gltf.animations : [],
+          targetHeight,
+        };
+        preloadedMonsterGlbs.set(monsterId, entry);
+        monsterGlbFailed.delete(monsterId);
+        resolve(entry);
+      },
+      undefined,
+      () => {
+        monsterGlbFailed.add(monsterId);
+        monsterGlbPromises.delete(monsterId);
+        resolve(null);
+      },
+    );
+  });
+
+  monsterGlbPromises.set(monsterId, promise);
+  return promise;
+}
+
+export function preloadBattleModels() {
+  return Promise.all([
+    preloadHeroVrm(),
+    preloadMonsterGlb('boss1'),
+    preloadMonsterGlb('slime'),
+  ]);
+}
+
 function createNoopAnimator() {
   return {
     play: () => Promise.resolve({ name: 'idle', interrupted: false }),
@@ -477,41 +941,115 @@ export function createArena(container, { heroVrm = null } = {}) {
 
   function clearActiveMonster() {
     if (!activeMonster) return;
+    if (activeMonster.glbCtrl) {
+      activeMonster.glbCtrl.dispose();
+    }
     monsterAnchor.remove(activeMonster.root);
-    disposeObjectSubtree(activeMonster.root, activeMonster.extraTextures);
-    for (const rec of activeMonster.matRecords) {
-      if (rec.mat && typeof rec.mat.dispose === 'function') {
-        rec.mat.dispose();
+    if (activeMonster.isCachedGlb) {
+      // Restore base material states and detach cached GLB without disposing GPU resources
+      for (const rec of activeMonster.matRecords) {
+        rec.mat.transparent = rec.baseTransparent;
+        rec.mat.opacity = rec.baseOpacity;
+        if (rec.baseEmissive && rec.mat.emissive) {
+          rec.mat.emissive.copy(rec.baseEmissive);
+          rec.mat.emissiveIntensity = rec.baseEmissiveIntensity;
+        }
+      }
+      const cached = preloadedMonsterGlbs.get(activeMonster.id);
+      if (cached && cached.wrapper.parent === activeMonster.root) {
+        activeMonster.root.remove(cached.wrapper);
+      }
+    } else {
+      disposeObjectSubtree(activeMonster.root, activeMonster.extraTextures);
+      for (const rec of activeMonster.matRecords) {
+        if (rec.mat && typeof rec.mat.dispose === 'function') {
+          rec.mat.dispose();
+        }
       }
     }
     activeMonster = null;
   }
 
-  function applyMonsterSample(sample) {
-    if (!activeMonster || !sample) return;
-    const { root, matRecords } = activeMonster;
+  function applyGolemPartsPose(rig, animName, progress, elapsedSec) {
+    const pose = sampleGolemParts(animName, progress, elapsedSec);
+    const keys = ['torso', 'head', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+    for (const k of keys) {
+      const grp = rig.parts[k];
+      const base = rig.base[k];
+      const p = pose[k];
+      if (!grp || !base || !p) continue;
+      grp.position.set(base.x + p.x, base.y + p.y, base.z + p.z);
+      grp.rotation.set(p.rotX, p.rotY, p.rotZ);
+    }
+    for (const rMat of rig.runeMats) {
+      rMat.emissiveIntensity = pose.runeIntensity;
+    }
+    return pose.opacity;
+  }
 
-    // Offsets are in arena world X/Y/Z; anchor is rotated around Y so move anchor position cleanly
-    monsterAnchor.position.set(
-      ARENA_CONFIG.monster.x + sample.offsetX,
-      ARENA_CONFIG.monster.y + sample.offsetY,
-      ARENA_CONFIG.monster.z + sample.offsetZ,
-    );
-    monsterAnchor.rotation.y = ARENA_CONFIG.monster.facingY + sample.rotY;
-    root.rotation.z = sample.rotZ;
-    root.scale.set(sample.scaleX, sample.scaleY, sample.scaleZ);
-    root.visible = sample.opacity > 0.01;
+  function applyMonsterSample(sample, dt = 0) {
+    if (!activeMonster || !sample) return;
+    const { root, matRecords, golemRig, glbCtrl } = activeMonster;
+
+    if (glbCtrl) {
+      glbCtrl.update(dt);
+      // Keep GLB anchored cleanly at rest spot (clips drive full skeletal motion)
+      monsterAnchor.position.set(
+        ARENA_CONFIG.monster.x,
+        ARENA_CONFIG.monster.y,
+        ARENA_CONFIG.monster.z,
+      );
+      monsterAnchor.rotation.y = ARENA_CONFIG.monster.facingY;
+      root.rotation.set(0, 0, 0);
+      root.scale.set(1, 1, 1);
+      root.visible = true;
+      return;
+    }
+
+    let finalOpacity = sample.opacity;
+    if (golemRig) {
+      const animName = monsterAnimCtrl.isDefeated ? 'die' : monsterAnimCtrl.current;
+      finalOpacity = applyGolemPartsPose(
+        golemRig,
+        animName,
+        monsterAnimCtrl.progress,
+        monsterAnimCtrl.idleElapsed,
+      );
+      // Keep anchor grounded for die/hit so stone blocks scatter in-place instead of floating up
+      const anchorOffsetY = animName === 'die' ? 0 : sample.offsetY;
+      const anchorScale = animName === 'die' ? 1 : sample.scaleX;
+      monsterAnchor.position.set(
+        ARENA_CONFIG.monster.x + (animName === 'die' ? 0 : sample.offsetX),
+        ARENA_CONFIG.monster.y + anchorOffsetY,
+        ARENA_CONFIG.monster.z + sample.offsetZ,
+      );
+      monsterAnchor.rotation.y = ARENA_CONFIG.monster.facingY + (animName === 'die' ? 0 : sample.rotY);
+      root.rotation.z = animName === 'die' ? 0 : sample.rotZ;
+      root.scale.set(anchorScale, animName === 'die' ? 1 : sample.scaleY, anchorScale);
+    } else {
+      // Offsets are in arena world X/Y/Z; anchor is rotated around Y so move anchor position cleanly
+      monsterAnchor.position.set(
+        ARENA_CONFIG.monster.x + sample.offsetX,
+        ARENA_CONFIG.monster.y + sample.offsetY,
+        ARENA_CONFIG.monster.z + sample.offsetZ,
+      );
+      monsterAnchor.rotation.y = ARENA_CONFIG.monster.facingY + sample.rotY;
+      root.rotation.z = sample.rotZ;
+      root.scale.set(sample.scaleX, sample.scaleY, sample.scaleZ);
+    }
+
+    root.visible = finalOpacity > 0.01;
 
     for (const rec of matRecords) {
-      const targetOpacity = rec.baseOpacity * sample.opacity;
-      if (sample.opacity < 0.999) {
+      const targetOpacity = rec.baseOpacity * finalOpacity;
+      if (finalOpacity < 0.999) {
         rec.mat.transparent = true;
         rec.mat.opacity = targetOpacity;
       } else {
         rec.mat.transparent = rec.baseTransparent;
         rec.mat.opacity = rec.baseOpacity;
       }
-      if (rec.baseEmissive && rec.mat.emissive) {
+      if (rec.baseEmissive && rec.mat.emissive && (!golemRig || !golemRig.runeMats.includes(rec.mat))) {
         if (sample.flash > 0.01) {
           rec.mat.emissive.copy(rec.baseEmissive).lerp(FLASH_COLOR, sample.flash);
           rec.mat.emissiveIntensity = Math.max(rec.baseEmissiveIntensity, sample.flash * 0.9);
@@ -530,12 +1068,31 @@ export function createArena(container, { heroVrm = null } = {}) {
     const built = buildMonsterVisual(monsterId);
     activeMonster = { id: monsterId, ...built };
     monsterAnchor.add(built.root);
-    applyMonsterSample(monsterAnimCtrl.update(0));
+    applyMonsterSample(monsterAnimCtrl.update(0), 0);
+
+    // If GLB for boss1/slime wasn't preloaded yet (e.g. ?debug=1 direct open), load and hot-swap cleanly
+    if (
+      (monsterId === 'boss1' || monsterId === 'slime') &&
+      !built.isCachedGlb &&
+      !monsterGlbFailed.has(monsterId)
+    ) {
+      preloadMonsterGlb(monsterId).then((loaded) => {
+        if (disposed || !loaded || !activeMonster || activeMonster.id !== monsterId) return;
+        if (activeMonster.isCachedGlb) return;
+        setMonster(monsterId);
+      });
+    }
   }
 
   function monsterAnim(name) {
     if (disposed) {
       return Promise.resolve({ name, interrupted: true });
+    }
+    if (activeMonster?.glbCtrl) {
+      return activeMonster.glbCtrl.play(name);
+    }
+    if (name === 'wave') {
+      return Promise.resolve({ name, interrupted: false });
     }
     return monsterAnimCtrl.play(name);
   }
@@ -928,7 +1485,7 @@ export function createArena(container, { heroVrm = null } = {}) {
     }
 
     if (activeMonster) {
-      applyMonsterSample(monsterAnimCtrl.update(delta));
+      applyMonsterSample(monsterAnimCtrl.update(delta), delta);
     }
 
     if (activeFx.size > 0) {
