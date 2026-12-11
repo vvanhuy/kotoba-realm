@@ -778,43 +778,42 @@ export function createArena(container, { heroVrm = null } = {}) {
     const fxGroup = new THREE.Group();
     fxGroup.position.set(ARENA_CONFIG.hero.x, ARENA_CONFIG.hero.y + 0.03, ARENA_CONFIG.hero.z);
 
-    // Outer shrinking crimson ring
-    const ringGeo = new THREE.RingGeometry(0.94, 1.14, 48);
+    // Main shrinking crimson ring (NormalBlending so red stays pure crimson over green grass)
+    const ringGeo = new THREE.RingGeometry(0.9, 1.12, 48);
     const ringMat = new THREE.MeshBasicMaterial({
       color: ARENA_FX_CONFIG.dodgeRingColor,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.8,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.rotation.x = -Math.PI / 2;
     fxGroup.add(ringMesh);
 
-    // Soft additive red halo
-    const haloGeo = new THREE.RingGeometry(0.84, 1.24, 48);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: ARENA_FX_CONFIG.dodgeRingGlow,
+    // Darker red outer border ring for strong contrast against grass
+    const borderGeo = new THREE.RingGeometry(1.12, 1.22, 48);
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: ARENA_FX_CONFIG.dodgeRingBorderColor,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.92,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
-    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
-    haloMesh.rotation.x = -Math.PI / 2;
-    haloMesh.position.y = -0.005;
-    fxGroup.add(haloMesh);
+    const borderMesh = new THREE.Mesh(borderGeo, borderMat);
+    borderMesh.rotation.x = -Math.PI / 2;
+    fxGroup.add(borderMesh);
 
     // Static inner target ring around hero feet so shrink target is legible
-    const innerGeo = new THREE.RingGeometry(0.22, 0.27, 32);
+    const innerGeo = new THREE.RingGeometry(0.22, 0.28, 32);
     const innerMat = new THREE.MeshBasicMaterial({
-      color: ARENA_FX_CONFIG.dodgeRingColor,
+      color: ARENA_FX_CONFIG.dodgeRingBorderColor,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.65,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     const innerMesh = new THREE.Mesh(innerGeo, innerMat);
@@ -830,9 +829,9 @@ export function createArena(container, { heroVrm = null } = {}) {
         const progress = Math.min(1, elapsed / durationSec);
         const s = sampleDodgeRing(progress, { reducedMotion });
         ringMesh.scale.setScalar(s.outerScale);
-        haloMesh.scale.setScalar(s.outerScale);
+        borderMesh.scale.setScalar(s.outerScale);
         ringMat.opacity = s.opacity;
-        haloMat.opacity = s.haloOpacity;
+        borderMat.opacity = s.borderOpacity;
         return false;
       },
       cleanup() {
@@ -842,8 +841,8 @@ export function createArena(container, { heroVrm = null } = {}) {
         scene.remove(fxGroup);
         ringGeo.dispose();
         ringMat.dispose();
-        haloGeo.dispose();
-        haloMat.dispose();
+        borderGeo.dispose();
+        borderMat.dispose();
         innerGeo.dispose();
         innerMat.dispose();
       },
@@ -851,9 +850,9 @@ export function createArena(container, { heroVrm = null } = {}) {
 
     const initial = sampleDodgeRing(0, { reducedMotion });
     ringMesh.scale.setScalar(initial.outerScale);
-    haloMesh.scale.setScalar(initial.outerScale);
+    borderMesh.scale.setScalar(initial.outerScale);
     ringMat.opacity = initial.opacity;
-    haloMat.opacity = initial.haloOpacity;
+    borderMat.opacity = initial.borderOpacity;
 
     activeDodgeRing = fx;
     activeFx.add(fx);

@@ -316,17 +316,21 @@ test('buildTurnSequence handles dodge success, dodge fail, lose, and reducedMoti
 });
 
 test('sampleDodgeRing shrinks over [0, 1] and stays non-flashing when reducedMotion is true', () => {
+  assert.equal(ARENA_FX_CONFIG.dodgeRingColor, 0xef4444);
+  assert.equal(ARENA_FX_CONFIG.dodgeRingBorderColor, 0x991b1b);
+
   const r0 = sampleDodgeRing(0, { reducedMotion: false });
   const rMid = sampleDodgeRing(0.5, { reducedMotion: false });
   const r1 = sampleDodgeRing(1, { reducedMotion: false });
   assert.ok(r0.outerScale > rMid.outerScale);
   assert.ok(rMid.outerScale > r1.outerScale);
   assert.ok(r1.outerScale > 0);
+  assert.ok(rMid.opacity >= 0.65 && rMid.opacity <= 0.95);
 
-  // Reduced motion: opacity stays steady (no pulsing/flashing)
+  // Reduced motion: opacity stays steady (~0.8, no pulsing/flashing)
   const rmSamples = [0.1, 0.25, 0.4, 0.65, 0.85].map(
     (p) => sampleDodgeRing(p, { reducedMotion: true }).opacity,
   );
   assert.equal(new Set(rmSamples).size, 1);
-  assert.ok(rmSamples[0] > 0.5 && rmSamples[0] <= 1);
+  assert.equal(rmSamples[0], 0.8);
 });

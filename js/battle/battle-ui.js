@@ -301,6 +301,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let didRankUp = false;
   let bossClearReward = null;
   let lastCardId = null;
+  let lastDodgeCardId = null;
 
   let currentQuestion = null;
   let currentCard = null;
@@ -1116,13 +1117,26 @@ export function openBattle(monsterId, profile, options = {}) {
     return playable;
   }
 
-  function buildDodgeQuestion(excludeId) {
+  function buildDodgeQuestion(excludeId, givenValue) {
     const playable = gameCards(allCards);
     const battlePool = getBattleWordPool();
     const statsMap = getCardStats(workingProfile.id);
 
+    let givenCardId = null;
+    if (typeof givenValue === 'string' && givenValue.trim()) {
+      const givenNorm = givenValue.trim().toLowerCase();
+      const matched = playable.find(
+        (c) => typeof c.word === 'string' && c.word.trim().toLowerCase() === givenNorm,
+      );
+      if (matched) givenCardId = matched.id;
+    }
+
+    const baseExcluded = [excludeId, givenCardId].filter(Boolean);
+    const fullExcluded = [...baseExcluded, lastDodgeCardId].filter(Boolean);
+    const fullExcludedSet = new Set(fullExcluded);
+
     const learnedPool = playable.filter((card) => {
-      if (excludeId && card.id === excludeId) return false;
+      if (fullExcludedSet.has(card.id)) return false;
       const stat = statsMap[card.id];
       if (!stat || typeof stat !== 'object') return false;
       const box = Number.isInteger(stat.box) ? stat.box : 1;
@@ -1130,7 +1144,15 @@ export function openBattle(monsterId, profile, options = {}) {
     });
 
     const primaryPool = learnedPool.length > 0 ? learnedPool : battlePool;
-    return pickDodgeQuestion(primaryPool, excludeId, rng, battlePool);
+    let picked = pickDodgeQuestion(primaryPool, fullExcluded, rng, battlePool);
+    if (!picked && lastDodgeCardId) {
+      // Last-resort fallback for tiny pools: relax only lastDodgeCardId while still excluding current/wrong card
+      picked = pickDodgeQuestion(battlePool, baseExcluded, rng, battlePool);
+    }
+    if (picked) {
+      lastDodgeCardId = picked.cardId;
+    }
+    return picked;
   }
 
   function finishCounterPhase({
@@ -1390,7 +1412,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     if (!correct) {
       saveProfile(workingProfile);
-      const dodgeQ = buildDodgeQuestion(currentCard?.id ?? null);
+      const dodgeQ = buildDodgeQuestion(currentCard?.id ?? null, givenValue);
       if (dodgeQ) {
         startDodgePhase(dodgeQ, {
           givenValue,

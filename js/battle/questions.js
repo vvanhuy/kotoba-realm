@@ -179,9 +179,23 @@ function pickRandomItem(list, rng) {
   return list[Math.floor(clamped * list.length) % list.length];
 }
 
+function normalizeExcludeSet(excludeId) {
+  const set = new Set();
+  if (excludeId === null || excludeId === undefined) return set;
+  if (excludeId instanceof Set || Array.isArray(excludeId)) {
+    for (const id of excludeId) {
+      if (id !== null && id !== undefined && id !== '') set.add(id);
+    }
+  } else if (excludeId !== '') {
+    set.add(excludeId);
+  }
+  return set;
+}
+
 export function pickDodgeQuestion(words, excludeId = null, rng = Math.random, distractorPool = null) {
+  const excludedSet = normalizeExcludeSet(excludeId);
   const candidates = (Array.isArray(words) ? words : []).filter(
-    (card) => isDodgeCard(card) && (excludeId === null || excludeId === undefined || card.id !== excludeId),
+    (card) => isDodgeCard(card) && !excludedSet.has(card.id),
   );
   if (candidates.length === 0) return null;
 
@@ -194,7 +208,7 @@ export function pickDodgeQuestion(words, excludeId = null, rng = Math.random, di
     (card) =>
       isDodgeCard(card) &&
       card.id !== target.id &&
-      (excludeId === null || excludeId === undefined || card.id !== excludeId) &&
+      !excludedSet.has(card.id) &&
       card.zh.trim().toLowerCase() !== targetZhNorm,
   );
 

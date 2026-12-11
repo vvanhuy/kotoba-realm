@@ -179,6 +179,23 @@ test('pickDodgeQuestion excludes excludeId, drops phrases, and pairs 50% true / 
   // Empty pool returns null cleanly
   assert.equal(pickDodgeQuestion([], 'w1', makeSeqRng([0.1])), null);
   assert.equal(pickDodgeQuestion([pool[0]], 'w1', makeSeqRng([0.1])), null);
+
+  // Supports array/Set of excluded IDs (missed word + wrong choice + last dodge word)
+  const pool4 = [
+    ...pool.slice(0, 3),
+    { id: 'w4', word: 'fountain', pos: 'n.', zh: '噴泉' },
+  ];
+  for (let i = 0; i < 12; i += 1) {
+    const qArr = pickDodgeQuestion(
+      pool4,
+      ['w1', 'w2', 'w4'],
+      makeSeqRng([(i * 0.23) % 1, (i * 0.37) % 1, (i * 0.51) % 1]),
+    );
+    assert.equal(qArr.cardId, 'w3');
+  }
+  const qSet = pickDodgeQuestion(pool4, new Set(['w1', 'w3', 'w4']), makeSeqRng([0.1, 0.2]));
+  assert.equal(qSet.cardId, 'w2');
+  assert.equal(pickDodgeQuestion(pool4, ['w1', 'w2', 'w3', 'w4'], makeSeqRng([0.1])), null);
 });
 
 test('judgeDodge evaluates boolean answer and 3000ms time limit accurately', () => {

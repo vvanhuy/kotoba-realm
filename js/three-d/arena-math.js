@@ -427,8 +427,8 @@ export const ARENA_FX_CONFIG = {
   critBannerMs: 760,
   dangerFlashMs: 380,
   dodgeLimitMs: 3000,
-  dodgeRingColor: 0xff3b3b,
-  dodgeRingGlow: 0xff7b7b,
+  dodgeRingColor: 0xef4444,
+  dodgeRingBorderColor: 0x991b1b,
   dodgeRingStartScale: 1.0,
   dodgeRingEndScale: 0.22,
 };
@@ -513,13 +513,13 @@ export function sampleDodgeRing(progress, { reducedMotion = false } = {}) {
     t,
   );
   const opacity = reducedMotion
-    ? 0.85
-    : clamp01(0.72 + Math.sin(t * Math.PI * 12) * 0.22 + t * 0.08);
-  const haloOpacity = reducedMotion ? 0.3 : clamp01(opacity * 0.42);
+    ? 0.8
+    : clamp01(0.78 + Math.sin(t * Math.PI * 10) * 0.1);
+  const borderOpacity = reducedMotion ? 0.92 : clamp01(opacity + 0.12);
   return {
     outerScale,
     opacity,
-    haloOpacity,
+    borderOpacity,
   };
 }
 
