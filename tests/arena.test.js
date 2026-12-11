@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
+  ARENA_GROUND_PROPS,
   MONSTER_ANIM_NAMES,
   buildTurnSequence,
   computeArenaCamera,
   computeNormalizedModelScale,
+  isArenaPropClear,
   ndcToContainerPx,
+  resolveJobId,
   resolveMonsterClipName,
   sampleCameraShake,
   sampleDodgeRing,
@@ -431,4 +434,29 @@ test('B5 crit cutIn step precedes projectileCrit and keeps total turn duration w
     ARENA_FX_CONFIG.projectileDurationSec * 1000 +
     ARENA_CONFIG.monsterAnim.hitDurationSec * 1000;
   assert.ok(totalMs <= 1900, `Crit turn total ${totalMs}ms exceeds 1900ms budget`);
+});
+
+test('Task 6 arena ground props stay clear of hero, monster, dodge ring, and hero foot sightline', () => {
+  assert.ok(Array.isArray(ARENA_GROUND_PROPS) && ARENA_GROUND_PROPS.length >= 16);
+  for (const prop of ARENA_GROUND_PROPS) {
+    assert.ok(
+      isArenaPropClear(prop.x, prop.z),
+      `Arena prop (${prop.kind} at ${prop.x},${prop.z}) encroaches on hero/monster/dodge zone`,
+    );
+  }
+  // Specifically reject spots right on hero or inside dodge ring
+  assert.equal(isArenaPropClear(ARENA_CONFIG.hero.x, ARENA_CONFIG.hero.z), false);
+  assert.equal(isArenaPropClear(ARENA_CONFIG.hero.x + 0.8, ARENA_CONFIG.hero.z), false);
+  assert.equal(isArenaPropClear(ARENA_CONFIG.monster.x, ARENA_CONFIG.monster.z), false);
+});
+
+test('Task 6 resolveJobId normalizes swordsman/mage/archer IDs and zh labels', () => {
+  assert.equal(resolveJobId('swordsman'), 'swordsman');
+  assert.equal(resolveJobId('劍士'), 'swordsman');
+  assert.equal(resolveJobId('mage'), 'mage');
+  assert.equal(resolveJobId('法師'), 'mage');
+  assert.equal(resolveJobId('archer'), 'archer');
+  assert.equal(resolveJobId('弓手'), 'archer');
+  assert.equal(resolveJobId('unknown'), 'swordsman');
+  assert.equal(resolveJobId(null), 'swordsman');
 });

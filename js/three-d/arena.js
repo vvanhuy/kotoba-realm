@@ -15,10 +15,13 @@ import {
 import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
+  ARENA_GROUND_PROPS,
   computeArenaCamera,
   computeNormalizedModelScale,
   createMonsterAnimController,
+  isArenaPropClear,
   ndcToContainerPx,
+  resolveJobId,
   resolveMonsterClipName,
   sampleCameraShake,
   sampleDodgeRing,
@@ -169,12 +172,11 @@ function buildClearingEnvironment() {
     group.add(buildTree(tx, tz, sc));
   }
 
-  // Low-poly accent stones around clearing edge
+  // Low-poly accent stones around far right/back clearing edge ONLY
+  // (Removed [-5.8, -4.6] which projected right beside hero's left foot from camera view)
   const rockCoords = [
-    [-5.8, -4.6, 0.55],
     [5.6, -5.2, 0.65],
-    [-6.6, 1.4, 0.45],
-    [6.4, 0.8, 0.5],
+    [6.4, 0.8, 0.45],
   ];
   for (const [rx, rz, rs] of rockCoords) {
     const rock = makeToonMesh(new THREE.DodecahedronGeometry(rs, 0), '#8c959f');
@@ -184,7 +186,237 @@ function buildClearingEnvironment() {
     group.add(rock);
   }
 
+  // Task 6: Scatter low-poly grass tufts, wildflowers, and tiny pebbles across lower clearing
+  const grassMatA = makeToonMaterial('#4c9a4d');
+  const grassMatB = makeToonMaterial('#68b85a');
+  const stemMat = makeToonMaterial('#3f8a45');
+  const pebbleMat = makeToonMaterial('#94a3b8');
+  const grassBladeGeo = new THREE.ConeGeometry(0.055, 0.24, 4);
+  const stemGeo = new THREE.CylinderGeometry(0.014, 0.018, 0.16, 4);
+  const petalGeo = new THREE.OctahedronGeometry(0.055, 0);
+  const pebbleGeo = new THREE.DodecahedronGeometry(1, 0);
+
+  for (let i = 0; i < ARENA_GROUND_PROPS.length; i += 1) {
+    const prop = ARENA_GROUND_PROPS[i];
+    if (!isArenaPropClear(prop.x, prop.z)) continue;
+
+    if (prop.kind === 'grass') {
+      const tuft = new THREE.Group();
+      tuft.position.set(prop.x, 0, prop.z);
+      tuft.rotation.y = prop.rot || 0;
+      const sc = prop.scale || 1;
+      for (let b = 0; b < 3; b += 1) {
+        const blade = new THREE.Mesh(grassBladeGeo, b === 1 ? grassMatB : grassMatA);
+        const angle = (b / 3) * Math.PI * 2;
+        blade.position.set(Math.cos(angle) * 0.045 * sc, 0.1 * sc, Math.sin(angle) * 0.045 * sc);
+        blade.scale.set(sc, sc * (0.85 + b * 0.14), sc);
+        blade.rotation.z = (b - 1) * 0.24;
+        blade.rotation.x = 0.12;
+        tuft.add(blade);
+      }
+      group.add(tuft);
+    } else if (prop.kind === 'flower') {
+      const cluster = new THREE.Group();
+      cluster.position.set(prop.x, 0, prop.z);
+      cluster.rotation.y = prop.rot || 0;
+      const sc = prop.scale || 1;
+      const flowerMat = makeToonMaterial(prop.color || '#fef08a');
+      for (let f = 0; f < 2; f += 1) {
+        const ox = f === 0 ? -0.05 : 0.06;
+        const oz = f === 0 ? 0.03 : -0.04;
+        const stem = new THREE.Mesh(stemGeo, stemMat);
+        stem.position.set(ox * sc, 0.08 * sc, oz * sc);
+        stem.scale.setScalar(sc);
+        cluster.add(stem);
+
+        const bloom = new THREE.Mesh(petalGeo, flowerMat);
+        bloom.position.set(ox * sc, 0.17 * sc, oz * sc);
+        bloom.scale.set(sc * 1.15, sc * 0.65, sc * 1.15);
+        cluster.add(bloom);
+      }
+      group.add(cluster);
+    } else if (prop.kind === 'pebble') {
+      const pebble = new THREE.Mesh(pebbleGeo, pebbleMat);
+      const sc = Math.min(0.14, prop.scale || 0.12);
+      pebble.position.set(prop.x, sc * 0.38, prop.z);
+      pebble.scale.set(sc * 1.25, sc * 0.55, sc);
+      pebble.rotation.y = prop.rot || 0;
+      group.add(pebble);
+    }
+  }
+
   return group;
+}
+
+function buildHeroWeapon(jobInput) {
+  const job = resolveJobId(jobInput);
+  const group = new THREE.Group();
+  group.name = `kr-hero-weapon-${job}`;
+  const tipMarker = new THREE.Object3D();
+  tipMarker.name = 'kr-weapon-tip';
+
+  if (job === 'mage') {
+    // Glowing arcane grimoire (open spellbook + floating teal-gold crystal sigil)
+    const coverMat = makeToonMaterial('#23354d');
+    const goldMat = makeToonMaterial('#d9b468');
+    const pageMat = makeToonMaterial('#f4f1ea');
+    const sigilMat = new THREE.MeshStandardMaterial({
+      color: '#2ec4b6',
+      emissive: new THREE.Color('#2ec4b6'),
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+
+    const bookGroup = new THREE.Group();
+    bookGroup.position.set(0.05, 0.02, 0.06);
+    bookGroup.rotation.set(0.35, 0.2, -0.35);
+
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.04), goldMat);
+    bookGroup.add(spine);
+
+    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.02), coverMat);
+    leftCover.position.set(-0.08, 0, 0.02);
+    leftCover.rotation.y = 0.35;
+    bookGroup.add(leftCover);
+
+    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.02), coverMat);
+    rightCover.position.set(0.08, 0, 0.02);
+    rightCover.rotation.y = -0.35;
+    bookGroup.add(rightCover);
+
+    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.21, 0.022), pageMat);
+    leftPages.position.set(-0.075, 0, 0.036);
+    leftPages.rotation.y = 0.32;
+    bookGroup.add(leftPages);
+
+    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.21, 0.022), pageMat);
+    rightPages.position.set(0.075, 0, 0.036);
+    rightPages.rotation.y = -0.32;
+    bookGroup.add(rightPages);
+
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), sigilMat);
+    crystal.position.set(0, 0.02, 0.16);
+    bookGroup.add(crystal);
+
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.095, 0.012, 8, 20),
+      new THREE.MeshBasicMaterial({ color: '#f0d28c' }),
+    );
+    halo.position.set(0, 0.02, 0.16);
+    bookGroup.add(halo);
+
+    tipMarker.position.set(0, 0.02, 0.22);
+    bookGroup.add(tipMarker);
+    group.add(bookGroup);
+    return { group, tipMarker, animatedPart: crystal };
+  }
+
+  if (job === 'archer') {
+    // Low-poly recurve bow + taut string + glowing teal energy arrow
+    const woodMat = makeToonMaterial('#8a5a36');
+    const goldMat = makeToonMaterial('#d9b468');
+    const stringMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: '#2ec4b6',
+      emissive: new THREE.Color('#2ec4b6'),
+      emissiveIntensity: 1.0,
+      roughness: 0.25,
+    });
+
+    const bowGroup = new THREE.Group();
+    bowGroup.position.set(0.03, 0.0, 0.05);
+    bowGroup.rotation.set(0.15, 0.0, -0.15);
+
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 6), goldMat);
+    bowGroup.add(grip);
+
+    const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.36, 6), woodMat);
+    upperLimb.position.set(0, 0.24, -0.05);
+    upperLimb.rotation.x = -0.34;
+    bowGroup.add(upperLimb);
+
+    const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.36, 6), woodMat);
+    lowerLimb.position.set(0, -0.24, -0.05);
+    lowerLimb.rotation.x = 0.34;
+    bowGroup.add(lowerLimb);
+
+    const upperTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 6), goldMat);
+    upperTip.position.set(0, 0.42, -0.12);
+    upperTip.rotation.x = -0.5;
+    bowGroup.add(upperTip);
+
+    const lowerTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 6), goldMat);
+    lowerTip.position.set(0, -0.42, -0.12);
+    lowerTip.rotation.x = Math.PI + 0.5;
+    bowGroup.add(lowerTip);
+
+    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.82, 4), stringMat);
+    bowString.position.set(0, 0, -0.13);
+    bowGroup.add(bowString);
+
+    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.52, 5), arrowMat);
+    arrowShaft.rotation.x = Math.PI / 2;
+    arrowShaft.position.set(0, 0.02, 0.14);
+    bowGroup.add(arrowShaft);
+
+    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 4), arrowMat);
+    arrowHead.rotation.x = Math.PI / 2;
+    arrowHead.position.set(0, 0.02, 0.42);
+    bowGroup.add(arrowHead);
+
+    tipMarker.position.set(0, 0.02, 0.47);
+    bowGroup.add(tipMarker);
+    group.add(bowGroup);
+    return { group, tipMarker, animatedPart: arrowHead };
+  }
+
+  // Default: Swordsman (劍士) — Runic Longsword
+  const gripMat = makeToonMaterial('#3d2c24');
+  const goldMat = makeToonMaterial('#d9b468');
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: '#e2ecf8',
+    emissive: new THREE.Color('#2ec4b6'),
+    emissiveIntensity: 0.22,
+    roughness: 0.28,
+    metalness: 0.55,
+  });
+  const gemMat = new THREE.MeshStandardMaterial({
+    color: '#2ec4b6',
+    emissive: new THREE.Color('#2ec4b6'),
+    emissiveIntensity: 1.0,
+    roughness: 0.2,
+  });
+
+  const swordGroup = new THREE.Group();
+  swordGroup.position.set(0.03, 0.01, 0.03);
+  swordGroup.rotation.set(Math.PI / 2 - 0.18, 0.0, 0.0);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.18, 6), gripMat);
+  swordGroup.add(grip);
+
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), gemMat);
+  pommel.position.set(0, -0.1, 0);
+  swordGroup.add(pommel);
+
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.048), goldMat);
+  guard.position.set(0, 0.1, 0);
+  swordGroup.add(guard);
+
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.62, 0.018), bladeMat);
+  blade.position.set(0, 0.42, 0);
+  swordGroup.add(blade);
+
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.16, 4), bladeMat);
+  bladeTip.position.set(0, 0.81, 0);
+  bladeTip.rotation.y = Math.PI / 4;
+  bladeTip.scale.set(1.0, 1.0, 0.35);
+  swordGroup.add(bladeTip);
+
+  tipMarker.position.set(0, 0.9, 0);
+  swordGroup.add(tipMarker);
+  group.add(swordGroup);
+  return { group, tipMarker, animatedPart: null };
 }
 
 function buildPlaceholderBlock({ width, height, depth, bodyColor, accentColor, label, crown = false }) {
@@ -871,7 +1103,7 @@ function createNoopAnimator() {
  * Mount the 3D battle arena inside `container`.
  * Returns { setMonster(id), animator, monsterAnim(name), dispose() }.
  */
-export function createArena(container, { heroVrm = null } = {}) {
+export function createArena(container, { heroVrm = null, heroJob = 'swordsman' } = {}) {
   if (!container) {
     throw new Error('Arena container is required');
   }
@@ -916,6 +1148,7 @@ export function createArena(container, { heroVrm = null } = {}) {
   scene.add(heroAnchor);
 
   let animator = createNoopAnimator();
+  let attachedWeapon = null; // { group, tipMarker, animatedPart, parentBone }
   if (heroVrm && heroVrm.scene) {
     if (heroVrm.scene.parent) {
       heroVrm.scene.parent.remove(heroVrm.scene);
@@ -924,6 +1157,18 @@ export function createArena(container, { heroVrm = null } = {}) {
     heroAnchor.add(heroVrm.scene);
     animator = createHeroAnimator(heroVrm);
     heroVrm.update(0);
+
+    // Task 6: Attach job weapon (sword / glowing grimoire / bow) to rightHand bone
+    if (heroVrm.humanoid) {
+      const rightHand =
+        heroVrm.humanoid.getRawBoneNode?.('rightHand') ||
+        heroVrm.humanoid.getNormalizedBoneNode?.('rightHand');
+      if (rightHand) {
+        const builtWeapon = buildHeroWeapon(heroJob);
+        rightHand.add(builtWeapon.group);
+        attachedWeapon = { ...builtWeapon, parentBone: rightHand };
+      }
+    }
   }
 
   // Monster anchor on the right facing left
@@ -1113,6 +1358,12 @@ export function createArena(container, { heroVrm = null } = {}) {
   }
 
   function getHeroRightHandWorldPos() {
+    if (attachedWeapon && attachedWeapon.tipMarker) {
+      scene.updateMatrixWorld(true);
+      const tipPos = new THREE.Vector3();
+      attachedWeapon.tipMarker.getWorldPosition(tipPos);
+      return { x: tipPos.x, y: tipPos.y, z: tipPos.z };
+    }
     if (heroVrm && heroVrm.humanoid) {
       const hand =
         heroVrm.humanoid.getRawBoneNode?.('rightHand') ||
@@ -1483,6 +1734,9 @@ export function createArena(container, { heroVrm = null } = {}) {
     if (heroVrm) {
       heroVrm.update(delta);
     }
+    if (attachedWeapon && attachedWeapon.animatedPart) {
+      attachedWeapon.animatedPart.rotation.y += delta * 2.2;
+    }
 
     if (activeMonster) {
       applyMonsterSample(monsterAnimCtrl.update(delta), delta);
@@ -1539,6 +1793,15 @@ export function createArena(container, { heroVrm = null } = {}) {
     }
     activeFx.clear();
     clearActiveMonster();
+
+    // Detach and dispose temporary job weapon before detaching reusable VRM
+    if (attachedWeapon) {
+      if (attachedWeapon.parentBone && attachedWeapon.group.parent === attachedWeapon.parentBone) {
+        attachedWeapon.parentBone.remove(attachedWeapon.group);
+      }
+      disposeObjectSubtree(attachedWeapon.group);
+      attachedWeapon = null;
+    }
 
     // Detach VRM scene WITHOUT disposing it so it can be reused in the next battle
     if (heroVrm && heroVrm.scene && heroVrm.scene.parent === heroAnchor) {

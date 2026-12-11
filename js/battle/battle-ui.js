@@ -616,7 +616,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!arenaEl || !host) return false;
 
     try {
-      const handle = createArena(host, { heroVrm: vrm });
+      const handle = createArena(host, { heroVrm: vrm, heroJob: workingProfile.job });
       handle.setMonster(monster.id);
       arenaHandle = handle;
       arenaEl.classList.add('is-3d-active');

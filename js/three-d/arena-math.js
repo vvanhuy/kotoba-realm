@@ -803,3 +803,55 @@ export function sampleGolemParts(animName = 'idle', progress = 0, elapsedSec = 0
   return { torso, head, leftArm, rightArm, leftLeg, rightLeg, runeIntensity, opacity };
 }
 
+// --- Task 6: Arena ground prop clearance & 3-job weapon normalization ---
+
+export function isArenaPropClear(x, z, config = ARENA_CONFIG) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const distHero = Math.hypot(x - config.hero.x, z - config.hero.z);
+  if (distHero < 1.7) return false; // Keep hero & red dodge ring (radius ~1.22) completely clear
+  const distMonster = Math.hypot(x - config.monster.x, z - config.monster.z);
+  if (distMonster < 1.7) return false; // Keep monster clear
+  return true;
+}
+
+/**
+ * Deterministic low-poly foreground/perimeter grass tufts, wildflowers, and tiny pebbles
+ * filling the lower half of the battle frame without overlapping hero, monster, or dodge ring.
+ */
+export const ARENA_GROUND_PROPS = Object.freeze([
+  // Foreground lower-frame grass tufts (z in 1.6..4.1)
+  { kind: 'grass', x: -3.2, z: 2.35, scale: 0.95, rot: 0.4 },
+  { kind: 'grass', x: -2.1, z: 2.65, scale: 0.85, rot: 1.2 },
+  { kind: 'grass', x: -0.7, z: 2.25, scale: 0.9, rot: 2.1 },
+  { kind: 'grass', x: 0.35, z: 2.7, scale: 1.0, rot: 0.8 },
+  { kind: 'grass', x: 1.55, z: 2.35, scale: 0.9, rot: 1.9 },
+  { kind: 'grass', x: 2.65, z: 2.5, scale: 1.05, rot: 0.2 },
+  { kind: 'grass', x: -0.1, z: 3.45, scale: 0.95, rot: 1.5 },
+  { kind: 'grass', x: 1.25, z: 3.65, scale: 0.85, rot: 2.6 },
+  { kind: 'grass', x: 2.45, z: 3.35, scale: 0.9, rot: 0.7 },
+  { kind: 'grass', x: -2.9, z: 3.3, scale: 1.0, rot: 2.3 },
+  { kind: 'grass', x: 3.55, z: 1.65, scale: 0.95, rot: 1.1 },
+  { kind: 'grass', x: -4.1, z: 1.2, scale: 1.05, rot: 0.5 },
+  // Mid-edge wildflowers (subtle low accents)
+  { kind: 'flower', x: -1.35, z: 2.55, scale: 0.9, color: '#fef08a', rot: 0.3 },
+  { kind: 'flower', x: 0.85, z: 2.15, scale: 0.85, color: '#f9a8d4', rot: 1.4 },
+  { kind: 'flower', x: 2.1, z: 2.85, scale: 0.95, color: '#ffffff', rot: 2.0 },
+  { kind: 'flower', x: -2.65, z: 2.8, scale: 0.85, color: '#93c5fd', rot: 0.9 },
+  { kind: 'flower', x: 0.2, z: 3.15, scale: 0.9, color: '#fef08a', rot: 2.5 },
+  { kind: 'flower', x: 3.1, z: 1.95, scale: 0.85, color: '#f9a8d4', rot: 1.1 },
+  { kind: 'flower', x: -3.75, z: -1.65, scale: 0.9, color: '#ffffff', rot: 0.6 },
+  { kind: 'flower', x: 3.7, z: -2.35, scale: 0.95, color: '#fef08a', rot: 1.8 },
+  // Tiny low pebbles (scale <= 0.14, far from hero left foot sightline)
+  { kind: 'pebble', x: 0.6, z: 2.95, scale: 0.12, rot: 0.4 },
+  { kind: 'pebble', x: -0.95, z: 3.25, scale: 0.11, rot: 1.7 },
+  { kind: 'pebble', x: 1.9, z: 3.2, scale: 0.13, rot: 2.4 },
+  { kind: 'pebble', x: 3.35, z: 2.45, scale: 0.14, rot: 0.9 },
+]);
+
+export function resolveJobId(job) {
+  const raw = String(job || '').trim().toLowerCase();
+  if (raw === 'mage' || raw === '法師') return 'mage';
+  if (raw === 'archer' || raw === '弓手') return 'archer';
+  return 'swordsman';
+}
+
