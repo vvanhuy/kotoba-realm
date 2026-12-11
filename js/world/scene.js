@@ -23,10 +23,158 @@ const PLAYER_SPEED = 6.2; // units per second
 const PLAYER_RADIUS = 0.55;
 const CAMERA_OFFSET = new THREE.Vector3(0, 10.4, 11.0);
 const CAMERA_LOOK_OFFSET = new THREE.Vector3(0, 0.9, -0.4);
+const VILLAGE_MOTE_COUNT = 220; // <= 300 cap for teal-gold ambient particles
+const VILLAGE_CLOUD_SPAN = 96;
 
 const interactListeners = new Set();
 
 let runtime = null;
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function buildVillageSkyDome() {
+  const geo = new THREE.SphereGeometry(78, 24, 16);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color('#2f72c4') },
+      uMidColor: { value: new THREE.Color('#7ec4f6') },
+      uHorizonColor: { value: new THREE.Color('#ffe0b5') },
+      uSunColor: { value: new THREE.Color('#fff5d6') },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.42, -0.72).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldDir;
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.34, h));
+        col = mix(col, uTopColor, smoothstep(0.3, 0.9, h));
+        float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+        col += uSunColor * pow(sunAmt, 16.0) * 0.34;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.raycast = () => {};
+  return { mesh, geo, mat };
+}
+
+function buildVillageClouds() {
+  const group = new THREE.Group();
+  const geo = new THREE.SphereGeometry(1, 10, 8);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfffaf2,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const specs = [
+    { x: -30, y: 21, z: -26, s: 2.6, speed: 0.42 },
+    { x: -8, y: 23, z: -34, s: 3.1, speed: 0.35 },
+    { x: 18, y: 20, z: -28, s: 2.4, speed: 0.48 },
+    { x: 36, y: 24, z: -20, s: 2.9, speed: 0.38 },
+    { x: -22, y: 19, z: -12, s: 2.1, speed: 0.52 },
+    { x: 6, y: 22, z: -16, s: 2.5, speed: 0.44 },
+    { x: 28, y: 21, z: -6, s: 2.2, speed: 0.46 },
+  ];
+
+  const items = specs.map((spec) => {
+    const cloud = new THREE.Group();
+    cloud.position.set(spec.x, spec.y, spec.z);
+    const puffs = [
+      [0, 0, 0, 1.45, 0.65, 1.0],
+      [-1.1, -0.1, 0.2, 1.05, 0.55, 0.85],
+      [1.15, -0.08, -0.15, 1.1, 0.58, 0.9],
+      [0.2, 0.32, 0.1, 0.95, 0.55, 0.8],
+    ];
+    for (const [px, py, pz, sx, sy, sz] of puffs) {
+      const puff = new THREE.Mesh(geo, mat);
+      puff.position.set(px * spec.s, py * spec.s, pz * spec.s);
+      puff.scale.set(sx * spec.s, sy * spec.s, sz * spec.s);
+      puff.raycast = () => {};
+      cloud.add(puff);
+    }
+    group.add(cloud);
+    return { node: cloud, speed: spec.speed };
+  });
+
+  return { group, items, geo, mat };
+}
+
+function buildVillageMotes(count = VILLAGE_MOTE_COUNT) {
+  const safeCount = Math.min(300, Math.max(0, Math.floor(count)));
+  const positions = new Float32Array(safeCount * 3);
+  const colors = new Float32Array(safeCount * 3);
+  const baseY = new Float32Array(safeCount);
+  const phases = new Float32Array(safeCount);
+
+  const teal = new THREE.Color('#2ec4b6');
+  const gold = new THREE.Color('#fde047');
+
+  for (let i = 0; i < safeCount; i += 1) {
+    // Deterministic pseudo-random spread so startup looks balanced without jitter
+    const h1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+    const r1 = h1 - Math.floor(h1);
+    const h2 = Math.sin(i * 78.233 + 4.56) * 43758.5453;
+    const r2 = h2 - Math.floor(h2);
+    const h3 = Math.sin(i * 39.425 + 7.89) * 43758.5453;
+    const r3 = h3 - Math.floor(h3);
+
+    positions[i * 3] = (r1 - 0.5) * 32;
+    const y = 0.6 + r2 * 5.8;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = -14.5 + r3 * 25.5;
+    baseY[i] = y;
+    phases[i] = r1 * Math.PI * 2;
+
+    const c = i % 2 === 0 ? teal : gold;
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setDrawRange(0, safeCount);
+
+  const mat = new THREE.PointsMaterial({
+    size: 0.22,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.raycast = () => {};
+  return { points, geo, mat, positions, baseY, phases, totalCount: safeCount, activeCount: safeCount };
+}
 
 function clampToWorld(pos, colliders) {
   pos.x = Math.min(WORLD_BOUNDS.maxX, Math.max(WORLD_BOUNDS.minX, pos.x));
@@ -197,6 +345,72 @@ function tick(rt, now) {
     }
   }
 
+  // Ambient Genshin-style sky clouds & floating teal-gold magic motes (disabled on reduced-motion)
+  if (rt.ambientEnabled) {
+    rt.ambientElapsed += dt;
+    if (rt.clouds && rt.clouds.group.visible) {
+      for (const c of rt.clouds.items) {
+        c.node.position.x += c.speed * dt;
+        if (c.node.position.x > VILLAGE_CLOUD_SPAN / 2) {
+          c.node.position.x = -VILLAGE_CLOUD_SPAN / 2;
+        }
+      }
+    }
+    if (rt.motes && rt.motes.points.visible && rt.motes.activeCount > 0) {
+      const posAttr = rt.motes.geo.getAttribute('position');
+      const arr = posAttr.array;
+      const n = rt.motes.activeCount;
+      const t = rt.ambientElapsed;
+      for (let i = 0; i < n; i += 1) {
+        const ph = rt.motes.phases[i];
+        arr[i * 3 + 1] = rt.motes.baseY[i] + Math.sin(t * 0.9 + ph) * 0.35;
+        arr[i * 3] += Math.cos(t * 0.45 + ph) * 0.0025;
+      }
+      posAttr.needsUpdate = true;
+    }
+    stillActive = true;
+  }
+
+  // Adaptive FPS benchmark before/after ambient FX (logs 'village fps'; trims FX if drop > 20%)
+  if (rt.fpsProbe && rt.fpsProbe.stage !== 'done') {
+    const p = rt.fpsProbe;
+    p.frames += 1;
+    p.elapsed += dt;
+    if (p.stage === 'before' && p.frames >= 20) {
+      p.beforeFps = p.elapsed > 0 ? p.frames / p.elapsed : 60;
+      console.log('village fps', { stage: 'before', fps: Number(p.beforeFps.toFixed(1)) });
+      p.stage = 'after';
+      p.frames = 0;
+      p.elapsed = 0;
+      if (rt.clouds) rt.clouds.group.visible = true;
+      if (rt.motes) rt.motes.points.visible = true;
+    } else if (p.stage === 'after' && p.frames >= 35) {
+      p.afterFps = p.elapsed > 0 ? p.frames / p.elapsed : 60;
+      const dropRatio = p.beforeFps > 0 ? (p.beforeFps - p.afterFps) / p.beforeFps : 0;
+      console.log('village fps', {
+        stage: 'after',
+        fps: Number(p.afterFps.toFixed(1)),
+        beforeFps: Number(p.beforeFps.toFixed(1)),
+        dropPct: Number((dropRatio * 100).toFixed(1)),
+      });
+      if (dropRatio > 0.2) {
+        if (rt.motes) {
+          rt.motes.activeCount = Math.floor(rt.motes.totalCount * 0.4);
+          rt.motes.geo.setDrawRange(0, rt.motes.activeCount);
+        }
+        if (rt.clouds) {
+          rt.clouds.group.visible = false;
+        }
+        console.log('village fps', {
+          stage: 'trimmed',
+          motes: rt.motes ? rt.motes.activeCount : 0,
+          cloudsVisible: false,
+        });
+      }
+      p.stage = 'done';
+    }
+  }
+
   rt.renderer.render(rt.scene, rt.camera);
 
   if (stillActive && !rt.paused && !rt.disposed) {
@@ -226,19 +440,36 @@ export function initWorld(canvas, profile) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#7bc6f7');
-  scene.fog = new THREE.Fog('#9bd4f8', 24, 52);
+  scene.background = new THREE.Color('#7ec4f6');
+  // Warm sunlit horizon fog matching gradient sky dome
+  scene.fog = new THREE.Fog('#f0d8b8', 26, 62);
 
   const width = canvas.clientWidth || window.innerWidth || 800;
   const height = canvas.clientHeight || window.innerHeight || 600;
-  const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 110);
+  const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 130);
   renderer.setSize(width, height, false);
 
-  // Soft anime daylight (no shadow maps)
-  const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x3b6b4c, 0.92);
-  const sun = new THREE.DirectionalLight(0xfff7e6, 0.95);
-  sun.position.set(12, 18, 10);
-  scene.add(hemi, sun);
+  // Genshin-inspired warm afternoon 3-light rig (matching arena warmth, no shadow maps)
+  const hemi = new THREE.HemisphereLight(0xfff5e4, 0x4c7c4e, 0.96);
+  const sun = new THREE.DirectionalLight(0xffe1b0, 1.25);
+  sun.position.set(14, 16, 9);
+  const fill = new THREE.DirectionalLight(0xfff7eb, 0.58);
+  fill.position.set(4, 8, 16);
+  scene.add(hemi, sun, fill);
+
+  const reducedMotion = prefersReducedMotion();
+  const skyDome = buildVillageSkyDome();
+  scene.add(skyDome.mesh);
+
+  const clouds = buildVillageClouds();
+  const motes = reducedMotion ? null : buildVillageMotes(VILLAGE_MOTE_COUNT);
+  // Start hidden during the 20-frame baseline FPS probe (visible immediately if reduced-motion for static clouds)
+  clouds.group.visible = reducedMotion;
+  scene.add(clouds.group);
+  if (motes) {
+    motes.points.visible = false;
+    scene.add(motes.points);
+  }
 
   const env = createVillageEnvironment();
   scene.add(env.group);
@@ -267,6 +498,12 @@ export function initWorld(canvas, profile) {
     scene,
     camera,
     env,
+    skyDome,
+    clouds,
+    motes,
+    ambientEnabled: !reducedMotion,
+    ambientElapsed: 0,
+    fpsProbe: reducedMotion ? null : { stage: 'before', frames: 0, elapsed: 0, beforeFps: 0, afterFps: 0 },
     player,
     npcs,
     monsters,
@@ -347,8 +584,11 @@ export function initWorld(canvas, profile) {
   window.addEventListener('resize', rt.onResize);
 
   runtime = rt;
-  // Render initial static frame (no perpetual loop while idle)
+  // Render initial frame; start gentle ambient loop only when reduced-motion is off
   rt.renderer.render(rt.scene, rt.camera);
+  if (rt.ambientEnabled) {
+    scheduleFrame(rt);
+  }
 
   return {
     pauseWorld,
@@ -376,6 +616,9 @@ export function resumeWorld() {
   rt.paused = false;
   rt.input?.setEnabled(false);
   rt.renderer.render(rt.scene, rt.camera);
+  if (rt.ambientEnabled) {
+    scheduleFrame(rt);
+  }
   // Delay re-enabling canvas input briefly so double-clicks closing overlays do not bleed into the 3D world.
   rt.resumeInputTimer = setTimeout(() => {
     rt.resumeInputTimer = null;
@@ -416,6 +659,21 @@ export function disposeWorld() {
   rt.input?.dispose();
   if (rt.onResize) {
     window.removeEventListener('resize', rt.onResize);
+  }
+  if (rt.skyDome) {
+    rt.scene.remove(rt.skyDome.mesh);
+    rt.skyDome.geo.dispose();
+    rt.skyDome.mat.dispose();
+  }
+  if (rt.clouds) {
+    rt.scene.remove(rt.clouds.group);
+    rt.clouds.geo.dispose();
+    rt.clouds.mat.dispose();
+  }
+  if (rt.motes) {
+    rt.scene.remove(rt.motes.points);
+    rt.motes.geo.dispose();
+    rt.motes.mat.dispose();
   }
   rt.renderer.dispose();
 }

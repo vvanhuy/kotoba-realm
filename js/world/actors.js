@@ -18,10 +18,10 @@ let sharedOutlineMat = null;
 
 export function getToonGradientMap() {
   if (sharedGradientMap) return sharedGradientMap;
-  // 3-step cel-shading ramp in RGBAFormat for full WebGL1/WebGL2 compatibility.
+  // Crisp 3-step anime cel-shading ramp in RGBAFormat (DataTexture, no external image).
   const data = new Uint8Array([
-    105, 105, 105, 255,
-    185, 185, 185, 255,
+    98, 98, 98, 255,
+    182, 182, 182, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -635,22 +635,32 @@ export function createVillageEnvironment() {
 
   // Main meadow ground (raycast target for tap-to-move)
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(52, 52),
-    makeToonMaterial('#5da662'),
+    new THREE.PlaneGeometry(56, 56),
+    makeToonMaterial('#62b25c'),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.name = 'kr-ground';
   group.add(ground);
 
-  // Cobblestone village plaza
+  // Cobblestone village plaza (warm cream stone)
   const plaza = new THREE.Mesh(
     new THREE.CircleGeometry(6.4, 32),
-    makeToonMaterial('#cbd5e1'),
+    makeToonMaterial('#dfd8c4'),
   );
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(0, 0.02, -0.5);
   plaza.raycast = () => {};
   group.add(plaza);
+
+  // Subtle decorative plaza rim ring
+  const plazaRim = new THREE.Mesh(
+    new THREE.RingGeometry(6.15, 6.55, 36),
+    makeToonMaterial('#bfa984'),
+  );
+  plazaRim.rotation.x = -Math.PI / 2;
+  plazaRim.position.set(0, 0.023, -0.5);
+  plazaRim.raycast = () => {};
+  group.add(plazaRim);
 
   // Road to Boss Gate (north)
   const northRoad = new THREE.Mesh(
@@ -740,6 +750,36 @@ export function createVillageEnvironment() {
   for (const [tx, tz, sc] of treeCoords) {
     group.add(buildTree(tx, tz, sc));
     colliders.push({ x: tx, z: tz, r: 1.05 * sc });
+  }
+
+  // Sunlit wildflower & grass accents along meadow edges (non-blocking visual polish)
+  const flowerSpots = [
+    [-8.2, -2.1, '#fef08a'],
+    [-7.8, 5.4, '#f9a8d4'],
+    [-3.4, 7.6, '#ffffff'],
+    [3.8, 7.4, '#fef08a'],
+    [8.8, 5.6, '#93c5fd'],
+    [9.4, -1.6, '#f9a8d4'],
+    [-4.2, -10.8, '#ffffff'],
+    [3.9, -11.2, '#fef08a'],
+    [-9.6, -8.4, '#93c5fd'],
+    [10.2, -8.6, '#fef08a'],
+  ];
+  const flowerGeo = new THREE.OctahedronGeometry(0.14, 0);
+  const tuftGeo = new THREE.ConeGeometry(0.12, 0.3, 4);
+  const tuftMat = makeToonMaterial('#47994b');
+  for (const [fx, fz, col] of flowerSpots) {
+    const patch = new THREE.Group();
+    patch.position.set(fx, 0, fz);
+    const tuft = new THREE.Mesh(tuftGeo, tuftMat);
+    tuft.position.y = 0.14;
+    tuft.raycast = () => {};
+    const bloom = new THREE.Mesh(flowerGeo, makeToonMaterial(col));
+    bloom.position.set(0.12, 0.24, 0.08);
+    bloom.scale.set(1, 0.65, 1);
+    bloom.raycast = () => {};
+    patch.add(tuft, bloom);
+    group.add(patch);
   }
 
   // Destination tap marker ring
