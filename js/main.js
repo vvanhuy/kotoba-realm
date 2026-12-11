@@ -17,6 +17,8 @@ import { esc, toast } from './core/ui.js';
 import { openGrimoire } from './screens/grimoire.js';
 import { openStatus } from './screens/status.js';
 import { mountTitle, renderChibiSvg } from './screens/title.js';
+import { getPreloadedHeroVrm, preloadHeroVrm } from './three-d/arena.js';
+import { createRenderPauseState } from './three-d/arena-math.js';
 import {
   disposeWorld,
   initWorld,
@@ -69,6 +71,7 @@ let worldInitialized = false;
 let unsubscribeInteract = null;
 let unsubscribeAi = null;
 let activeDialogueTimer = null;
+const battleRenderPause = createRenderPauseState({ pauseWorld, resumeWorld });
 
 function jobNameOf(jobId) {
   const found = JOBS.find((item) => item.id === jobId || item.name === jobId);
@@ -404,9 +407,14 @@ function openQuickSettings() {
 
 function startBattleFlow(monsterId) {
   if (!currentProfile) return;
-  pauseWorld();
+  battleRenderPause.enterBattle();
   const handle = openBattle(monsterId, currentProfile, {
     container: overlayRoot,
+    heroVrm: getPreloadedHeroVrm(),
+    heroVrmPromise: preloadHeroVrm(),
+    onResultScreen() {
+      battleRenderPause.enterResult();
+    },
     onEnd(result) {
       if (result?.profile) {
         currentProfile = result.profile;
@@ -415,11 +423,11 @@ function startBattleFlow(monsterId) {
       audio.bgm('village');
       renderHud();
       updateWorldProfile(currentProfile);
-      resumeWorld();
+      battleRenderPause.exitBattle();
     },
   });
   if (!handle) {
-    resumeWorld();
+    battleRenderPause.exitBattle();
   }
 }
 
@@ -519,6 +527,9 @@ function enterWorld(profile) {
     resumeWorld();
   }
 
+  // Preload & warm-compile hero VRM once in the background when entering the village
+  preloadHeroVrm();
+
   if (!unsubscribeInteract) {
     unsubscribeInteract = onInteract(handleWorldInteract);
   }
@@ -538,6 +549,7 @@ function enterWorld(profile) {
 function showTitle() {
   currentProfile = null;
   clearDialogueTimer();
+  battleRenderPause.reset();
   audio.bgm(null);
 
   if (worldInitialized) {

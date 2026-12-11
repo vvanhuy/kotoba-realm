@@ -69,6 +69,107 @@
   transition: opacity 0.25s ease;
 }
 
+.arena-canvas-host {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.battle-arena.is-3d-active .stage-bg-img,
+.battle-arena.is-3d-active .stage-scrim,
+.battle-arena.is-3d-active .stage-sprite-frame {
+  display: none;
+}
+
+/* Pin compact ~80% name+HP cards flush to the top corners and center turn pill between them */
+.battle-arena.is-3d-active .stage-topbar {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0;
+  gap: 4px;
+  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  max-width: 34%;
+  pointer-events: none;
+}
+
+.battle-arena.is-3d-active .stage-turn-pill {
+  padding: 2px 9px;
+  font-size: 0.72rem;
+}
+
+.battle-arena.is-3d-active .stage-phase-pill,
+.battle-arena.is-3d-active .stage-weakness-pill {
+  padding: 1px 7px;
+  font-size: 0.68rem;
+}
+
+.battle-arena.is-3d-active .stage-floor {
+  align-items: start;
+  padding: 6px 8px 6px;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.battle-arena.is-3d-active .stage-actor {
+  gap: 0;
+}
+
+.battle-arena.is-3d-active .stage-actor-player {
+  align-items: flex-start;
+}
+
+.battle-arena.is-3d-active .stage-actor-enemy {
+  align-items: flex-end;
+}
+
+.battle-arena.is-3d-active .stage-head-hud {
+  max-width: 192px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  gap: 3px;
+  background: rgba(9, 14, 28, 0.76);
+  backdrop-filter: blur(4px);
+}
+
+.battle-arena.is-3d-active .stage-actor-name {
+  font-size: 0.76rem;
+}
+
+.battle-arena.is-3d-active .battle-rank-pill {
+  height: 16px;
+  min-width: 21px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+}
+
+.battle-arena.is-3d-active .stage-actor-sub {
+  font-size: 0.64rem;
+}
+
+.battle-arena.is-3d-active .stage-bar-labels {
+  font-size: 0.62rem;
+}
+
+.battle-arena.is-3d-active .stage-bar-track {
+  height: 6px;
+}
+
+.battle-arena.is-3d-active .stage-bar-track.is-mp {
+  height: 5px;
+}
+
 .battle-arena.has-bg-art .stage-bg-img {
   opacity: 1;
 }
@@ -1251,6 +1352,44 @@
     padding: 5px 7px;
     border-radius: 9px;
     gap: 3px;
+  }
+
+  .battle-arena.is-3d-active .stage-topbar {
+    top: 4px;
+    max-width: 32%;
+  }
+
+  .battle-arena.is-3d-active .stage-turn-pill {
+    padding: 2px 6px;
+    font-size: 0.6rem;
+  }
+
+  .battle-arena.is-3d-active .stage-floor {
+    padding: 4px 5px 4px;
+    gap: 4px;
+  }
+
+  .battle-arena.is-3d-active .stage-head-hud {
+    max-width: 118px;
+    padding: 3px 5px;
+    border-radius: 7px;
+    gap: 2px;
+  }
+
+  .battle-arena.is-3d-active .stage-actor-name {
+    font-size: 0.64rem;
+  }
+
+  .battle-arena.is-3d-active .stage-bar-labels {
+    font-size: 0.56rem;
+  }
+
+  .battle-arena.is-3d-active .stage-bar-track {
+    height: 5px;
+  }
+
+  .battle-arena.is-3d-active .stage-bar-track.is-mp {
+    height: 4px;
   }
 
   .stage-actor-name {

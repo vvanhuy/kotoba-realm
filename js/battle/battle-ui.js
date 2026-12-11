@@ -11,6 +11,7 @@ import { getCardStat, recordAttempt } from '../core/storage.js';
 import { speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
+import { createArena } from '../three-d/arena.js';
 import { answer, createBattle } from './engine.js';
 import {
   isAnswerCorrect,
@@ -251,6 +252,9 @@ export function openBattle(monsterId, profile, options = {}) {
   const {
     onEnd,
     onExplain,
+    onResultScreen,
+    heroVrm = null,
+    heroVrmPromise = null,
     container = typeof document !== 'undefined' ? document.getElementById('overlay-root') : null,
     rng = Math.random,
   } = options;
@@ -299,7 +303,11 @@ export function openBattle(monsterId, profile, options = {}) {
   let inputUnlockedAt = 0;
   let closed = false;
   let resultShown = false;
+  let transitioningToResult = false;
   let keyListenerAttached = false;
+  let arenaHandle = null;
+  let fallbackArtLoaded = false;
+  const deferred2dImages = [];
 
   const HINT_COOLDOWN_MS = 350;
   const RETREAT_ARM_MS = 450;
@@ -375,11 +383,81 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
+  function load2dFallbackArt() {
+    if (closed || resultShown || arenaHandle || fallbackArtLoaded) return;
+    fallbackArtLoaded = true;
+    for (const entry of deferred2dImages) {
+      if (!entry.img.src && entry.src) {
+        entry.img.src = entry.src;
+      }
+    }
+  }
+
+  function disposeArena() {
+    if (arenaHandle) {
+      try {
+        arenaHandle.dispose();
+      } catch {
+        // Ignore cleanup errors during teardown.
+      }
+      arenaHandle = null;
+    }
+    const arenaEl = container.querySelector('#kr-battle-arena');
+    if (arenaEl) {
+      arenaEl.classList.remove('is-3d-active');
+    }
+  }
+
+  function mountArena3d(vrm) {
+    if (closed || resultShown || arenaHandle || !vrm) return false;
+    const arenaEl = container.querySelector('#kr-battle-arena');
+    const host = container.querySelector('#kr-arena-canvas-host');
+    if (!arenaEl || !host) return false;
+
+    try {
+      const handle = createArena(host, { heroVrm: vrm });
+      handle.setMonster(monster.id);
+      arenaHandle = handle;
+      arenaEl.classList.add('is-3d-active');
+      return true;
+    } catch (err) {
+      console.warn('[battle-ui] 3D arena unavailable, keeping 2D stage fallback:', err);
+      host.textContent = '';
+      arenaEl.classList.remove('is-3d-active');
+      arenaHandle = null;
+      return false;
+    }
+  }
+
+  async function endBattleVisuals(outcome) {
+    // Hook reserved for Task B2: await victory / die 3D animations before disposing the arena.
+    return outcome;
+  }
+
+  async function transitionToResultScreen() {
+    if (closed || resultShown || transitioningToResult) return;
+    transitioningToResult = true;
+    clearAllTimers();
+    detachKeyListener();
+    try {
+      await endBattleVisuals(battleState.status);
+    } catch {
+      // Never block result summary if visual animation fails.
+    }
+    if (closed || resultShown) return;
+    disposeArena();
+    if (typeof onResultScreen === 'function') {
+      onResultScreen();
+    }
+    renderResultScreen();
+  }
+
   function closeOverlay(outcome) {
     if (closed) return;
     closed = true;
     clearAllTimers();
     detachKeyListener();
+    disposeArena();
     stopSpeaking();
     updateDebugBattleHook(null);
 
@@ -446,6 +524,7 @@ export function openBattle(monsterId, profile, options = {}) {
       getQuestion: () => (currentQuestion ? { ...currentQuestion } : null),
       getCard: () => (currentCard ? { ...currentCard } : null),
       getMonster: () => ({ ...monster }),
+      getArena: () => arenaHandle,
     });
   }
 
@@ -764,7 +843,7 @@ export function openBattle(monsterId, profile, options = {}) {
           enemyActor?.classList.add('is-defeated');
         }, dissolveStart);
         schedule(() => {
-          renderResultScreen();
+          transitionToResultScreen();
         }, resultDelay);
       }
     }
@@ -1042,7 +1121,7 @@ export function openBattle(monsterId, profile, options = {}) {
       audio.sfx('click');
       try {
         if (battleFinished) {
-          renderResultScreen();
+          transitionToResultScreen();
         } else {
           buildNextQuestion();
           renderTurnContent();
@@ -1149,7 +1228,8 @@ export function openBattle(monsterId, profile, options = {}) {
         frame.classList.remove('has-art');
       });
 
-      img.src = src;
+      // Defer setting img.src until 2D fallback is actually activated (skip network loads in 3D mode).
+      deferred2dImages.push({ img, src });
       frame.appendChild(img);
     }
 
@@ -1172,6 +1252,12 @@ export function openBattle(monsterId, profile, options = {}) {
     arena.id = 'kr-battle-arena';
     arena.setAttribute('aria-label', TEXT.stageAria);
 
+    // 3D canvas host (shown when WebGL + hero VRM succeed; hidden/empty in 2D fallback)
+    const arenaCanvasHost = el('div', 'arena-canvas-host');
+    arenaCanvasHost.id = 'kr-arena-canvas-host';
+    arenaCanvasHost.setAttribute('aria-hidden', 'true');
+    arena.appendChild(arenaCanvasHost);
+
     if (artConfig.bg) {
       const bgImg = el('img', 'stage-bg-img');
       bgImg.alt = '';
@@ -1186,7 +1272,8 @@ export function openBattle(monsterId, profile, options = {}) {
         bgImg.hidden = true;
         arena.classList.remove('has-bg-art');
       });
-      bgImg.src = artConfig.bg;
+      // Defer loading bg-town.jpg / bg-forest.jpg unless 2D fallback is used.
+      deferred2dImages.push({ img: bgImg, src: artConfig.bg });
       arena.appendChild(bgImg);
     }
 
@@ -1687,6 +1774,24 @@ export function openBattle(monsterId, profile, options = {}) {
   try {
     audio.bgm(monster.isBoss ? 'boss' : 'battle');
     mountBattleShell();
+    if (heroVrm) {
+      if (!mountArena3d(heroVrm)) {
+        load2dFallbackArt();
+      }
+    } else if (heroVrmPromise && typeof heroVrmPromise.then === 'function') {
+      heroVrmPromise
+        .then((loadedVrm) => {
+          if (closed || resultShown) return;
+          if (!loadedVrm || !mountArena3d(loadedVrm)) {
+            load2dFallbackArt();
+          }
+        })
+        .catch(() => {
+          load2dFallbackArt();
+        });
+    } else {
+      load2dFallbackArt();
+    }
     attachKeyListener();
     buildNextQuestion();
     renderTurnContent();

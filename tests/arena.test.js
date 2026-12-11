@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ARENA_CONFIG,
+  MONSTER_ANIM_NAMES,
+  computeArenaCamera,
+  sampleMonsterIdle,
+  sampleMonsterAnim,
+  createMonsterAnimController,
+  createRenderPauseState,
+} from '../js/three-d/arena-math.js';
+
+test('ARENA_CONFIG places hero on left facing right and monster on right facing left', () => {
+  assert.ok(ARENA_CONFIG.hero.x < 0);
+  assert.ok(ARENA_CONFIG.monster.x > 0);
+  assert.ok(ARENA_CONFIG.hero.facingY > 0);
+  assert.ok(ARENA_CONFIG.monster.facingY < 0);
+  assert.ok(ARENA_CONFIG.camera.angleDeg >= 20 && ARENA_CONFIG.camera.angleDeg <= 30);
+  assert.deepEqual(MONSTER_ANIM_NAMES, ['hit', 'attack', 'die']);
+});
+
+test('computeArenaCamera produces ~22-25 deg JRPG diagonal framing keeping both actors in view and hero face visible', () => {
+  const cam = computeArenaCamera(ARENA_CONFIG);
+  const dx = cam.position.x - cam.target.x;
+  const dz = cam.position.z - cam.target.z;
+  const angleDeg = Math.abs((Math.atan2(dx, dz) * 180) / Math.PI);
+
+  assert.ok(dz > 4);
+  assert.ok(cam.position.y > 1.2 && cam.position.y < 1.9);
+  assert.ok(Math.abs(angleDeg - ARENA_CONFIG.camera.angleDeg) < 1.5);
+
+  // VRM 1.0 forward is +Z rotated by facingY -> (sin(facingY), 0, cos(facingY))
+  const heroFwdX = Math.sin(ARENA_CONFIG.hero.facingY);
+  const heroFwdZ = Math.cos(ARENA_CONFIG.hero.facingY);
+  const toCamX = cam.position.x - ARENA_CONFIG.hero.x;
+  const toCamZ = cam.position.z - ARENA_CONFIG.hero.z;
+  const toCamLen = Math.hypot(toCamX, toCamZ);
+  const dot = (heroFwdX * toCamX + heroFwdZ * toCamZ) / toCamLen;
+  // Hero looks right (+X) while angled ~35 deg toward camera -> face clearly visible (dot > 0.7)
+  assert.ok(heroFwdX > 0.6);
+  assert.ok(dot > 0.7, `Expected hero to face toward camera (dot=${dot.toFixed(2)})`);
+
+  // Slime world height ~0.5-0.65x hero height
+  const slimeHeight = ARENA_CONFIG.monster.slimeRawHeight * ARENA_CONFIG.monster.slimeScale;
+  const heightRatio = slimeHeight / ARENA_CONFIG.hero.approxHeight;
+  assert.ok(heightRatio >= 0.5 && heightRatio <= 0.65, `Unexpected slime/hero ratio ${heightRatio}`);
+
+  // Fill light from camera side + side-front sun (not behind hero)
+  assert.ok(ARENA_CONFIG.lights.fill.intensity >= 0.4 && ARENA_CONFIG.lights.fill.intensity <= 0.8);
+  assert.ok(ARENA_CONFIG.lights.fill.position.z > 0);
+  assert.ok(ARENA_CONFIG.lights.sun.position.z > 0 && ARENA_CONFIG.lights.sun.position.x > 0);
+});
+
+test('sampleMonsterIdle animates slime squish/bob and gentle float for placeholders', () => {
+  const s0 = sampleMonsterIdle(0, 'slime');
+  const sQuarter = sampleMonsterIdle(0.5, 'slime');
+  assert.ok(Math.abs(s0.scaleY - 1) < 0.05);
+  assert.notEqual(sQuarter.scaleY, s0.scaleY);
+  assert.notEqual(sQuarter.scaleX, s0.scaleX);
+  assert.equal(sQuarter.opacity, 1);
+
+  const g0 = sampleMonsterIdle(0, 'golem');
+  const gHalf = sampleMonsterIdle(0.6, 'golem');
+  assert.notEqual(gHalf.offsetY, g0.offsetY);
+  assert.equal(gHalf.opacity, 1);
+});
+
+test('sampleMonsterAnim handles hit, attack, and die with expected motion and opacity', () => {
+  // hit: shakes horizontally, brief flash, returns to rest at t=1
+  const hitMid = sampleMonsterAnim('hit', 0.25);
+  assert.ok(hitMid.offsetX !== 0 || hitMid.flash > 0);
+  assert.ok(hitMid.flash > 0.2);
+  assert.equal(hitMid.opacity, 1);
+  const hitEnd = sampleMonsterAnim('hit', 1);
+  assert.equal(hitEnd.offsetX, 0);
+  assert.equal(hitEnd.flash, 0);
+  assert.equal(hitEnd.opacity, 1);
+
+  // attack: lunges toward hero (-X) at peak, returns to 0 at t=1
+  const atkPeak = sampleMonsterAnim('attack', 0.42);
+  assert.ok(atkPeak.offsetX < -0.5);
+  assert.equal(atkPeak.opacity, 1);
+  const atkEnd = sampleMonsterAnim('attack', 1);
+  assert.equal(atkEnd.offsetX, 0);
+
+  // die: shrinks scale and fades opacity to 0
+  const dieStart = sampleMonsterAnim('die', 0);
+  const dieMid = sampleMonsterAnim('die', 0.5);
+  const dieEnd = sampleMonsterAnim('die', 1);
+  assert.equal(dieStart.opacity, 1);
+  assert.ok(dieMid.scaleX < 1 && dieMid.scaleX > dieEnd.scaleX);
+  assert.ok(dieMid.opacity < 1 && dieMid.opacity > 0);
+  assert.equal(dieEnd.opacity, 0);
+  assert.ok(dieEnd.scaleX < 0.25);
+});
+
+test('createMonsterAnimController resolves promises, supports interruption, and rejects unknown names', async () => {
+  const ctrl = createMonsterAnimController();
+  assert.equal(ctrl.current, 'idle');
+
+  await assert.rejects(() => ctrl.play('dance'), RangeError);
+  assert.equal(ctrl.current, 'idle');
+
+  // Play hit -> interrupt with attack -> finish attack
+  const pHit = ctrl.play('hit');
+  assert.equal(ctrl.current, 'hit');
+  ctrl.update(0.12);
+
+  const pAtk = ctrl.play('attack');
+  const hitRes = await pHit;
+  assert.deepEqual(hitRes, { name: 'hit', interrupted: true });
+  assert.equal(ctrl.current, 'attack');
+
+  const midSample = ctrl.update(0.22);
+  assert.ok(midSample.offsetX < -0.4);
+
+  ctrl.update(0.5);
+  const atkRes = await pAtk;
+  assert.deepEqual(atkRes, { name: 'attack', interrupted: false });
+  assert.equal(ctrl.current, 'idle');
+
+  // Play die -> holds dead hidden state (opacity 0) after completion until reset
+  const pDie = ctrl.play('die');
+  const endSample = ctrl.update(1.0);
+  const dieRes = await pDie;
+  assert.deepEqual(dieRes, { name: 'die', interrupted: false });
+  assert.equal(endSample.opacity, 0);
+  assert.equal(ctrl.isDefeated, true);
+
+  ctrl.reset();
+  assert.equal(ctrl.isDefeated, false);
+  assert.equal(ctrl.current, 'idle');
+});
+
+test('createRenderPauseState coordinates village pause and arena loop across battle lifecycle', () => {
+  const calls = [];
+  const state = createRenderPauseState({
+    pauseWorld: () => calls.push('pauseWorld'),
+    resumeWorld: () => calls.push('resumeWorld'),
+  });
+
+  assert.equal(state.worldPaused, false);
+  assert.equal(state.arenaActive, false);
+
+  // Entering battle pauses village loop and activates arena loop
+  state.enterBattle();
+  assert.equal(state.worldPaused, true);
+  assert.equal(state.arenaActive, true);
+  assert.deepEqual(calls, ['pauseWorld']);
+
+  // Showing result screen stops arena loop while keeping village paused
+  state.enterResult();
+  assert.equal(state.worldPaused, true);
+  assert.equal(state.arenaActive, false);
+  assert.deepEqual(calls, ['pauseWorld']);
+
+  // Leaving battle resumes village loop (idempotent on repeated exit)
+  state.exitBattle();
+  state.exitBattle();
+  assert.equal(state.worldPaused, false);
+  assert.equal(state.arenaActive, false);
+  assert.deepEqual(calls, ['pauseWorld', 'resumeWorld']);
+
+  // Reset clears flags without firing resumeWorld (e.g. returning to title screen)
+  state.enterBattle();
+  state.reset();
+  assert.equal(state.worldPaused, false);
+  assert.equal(state.arenaActive, false);
+  assert.deepEqual(calls, ['pauseWorld', 'resumeWorld', 'pauseWorld']);
+});

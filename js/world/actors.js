@@ -51,8 +51,8 @@ export function makeToonMaterial(color, extra = {}) {
   });
 }
 
-export function addToonOutline(mesh, scale = 1.05) {
-  const outline = new THREE.Mesh(mesh.geometry, getOutlineMaterial());
+export function addToonOutline(mesh, scale = 1.05, outlineMat = null) {
+  const outline = new THREE.Mesh(mesh.geometry, outlineMat || getOutlineMaterial());
   outline.scale.setScalar(scale);
   outline.userData.isOutline = true;
   outline.raycast = () => {};
@@ -60,10 +60,14 @@ export function addToonOutline(mesh, scale = 1.05) {
   return outline;
 }
 
-export function makeToonMesh(geometry, color, { outline = true, outlineScale = 1.05, ...matOpts } = {}) {
+export function makeToonMesh(
+  geometry,
+  color,
+  { outline = true, outlineScale = 1.05, outlineMaterial = null, ...matOpts } = {},
+) {
   const mesh = new THREE.Mesh(geometry, makeToonMaterial(color, matOpts));
   if (outline) {
-    addToonOutline(mesh, outlineScale);
+    addToonOutline(mesh, outlineScale, outlineMaterial);
   }
   return mesh;
 }
@@ -381,10 +385,13 @@ export function createVillageNpcs() {
   });
 }
 
-function buildSlimeMesh(colorHex) {
+export function buildSlimeMesh(colorHex, { ownOutline = false } = {}) {
   const group = new THREE.Group();
+  const outlineMaterial = ownOutline
+    ? new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide })
+    : null;
 
-  const body = makeToonMesh(new THREE.SphereGeometry(0.72, 16, 12), colorHex);
+  const body = makeToonMesh(new THREE.SphereGeometry(0.72, 16, 12), colorHex, { outlineMaterial });
   body.scale.set(1.12, 0.82, 1.08);
   body.position.y = 0.56;
   group.add(body);
@@ -398,7 +405,7 @@ function buildSlimeMesh(colorHex) {
   group.add(leftEye, rightEye);
 
   // Crown crystal
-  const gem = makeToonMesh(new THREE.OctahedronGeometry(0.18, 0), '#e0f2fe');
+  const gem = makeToonMesh(new THREE.OctahedronGeometry(0.18, 0), '#e0f2fe', { outlineMaterial });
   gem.position.set(0, 1.24, 0);
   group.add(gem);
 
@@ -606,7 +613,7 @@ function buildHouse({ x, z, width, height, depth, wallColor, roofColor, rotY = 0
   return house;
 }
 
-function buildTree(x, z, scale = 1) {
+export function buildTree(x, z, scale = 1) {
   const tree = new THREE.Group();
   tree.position.set(x, 0, z);
   tree.scale.setScalar(scale);
