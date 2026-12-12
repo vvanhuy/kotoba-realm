@@ -502,4 +502,15 @@ export const ZH_TW = {
   'analytics.recentAcc': '近 20 題正確率（自適應視窗）',
   'analytics.recentDays': '近期造訪日期',
   'analytics.secUnit': '秒',
+
+  // Loading Progress Screen
+  'loading.title': '正在載入 3D 冒險舞台…',
+  'loading.subtitle': '正在下載勇者與魔物模型',
+  'loading.tipLabel': '英文學習小撇步',
+  'loading.nextTip': '換一則提示',
+  'loading.skip': '先進入村莊',
+  'loading.ready': '3D 模型載入完成！',
+  'loading.fallback2d': '部分模型略過，將自動使用 2D 舞台繼續遊玩',
+  'loading.assetHero': '載入主角 3D 模型（hero.vrm）',
+  'loading.assetMonsters': '載入魔物 3D 模型',
 };

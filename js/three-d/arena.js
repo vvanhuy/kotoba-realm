@@ -7,6 +7,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { getMonster } from '../../data/monsters.js';
 import {
+  DEFAULT_MODEL_ENTRIES,
+  createLoadingProgressTracker,
+} from '../core/loader-progress.js';
+import {
   buildSlimeMesh,
   buildTree,
   createNameplate,
@@ -60,6 +64,41 @@ let heroPreloadFailed = false;
 const preloadedMonsterGlbs = new Map();
 const monsterGlbPromises = new Map();
 const monsterGlbFailed = new Set();
+const modelProgressTracker = createLoadingProgressTracker(DEFAULT_MODEL_ENTRIES);
+const modelProgressListeners = new Set();
+
+function notifyModelProgress() {
+  const snap = modelProgressTracker.getSnapshot();
+  for (const fn of Array.from(modelProgressListeners)) {
+    try {
+      fn(snap);
+    } catch {
+      // Ignore subscriber errors so loader never stalls
+    }
+  }
+  return snap;
+}
+
+export function subscribeModelLoadProgress(fn) {
+  if (typeof fn !== 'function') return () => {};
+  modelProgressListeners.add(fn);
+  try {
+    fn(modelProgressTracker.getSnapshot());
+  } catch {
+    // Ignore initial callback error
+  }
+  return () => {
+    modelProgressListeners.delete(fn);
+  };
+}
+
+export function getModelLoadSnapshot() {
+  return modelProgressTracker.getSnapshot();
+}
+
+export function areBattleModelsSettled() {
+  return modelProgressTracker.getSnapshot().isComplete;
+}
 
 function getOrCreateArenaRenderer() {
   if (sharedRenderer && sharedCanvas) {
@@ -1017,11 +1056,18 @@ function disposeObjectSubtree(root, extraTextures = []) {
  * Preload hero.vrm once (when entering the village) and warm-compile its shaders
  * on the reusable battle WebGLRenderer. Never throws; returns null on failure.
  */
-export function preloadHeroVrm(url = DEFAULT_HERO_VRM_URL) {
+export function preloadHeroVrm(url = DEFAULT_HERO_VRM_URL, { onProgress } = {}) {
   if (preloadedHeroVrm) {
+    modelProgressTracker.complete('hero', { failed: false });
+    const snap = notifyModelProgress();
+    if (typeof onProgress === 'function') onProgress(snap);
     return Promise.resolve(preloadedHeroVrm);
   }
   if (heroPreloadPromise) {
+    if (typeof onProgress === 'function') {
+      const unsub = subscribeModelLoadProgress(onProgress);
+      heroPreloadPromise.finally(unsub);
+    }
     return heroPreloadPromise;
   }
 
@@ -1036,6 +1082,9 @@ export function preloadHeroVrm(url = DEFAULT_HERO_VRM_URL) {
         if (!vrm) {
           heroPreloadFailed = true;
           heroPreloadPromise = null;
+          modelProgressTracker.complete('hero', { failed: true });
+          const snap = notifyModelProgress();
+          if (typeof onProgress === 'function') onProgress(snap);
           resolve(null);
           return;
         }
@@ -1065,12 +1114,24 @@ export function preloadHeroVrm(url = DEFAULT_HERO_VRM_URL) {
 
         preloadedHeroVrm = vrm;
         heroPreloadFailed = false;
+        modelProgressTracker.complete('hero', { failed: false });
+        const snap = notifyModelProgress();
+        if (typeof onProgress === 'function') onProgress(snap);
         resolve(vrm);
       },
-      undefined,
+      (progressEvt) => {
+        const loaded = Number(progressEvt?.loaded) || 0;
+        const total = Number(progressEvt?.total) || 0;
+        modelProgressTracker.update('hero', loaded, total);
+        const snap = notifyModelProgress();
+        if (typeof onProgress === 'function') onProgress(snap);
+      },
       () => {
         heroPreloadFailed = true;
         heroPreloadPromise = null;
+        modelProgressTracker.complete('hero', { failed: true });
+        const snap = notifyModelProgress();
+        if (typeof onProgress === 'function') onProgress(snap);
         resolve(null);
       },
     );
@@ -1091,12 +1152,23 @@ export function isHeroVrmFailed() {
  * Preload & warm-compile a GLB monster (boss1 or slime) once on village entry.
  * Never throws; resolves null on failure so fallback procedural visuals stay intact.
  */
-export function preloadMonsterGlb(monsterId, customUrl = null) {
+export function preloadMonsterGlb(monsterId, customUrl = null, { onProgress } = {}) {
+  const trackKey = monsterId === 'boss1' || monsterId === 'slime' ? monsterId : null;
   if (preloadedMonsterGlbs.has(monsterId)) {
+    if (trackKey) {
+      modelProgressTracker.complete(trackKey, { failed: false });
+      const snap = notifyModelProgress();
+      if (typeof onProgress === 'function') onProgress(snap);
+    }
     return Promise.resolve(preloadedMonsterGlbs.get(monsterId));
   }
   if (monsterGlbPromises.has(monsterId)) {
-    return monsterGlbPromises.get(monsterId);
+    const existing = monsterGlbPromises.get(monsterId);
+    if (typeof onProgress === 'function') {
+      const unsub = subscribeModelLoadProgress(onProgress);
+      existing.finally(unsub);
+    }
+    return existing;
   }
 
   const url =
@@ -1121,6 +1193,11 @@ export function preloadMonsterGlb(monsterId, customUrl = null) {
         if (!gltf || !gltf.scene) {
           monsterGlbFailed.add(monsterId);
           monsterGlbPromises.delete(monsterId);
+          if (trackKey) {
+            modelProgressTracker.complete(trackKey, { failed: true });
+            const snap = notifyModelProgress();
+            if (typeof onProgress === 'function') onProgress(snap);
+          }
           resolve(null);
           return;
         }
@@ -1200,12 +1277,29 @@ export function preloadMonsterGlb(monsterId, customUrl = null) {
         };
         preloadedMonsterGlbs.set(monsterId, entry);
         monsterGlbFailed.delete(monsterId);
+        if (trackKey) {
+          modelProgressTracker.complete(trackKey, { failed: false });
+          const snap = notifyModelProgress();
+          if (typeof onProgress === 'function') onProgress(snap);
+        }
         resolve(entry);
       },
-      undefined,
+      (progressEvt) => {
+        if (!trackKey) return;
+        const loaded = Number(progressEvt?.loaded) || 0;
+        const total = Number(progressEvt?.total) || 0;
+        modelProgressTracker.update(trackKey, loaded, total);
+        const snap = notifyModelProgress();
+        if (typeof onProgress === 'function') onProgress(snap);
+      },
       () => {
         monsterGlbFailed.add(monsterId);
         monsterGlbPromises.delete(monsterId);
+        if (trackKey) {
+          modelProgressTracker.complete(trackKey, { failed: true });
+          const snap = notifyModelProgress();
+          if (typeof onProgress === 'function') onProgress(snap);
+        }
         resolve(null);
       },
     );
@@ -1215,12 +1309,17 @@ export function preloadMonsterGlb(monsterId, customUrl = null) {
   return promise;
 }
 
-export function preloadBattleModels() {
-  return Promise.all([
+export function preloadBattleModels({ onProgress } = {}) {
+  const unsub = typeof onProgress === 'function' ? subscribeModelLoadProgress(onProgress) : null;
+  const all = Promise.all([
     preloadHeroVrm(),
     preloadMonsterGlb('boss1'),
     preloadMonsterGlb('slime'),
   ]);
+  if (unsub) {
+    all.finally(unsub);
+  }
+  return all;
 }
 
 function createNoopAnimator() {

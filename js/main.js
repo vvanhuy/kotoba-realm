@@ -34,11 +34,18 @@ import { esc, toast } from './core/ui.js';
 import { getZoneById } from './core/zones.js';
 import { openBestiary } from './screens/bestiary.js';
 import { openGrimoire } from './screens/grimoire.js';
+import { showLoadingDemo, showLoadingOverlay } from './screens/loading.js';
 import { openWorldMap } from './screens/map.js';
 import { openRunes } from './screens/runes.js';
 import { openStatus } from './screens/status.js';
 import { formatIntroPageCounter, mountTitle, renderChibiSvg } from './screens/title.js';
-import { getPreloadedHeroVrm, preloadBattleModels, preloadHeroVrm } from './three-d/arena.js';
+import {
+  areBattleModelsSettled,
+  getPreloadedHeroVrm,
+  preloadBattleModels,
+  preloadHeroVrm,
+  subscribeModelLoadProgress,
+} from './three-d/arena.js';
 import { createRenderPauseState } from './three-d/arena-math.js';
 import {
   disposeWorld,
@@ -1048,7 +1055,10 @@ function enterWorld(profile) {
   }
   setWorldZoneTheme(getZoneById(currentProfile.currentZone || 'village'));
 
-  // Preload & warm-compile hero VRM and battle monster GLBs once in the background
+  // Preload & warm-compile hero VRM and battle monster GLBs with real progress overlay (non-blocking on error)
+  if (!areBattleModelsSettled()) {
+    showLoadingOverlay({ subscribeProgress: subscribeModelLoadProgress });
+  }
   preloadBattleModels();
 
   if (!unsubscribeInteract) {
@@ -1307,6 +1317,10 @@ function setupDebugHook() {
     getAnalytics() {
       const active = currentProfile || getActive();
       return computeAnalyticsSummary(loadAnalytics(), active ? getAttempts(active.id) : []);
+    },
+    showLoadingDemo() {
+      showLoadingDemo();
+      return true;
     },
   };
 }

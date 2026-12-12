@@ -503,4 +503,15 @@ export const VI = {
   'analytics.recentAcc': 'Tỉ lệ đúng 20 câu gần nhất (thích ứng)',
   'analytics.recentDays': 'Các ngày đã ghé thăm',
   'analytics.secUnit': 'giây',
+
+  // Loading Progress Screen
+  'loading.title': 'Đang tải sân khấu 3D…',
+  'loading.subtitle': 'Đang tải mô hình nhân vật và quái vật',
+  'loading.tipLabel': 'Mẹo học tiếng Anh',
+  'loading.nextTip': 'Mẹo khác',
+  'loading.skip': 'Vào làng ngay',
+  'loading.ready': 'Đã tải xong mô hình 3D!',
+  'loading.fallback2d': 'Một số mô hình bị bỏ qua — tự động dùng chế độ 2D để chơi tiếp',
+  'loading.assetHero': 'Đang tải nhân vật 3D (hero.vrm)',
+  'loading.assetMonsters': 'Đang tải mô hình quái vật 3D',
 };
