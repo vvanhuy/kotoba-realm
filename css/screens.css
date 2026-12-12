@@ -1330,3 +1330,386 @@
   border-color: var(--accent);
   color: #e6fffb;
 }
+
+/* ===========================
+   DQ-styled Overlay Screens (Runes, Bestiary, World Map, Analytics)
+   Uses css/ui-tokens.css (.kr-dq-panel gold border + teal --accent), 375px safe
+   =========================== */
+.kr-screen-overlay {
+  min-height: 100%;
+  width: 100%;
+  background: rgba(7, 11, 21, 0.9);
+  padding: 16px 12px 36px;
+}
+
+.kr-screen-shell {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kr-screen-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px;
+}
+
+.kr-screen-title-wrap {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.kr-screen-title {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.kr-screen-sub {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.kr-screen-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kr-screen-section {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kr-section-heading {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #f0d28c;
+}
+
+.rune-dust-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(46, 196, 182, 0.16);
+  border: 1px solid var(--accent);
+  color: #b7fff6;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+/* 4-slot Rune Loadout */
+.rune-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rune-slot {
+  border-radius: var(--panel-radius);
+  border: 1.5px dashed rgba(201, 164, 92, 0.45);
+  background: rgba(10, 16, 28, 0.72);
+  padding: 10px;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rune-slot.is-drop-hover {
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.rune-slot.is-filled {
+  border-style: solid;
+}
+
+.rune-slot-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(201, 164, 92, 0.2);
+  color: #f0d28c;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rune-slot-empty-text {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.rune-slot-top,
+.rune-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rune-slot-word,
+.rune-card-word {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #fff;
+  overflow-wrap: break-word;
+}
+
+.rune-slot-meaning,
+.rune-card-meaning {
+  font-size: 0.88rem;
+  color: var(--text-dim);
+  overflow-wrap: break-word;
+}
+
+.rune-slot-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rune-bonus-text {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* Rune Level 1-5 colored borders */
+.rune-slot.is-lv-1, .rune-card.is-lv-1 { border-color: #94a3b8; }
+.rune-slot.is-lv-2, .rune-card.is-lv-2 { border-color: #4ade80; }
+.rune-slot.is-lv-3, .rune-card.is-lv-3 { border-color: #38bdf8; }
+.rune-slot.is-lv-4, .rune-card.is-lv-4 { border-color: #a78bfa; }
+.rune-slot.is-lv-5, .rune-card.is-lv-5 {
+  border-color: #f5b942;
+  box-shadow: 0 0 12px rgba(245, 185, 66, 0.3);
+}
+
+.rune-lv-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+.rune-lv-pill.is-lv-2 { background: rgba(74, 222, 128, 0.22); color: #bbf7d0; }
+.rune-lv-pill.is-lv-3 { background: rgba(56, 189, 248, 0.22); color: #bae6fd; }
+.rune-lv-pill.is-lv-4 { background: rgba(167, 139, 250, 0.22); color: #ddd6fe; }
+.rune-lv-pill.is-lv-5 { background: rgba(245, 185, 66, 0.28); color: #fef08a; }
+
+.rune-topic-chip {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+.rune-grid-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rune-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.rune-card {
+  border-radius: var(--panel-radius);
+  border: 2px solid #475569;
+  background: rgba(12, 20, 34, 0.85);
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: grab;
+  min-width: 0;
+}
+
+.rune-card.is-equipped {
+  box-shadow: var(--accent-glow);
+  background: rgba(16, 36, 44, 0.9);
+}
+
+.rune-card-actions {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rune-mini-btn {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+
+.rune-equip-btn {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.84rem;
+}
+
+.rune-dust-btn {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+  border-color: var(--accent);
+  color: #b7fff6;
+}
+
+.rune-empty-box {
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--text-dim);
+  border: 1px dashed rgba(201, 164, 92, 0.4);
+  border-radius: var(--panel-radius);
+}
+
+/* Bestiary Grid */
+.bestiary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.bestiary-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--panel-radius);
+  border: 1.5px solid rgba(201, 164, 92, 0.48);
+  background: rgba(12, 20, 34, 0.85);
+  min-width: 0;
+}
+
+.bestiary-card.is-unknown {
+  border-color: rgba(148, 163, 184, 0.3);
+  opacity: 0.78;
+}
+
+.bestiary-art {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(201, 164, 92, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.bestiary-art.is-silhouette .bestiary-svg {
+  filter: brightness(0) opacity(0.7);
+}
+
+.bestiary-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bestiary-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bestiary-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bestiary-name {
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+.bestiary-boss-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 185, 66, 0.25);
+  border: 1px solid #f5b942;
+  color: #fde68a;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.bestiary-sub {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.bestiary-weak-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(46, 196, 182, 0.18);
+  border: 1px solid var(--accent);
+  color: #b7fff6;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.bestiary-stats-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.bestiary-wins {
+  color: #f0d28c;
+  font-weight: 700;
+}
+
+@media (max-width: 680px) {
+  .rune-slots-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .kr-screen-overlay {
+    padding: 10px 8px 28px;
+  }
+
+  .rune-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bestiary-grid {
+    grid-template-columns: 1fr;
+  }
+}

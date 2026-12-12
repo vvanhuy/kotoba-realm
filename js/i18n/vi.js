@@ -102,6 +102,8 @@ export const VI = {
 
   // HUD & Village World
   'hud.grimoire': 'Ma Đạo Thư',
+  'hud.runes': 'Rune',
+  'hud.bestiary': 'Sổ Quái',
   'hud.status': 'Hồ Sơ',
   'hud.settings': 'Cài đặt',
   'hud.worldTip': 'Chạm mặt đất để đi · Chạm NPC, quái vật hoặc cổng tháp để tương tác',
@@ -367,4 +369,38 @@ export const VI = {
   'arenaCheck.stateMenu': 'Menu skill',
   'arenaCheck.stateFireball': 'Câu Cầu Lửa',
   'arenaCheck.stateReorder': 'Câu Sắp Xếp',
+
+  // Runes Screen
+  'runes.title': 'Rune Ngôn Linh',
+  'runes.subtitle': 'Mỗi từ đã học là 1 Rune (cấp = hộp Leitner 1–5). Trang bị tối đa 4 Rune, tăng +5% sát thương/cấp khi gặp đúng từ đó!',
+  'runes.loadoutHeading': 'Rune đang trang bị ({count} / 4)',
+  'runes.slotEmpty': 'Ô trống (bấm hoặc kéo Rune bên dưới vào)',
+  'runes.slotBonus': '+{pct}% sát thương khi trúng từ',
+  'runes.unequipBtn': 'Tháo',
+  'runes.equipBtn': 'Trang bị',
+  'runes.equippedBadge': 'Đang dùng',
+  'runes.gridHeading': 'Rune đã mở khóa ({count})',
+  'runes.emptyHint': 'Chưa mở khóa Rune nào! Hãy vào trận đấu học vài từ để mở khóa Rune nhé.',
+  'runes.levelLabel': 'Cấp {level}',
+  'runes.displayBoostTag': '✨Hiển thị Cấp {level}',
+  'runes.fullToast': 'Chỉ trang bị tối đa 4 Rune, hãy tháo bớt 1 ô trước',
+  'runes.equippedToast': 'Đã trang bị Rune: {word}',
+  'runes.unequippedToast': 'Đã tháo Rune: {word}',
+  'runes.dustLabel': 'Bụi Rune: {count}',
+  'runes.boostBtn': '✨ Nâng hiển thị +1',
+  'runes.boostToast': 'Đã dùng 1 Bụi Rune nâng cấp hiển thị cho {word} (không đổi hộp Leitner thật)',
+  'runes.speakBtn': 'Phát âm',
+  'runes.filterAll': 'Mọi chủ đề',
+
+  // Bestiary Screen
+  'bestiary.title': 'Sổ Tay Quái Vật',
+  'bestiary.subtitle': 'Ghi chép những quái vật bạn đã gặp và đánh bại. Nắm rõ điểm yếu chủ đề để gây ×1.5 sát thương!',
+  'bestiary.progress': 'Đã khám phá {found} / {total}',
+  'bestiary.unknownName': '???',
+  'bestiary.unknownHint': 'Quái vật chưa từng chạm trán',
+  'bestiary.weaknessLabel': 'Điểm yếu',
+  'bestiary.winsLabel': 'Số lần thắng: {count}',
+  'bestiary.seenLabel': 'Số lần gặp: {count}',
+  'bestiary.bossBadge': 'BOSS',
+  'bestiary.hpLabel': 'HP {hp}',
 };

@@ -101,6 +101,8 @@ export const ZH_TW = {
 
   // HUD & Village World
   'hud.grimoire': '魔導書',
+  'hud.runes': '符文',
+  'hud.bestiary': '圖鑑',
   'hud.status': '冒險者卡',
   'hud.settings': '設定',
   'hud.worldTip': '點擊地面移動・點擊 NPC、魔物或高塔大門互動',
@@ -366,4 +368,38 @@ export const ZH_TW = {
   'arenaCheck.stateMenu': '技能選單',
   'arenaCheck.stateFireball': '火球題目',
   'arenaCheck.stateReorder': '重組題目',
+
+  // Runes Screen
+  'runes.title': '言靈符文',
+  'runes.subtitle': '每個學過的單字都是 1 枚符文（等級＝熟練度盒 1–5）。最多裝備 4 枚，命中該單字時傷害＋5%／級！',
+  'runes.loadoutHeading': '已裝備符文（{count} / 4）',
+  'runes.slotEmpty': '空槽位（點擊或拖曳下方符文裝備）',
+  'runes.slotBonus': '命中時 +{pct}% 傷害',
+  'runes.unequipBtn': '卸下',
+  'runes.equipBtn': '裝備',
+  'runes.equippedBadge': '已裝備',
+  'runes.gridHeading': '已解鎖符文（{count}）',
+  'runes.emptyHint': '尚未解鎖任何符文！先去和魔物戰鬥認識單字，即可自動解鎖符文。',
+  'runes.levelLabel': 'Lv.{level}',
+  'runes.displayBoostTag': '✨顯示 Lv.{level}',
+  'runes.fullToast': '最多只能裝備 4 枚符文，請先卸下一枚',
+  'runes.equippedToast': '已裝備符文：{word}',
+  'runes.unequippedToast': '已卸下符文：{word}',
+  'runes.dustLabel': '符文塵：{count}',
+  'runes.boostBtn': '✨ 強化顯示 +1',
+  'runes.boostToast': '已用 1 符文塵強化 {word} 的顯示等級（不影響真實熟練度盒）',
+  'runes.speakBtn': '發音',
+  'runes.filterAll': '全部主題',
+
+  // Bestiary Screen
+  'bestiary.title': '魔物圖鑑',
+  'bestiary.subtitle': '記錄你在言靈之境遇見與擊敗的魔物，掌握主題弱點事半功倍！',
+  'bestiary.progress': '已發現 {found} / {total}',
+  'bestiary.unknownName': '???',
+  'bestiary.unknownHint': '尚未遭遇的魔物',
+  'bestiary.weaknessLabel': '主題弱點',
+  'bestiary.winsLabel': '擊敗次數：{count}',
+  'bestiary.seenLabel': '遇見次數：{count}',
+  'bestiary.bossBadge': 'BOSS',
+  'bestiary.hpLabel': 'HP {hp}',
 };

@@ -4,6 +4,7 @@
 import { BOSS_DIALOGUES } from '../../data/dialogues.js';
 import { getMonster } from '../../data/monsters.js';
 import { audio } from '../core/audio.js';
+import { recordMonsterSeen, recordMonsterWin } from '../core/bestiary.js';
 import { gameCards, loadCards } from '../core/data.js';
 import {
   cardExampleTranslation,
@@ -289,11 +290,15 @@ export function openBattle(monsterId, profile, options = {}) {
   const battleSkills = getBattleSkills();
   const artConfig = MONSTER_ART_MAP[monster.id] || DEFAULT_MONSTER_ART;
 
-  let workingProfile = {
-    ...profile,
-    stats: { ...(profile?.stats || { vocab: 0, grammar: 0, listening: 0, talk: 0 }) },
-    bossesDefeated: Array.isArray(profile?.bossesDefeated) ? [...profile.bossesDefeated] : [],
-  };
+  let workingProfile = recordMonsterSeen(
+    {
+      ...profile,
+      stats: { ...(profile?.stats || { vocab: 0, grammar: 0, listening: 0, talk: 0 }) },
+      bossesDefeated: Array.isArray(profile?.bossesDefeated) ? [...profile.bossesDefeated] : [],
+    },
+    monster.id,
+  );
+  saveProfile(workingProfile);
 
   const startXp = Math.max(0, Number(workingProfile.xp) || 0);
   const startLevel = levelOf(workingProfile.xp);
@@ -2110,6 +2115,9 @@ export function openBattle(monsterId, profile, options = {}) {
     });
     battleState = nextState;
 
+    if (battleState.status === 'win') {
+      workingProfile = recordMonsterWin(workingProfile, monster.id);
+    }
     if (battleState.status === 'win' && monster.isBoss) {
       const bossRes = applyBossClear(workingProfile, monster);
       workingProfile = bossRes.profile;

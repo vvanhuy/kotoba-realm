@@ -15,7 +15,9 @@ import {
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
 import { esc, toast } from './core/ui.js';
+import { openBestiary } from './screens/bestiary.js';
 import { openGrimoire } from './screens/grimoire.js';
+import { openRunes } from './screens/runes.js';
 import { openStatus } from './screens/status.js';
 import { mountTitle, renderChibiSvg } from './screens/title.js';
 import { getPreloadedHeroVrm, preloadBattleModels, preloadHeroVrm } from './three-d/arena.js';
@@ -125,6 +127,14 @@ function renderHud() {
 
       <div class="hud-right">
         <div class="hud-actions">
+          <button type="button" class="hud-icon-btn" id="kr-hud-runes" aria-label="${esc(t('hud.runes'))}" title="${esc(t('hud.runes'))}">
+            <span aria-hidden="true">🔮</span>
+            <span class="hud-btn-label">${esc(t('hud.runes'))}</span>
+          </button>
+          <button type="button" class="hud-icon-btn" id="kr-hud-bestiary" aria-label="${esc(t('hud.bestiary'))}" title="${esc(t('hud.bestiary'))}">
+            <span aria-hidden="true">📘</span>
+            <span class="hud-btn-label">${esc(t('hud.bestiary'))}</span>
+          </button>
           <button type="button" class="hud-icon-btn" id="kr-hud-grimoire" aria-label="${esc(t('hud.grimoire'))}" title="${esc(t('hud.grimoire'))}">
             <span aria-hidden="true">📖</span>
             <span class="hud-btn-label">${esc(t('hud.grimoire'))}</span>
@@ -152,6 +162,14 @@ function renderHud() {
   const nameEl = hudRoot.querySelector('#kr-hud-name');
   if (nameEl) nameEl.textContent = currentProfile.name;
 
+  hudRoot.querySelector('#kr-hud-runes')?.addEventListener('click', () => {
+    audio.sfx('click');
+    openRunesFlow();
+  });
+  hudRoot.querySelector('#kr-hud-bestiary')?.addEventListener('click', () => {
+    audio.sfx('click');
+    openBestiaryFlow();
+  });
   hudRoot.querySelector('#kr-hud-grimoire')?.addEventListener('click', () => {
     audio.sfx('click');
     if (!currentProfile) return;
@@ -186,6 +204,46 @@ function renderHud() {
     audio.sfx('click');
     openQuickSettings();
   });
+}
+
+function openRunesFlow() {
+  if (!currentProfile) return null;
+  clearDialogueTimer();
+  pauseWorld();
+  const handle = openRunes(currentProfile, {
+    container: overlayRoot,
+    onProfileChange(updated) {
+      currentProfile = updated;
+      renderHud();
+    },
+    onClose(updated) {
+      if (updated) {
+        currentProfile = updated;
+        renderHud();
+      }
+      resumeWorld();
+    },
+  });
+  if (!handle) {
+    resumeWorld();
+  }
+  return handle;
+}
+
+function openBestiaryFlow() {
+  if (!currentProfile) return null;
+  clearDialogueTimer();
+  pauseWorld();
+  const handle = openBestiary(currentProfile, {
+    container: overlayRoot,
+    onClose() {
+      resumeWorld();
+    },
+  });
+  if (!handle) {
+    resumeWorld();
+  }
+  return handle;
 }
 
 function openVisualNovelDialogue({ speaker, icon, lines, confirmLabel = null, onConfirm = null }) {
@@ -617,6 +675,22 @@ function setupDebugHook() {
       }
       startBattleFlow(monsterId);
       return true;
+    },
+    openRunes() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      return Boolean(openRunesFlow());
+    },
+    openBestiary() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      return Boolean(openBestiaryFlow());
     },
     grantXp(amount = 50) {
       const active = getActive();

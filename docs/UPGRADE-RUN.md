@@ -47,3 +47,15 @@
   - Luôn gộp rune đang trang bị vào tập ứng viên để người chơi thấy hiệu ứng rune trong trận ngay cả khi rune khác chủ đề quái.
 - **Kết quả**: 118 / 118 PASS (+4 test mới ở `tests/srs.test.js`), 49 / 49 file `.js` qua `node --check`.
 
+
+### TASK 3 — Trang Rune + Sổ tay quái (`魔物圖鑑`)
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/bestiary.test.js`: ghi nhận gặp quái (`recordMonsterSeen`) và thắng quái (`recordMonsterWin`) bất biến trên `profile.bestiary`, tổng hợp danh sách sổ tay (đã gặp hiện tên/điểm yếu/số lần thắng; chưa gặp `discovered: false` → `???`).
+  2. Tạo module thuần `js/core/bestiary.js` và nối ghi nhận gặp/thắng quái vào `js/battle/battle-ui.js`.
+  3. Tạo màn hình `js/screens/runes.js` (lưới rune màu viền cấp 1–5, lọc topic, bấm hoặc kéo-thả vào 4 ô trang bị, nút phát âm TTS, chuẩn `.kr-dq-panel` từ `css/ui-tokens.css`, hỗ trợ cả `zh-TW` & `vi`) và `js/screens/bestiary.js` (thẻ quái đã gặp + bóng đen `???` chưa gặp).
+  4. Thêm nút mở Trang Rune (`🔮`) và Sổ tay quái (`📘`) trên HUD làng (`js/main.js`) + CSS responsive 375px không cuộn ngang (`css/screens.css`) + debug hook `window.__kr.openRunes()` & `window.__kr.openBestiary()`.
+- **Lựa chọn an toàn**:
+  - Hỗ trợ cả bấm (click/tap) lẫn kéo-thả (HTML5 drag & drop) trên desktop để di động 375px vẫn thao tác 1 chạm dễ dàng.
+  - Mọi chuỗi mới đều đi qua `t()` và có đủ cả `zh-TW` và `vi`.
+- **Kết quả**: 120 / 120 PASS (+2 test mới ở `tests/bestiary.test.js`), 53 / 53 file `.js` qua `node --check`.
+
