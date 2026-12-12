@@ -12,6 +12,7 @@ import {
 } from '../three-d/arena-math.js';
 import { createHeroAnimator } from '../three-d/hero-animator.js';
 import {
+  DAILY_GATE_CONFIG,
   NPC_PROPORTIONS,
   computeNpcAttention,
   sampleBirdCircle,
@@ -1099,12 +1100,16 @@ export function createBossGate() {
 }
 
 export function createDailyGate() {
-  // Positioned at southwest plaza edge (well below top-left HUD in 3/4 camera view, clear of slime_west)
-  const position = new THREE.Vector3(-4.4, 0, 5.2);
+  // Compact (~60% scale) at rear-left edge behind plaza (never between camera and hero)
+  const { position: posCfg, scale, rotY, bloomScale, labelOffsetY, labelScale } = DAILY_GATE_CONFIG;
+  const position = new THREE.Vector3(posCfg.x, posCfg.y, posCfg.z);
   const group = new THREE.Group();
   group.position.copy(position);
-  group.rotation.y = Math.PI * 0.16;
+  group.rotation.y = rotY;
   group.userData.interact = { kind: 'dailyGate', id: 'daily_dungeon' };
+
+  const archGroup = new THREE.Group();
+  archGroup.scale.setScalar(scale);
 
   const pillarGeo = new THREE.BoxGeometry(0.65, 3.3, 0.65);
   const leftPillar = makeToonMesh(pillarGeo, '#1e3a5f');
@@ -1131,17 +1136,18 @@ export function createDailyGate() {
     }),
   );
   disc.position.set(0, 1.68, 0);
+  archGroup.add(leftPillar, rightPillar, arch, ring, disc);
 
-  const dailyBloom = createSoftGlowSprite('rgba(46, 196, 182, 0.72)', 2.75, 0.48);
-  dailyBloom.sprite.position.set(0, 1.75, 0.14);
+  const dailyBloom = createSoftGlowSprite('rgba(46, 196, 182, 0.72)', bloomScale, 0.45);
+  dailyBloom.sprite.position.set(0, 1.75 * scale, 0.12);
 
   const hitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(3.8, 3.6, 1.4),
+    new THREE.BoxGeometry(3.8 * scale + 0.5, 3.6 * scale + 0.4, 1.4),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  hitbox.position.set(0, 1.8, 0);
+  hitbox.position.set(0, 1.8 * scale, 0);
 
-  group.add(leftPillar, rightPillar, arch, ring, disc, dailyBloom.sprite, hitbox);
+  group.add(archGroup, dailyBloom.sprite, hitbox);
 
   let nameplateSprite = null;
   let nameplateTex = null;
@@ -1153,8 +1159,8 @@ export function createDailyGate() {
     const built = createNameplate(t('daily.gatePlate'), '#2ec4b6');
     nameplateSprite = built.sprite;
     nameplateTex = built.texture;
-    nameplateSprite.scale.set(3.2, 0.66, 1);
-    nameplateSprite.position.set(0, 3.95, 0);
+    nameplateSprite.scale.set(labelScale.x, labelScale.y, 1);
+    nameplateSprite.position.set(0, labelOffsetY, 0);
     group.add(nameplateSprite);
   };
   refreshLabel();
@@ -1163,7 +1169,7 @@ export function createDailyGate() {
     id: 'daily_dungeon',
     group,
     position,
-    bloomHalo: { sprite: dailyBloom.sprite, baseScale: 2.75, baseOpacity: 0.48 },
+    bloomHalo: { sprite: dailyBloom.sprite, baseScale: bloomScale, baseOpacity: 0.45 },
     refreshLabel,
   };
 }

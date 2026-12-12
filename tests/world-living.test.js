@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DAILY_GATE_CONFIG,
   sampleBirdCircle,
   sampleButterflyOrbit,
   sampleFountainSplash,
@@ -44,4 +45,23 @@ test('sampleVillageSlimeHop bounces smoothly with non-negative height and volume
   }
   assert.ok(maxY > 0.15, `Expected slime to hop > 0.15m, got ${maxY}`);
   assert.ok(sawSquish, 'Expected slime landing squish');
+});
+
+test('DAILY_GATE_CONFIG shrinks gate to ~60% and places it at rear plaza edge behind hero', () => {
+  assert.ok(
+    DAILY_GATE_CONFIG.scale >= 0.52 && DAILY_GATE_CONFIG.scale <= 0.65,
+    `Expected Daily Gate scale ~0.60, got ${DAILY_GATE_CONFIG.scale}`,
+  );
+  // Hero spawns at z = +3.6, camera is at z ~ +10.6; gate must be behind plaza (z < -6), never between camera & hero
+  assert.ok(
+    DAILY_GATE_CONFIG.position.z < -6,
+    `Daily Gate must sit at rear plaza edge (z < -6), got z=${DAILY_GATE_CONFIG.position.z}`,
+  );
+  // Must stay clear of Guild Hall (-7.4, -7.8, r=3.2) and Boss Gate (0, -13.2)
+  const distGuild = Math.hypot(DAILY_GATE_CONFIG.position.x - -7.4, DAILY_GATE_CONFIG.position.z - -7.8);
+  const distBoss = Math.hypot(DAILY_GATE_CONFIG.position.x - 0, DAILY_GATE_CONFIG.position.z - -13.2);
+  assert.ok(distGuild >= 3.5, `Daily Gate too close to Guild Hall (${distGuild.toFixed(2)}m)`);
+  assert.ok(distBoss >= 4.0, `Daily Gate too close to Boss Gate (${distBoss.toFixed(2)}m)`);
+  // Compact nameplate keeps plaza uncluttered
+  assert.ok(DAILY_GATE_CONFIG.labelScale.x <= 2.5 && DAILY_GATE_CONFIG.labelOffsetY <= 3.0);
 });

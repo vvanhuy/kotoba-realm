@@ -117,6 +117,15 @@ export function stepCameraLerp(currentPos, desiredPos, dt = 0.016, rate = VILLAG
 
 // --- Task 3: Living Plaza, Fountain, Wildlife & Village Slime Samplers ---
 
+export const DAILY_GATE_CONFIG = Object.freeze({
+  position: Object.freeze({ x: -3.8, y: 0, z: -9.8 }),
+  scale: 0.6,
+  rotY: 0.22,
+  bloomScale: 1.65,
+  labelOffsetY: 2.55,
+  labelScale: Object.freeze({ x: 2.2, y: 0.46 }),
+});
+
 export function sampleFountainSplash(index = 0, total = 18, elapsedSec = 0) {
   const safeTotal = Math.max(1, total);
   const phase = (elapsedSec * 0.95 + index / safeTotal) % 1;
