@@ -141,3 +141,21 @@ Khởi động server cục bộ (`python -m http.server 8765`), mở các URL s
 2. **Màn `375×812` với cỡ chữ `≥ 14px` trên 2 thẻ HUD trên cùng**: `#kr-enemy-hud` và `#kr-player-hud` mỗi bên rộng ~174px; với tên nhân vật/quái rất dài, `.stage-actor-name` có `text-overflow: ellipsis` nên không tràn ngang, nhưng nên kiểm thực tế xem chữ `HP 100 / 100` có xuống dòng nhẹ hay không.
 3. **Nối `再戰` trong `js/main.js`**: Bấm `再戰` sẽ thoát overlay cũ (`disposeArena` + `exitBattle`) rồi gọi ngay `startBattleFlow(monsterId)` để khởi tạo trận mới sạch sẽ; cần kiểm nhanh không bị nhấp nháy canvas làng trong 1 frame giữa 2 trận.
 4. **C-lite `0.8s` trên mobile chạm tay**: Cửa sổ `800ms` hơi nhanh nếu người chơi không quen; hiện giữ đúng `800ms` theo yêu cầu spec và chỉ mở khi có `?clite=1`.
+
+---
+
+## Sửa sau test 2
+
+Sau đợt test bằng mắt lần 2 trên nhánh `wip/night-run`, đã sửa 4 lỗi theo đúng thứ tự (mỗi mục 1 commit, chưa push):
+
+| # | Lỗi phát hiện | Nguyên nhân & Cách sửa | Commit | File đã sửa |
+|---|---|---|---|---|
+| 1 | Cap 30% HP áp cho mọi đòn nên đòn thường, 暴擊, 拼字斬×2 trên Slime 40 HP đều ra 12 | `damageFor()` trước đó áp `min(raw, ceil(0.3 * maxHp))` cho tất cả đòn (Slime 40 HP → trần 12 < base 15). Sửa: trong `js/battle/engine.js` chỉ áp cap 30% cho **拼字斬** (`skillMult > 1` hoặc `questionType === 'spell'`) khi vượt cap; đòn thường & 暴擊 giữ nguyên để `暴擊` (30) lớn hơn rõ rệt đòn thường (15). Cập nhật test trần 30% + thêm test thuần cho Slime 40 HP (`thường < 暴擊`, `拼字斬 <= 30%`). | `f80bbcd` | `js/battle/engine.js`, `tests/engine.test.js` |
+| 2 | Khung **重組** cao quá, che hero (chỉ thấy đầu) ở `1280×800` | `.order-answer-tray` và `.order-bank` trước đó xuống nhiều dòng + hộp gợi ý tiếng Trung nhiều dòng khiến hộp lệnh cao ~450px. Sửa: thêm lớp `.is-order-mode`, gộp nhãn hộp Leitner vào tiêu đề, thu gọn câu tiếng Trung thành 1 dòng (`.order-zh-line`), chuyển cả khay ghép câu lẫn hàng chip thành **1 dòng cuộn ngang** (`flex-wrap: nowrap; overflow-x: auto;`) → tổng chiều cao ~254px (mép trên `y ≈ 514px`, thấp hơn đầu gối hero `y = 469px`). Thêm chế độ `mode=reorder` vào `arena-check.html` để kiểm nhanh (`arena-check.html?monster=slime&w=1280&h=800&mode=reorder`). | `0e0bfaf` | `js/battle/battle-ui.js`, `css/battle.css`, `js/tools/arena-check.js` |
+| 3 | `375×812`: nhãn `P1 詞彙` đè giữa 2 bảng HP; Boss bị cắt mép phải | `.stage-meta-right` nằm trong `.stage-topbar` nên rớt xuống giữa 2 thẻ HP trên màn dọc; đồng thời model `boss1.glb` sau khi xoay `-46°` rộng ~2.50m (có cây đinh ba) nên mép phải chiếu ra `375px > 367px`. Sửa: bọc `#kr-enemy-hud` + `#kr-enemy-badges` trong `.enemy-hud-stack` để nhãn `P1 詞彙` / `弱點` luôn nằm ngay **dưới bảng HP quái**; lùi `portraitCamera` (`fov: 58, distance: 12.4, angleDeg: 14, targetX: 0.1`) để Hero (`x=44..99`) và Boss1 xoay thật (`x=176..324`) nằm trọn trong khung `367px` (+43px lề phải), đồng thời siết chặt test `375×812` trong `tests/arena.test.js`. | `6bc942b` | `js/three-d/arena-math.js`, `js/battle/battle-ui.js`, `css/battle.css`, `js/tools/arena-check.js`, `tests/arena.test.js` |
+| 4 | Khung kết quả lượt: bấm `Enter` không ấn nút **下一題** | `#kr-feedback-next` không được `focus()` sau khi hiện kết quả (đặc biệt sau khi hoạt ảnh 3D kết thúc) và `handleKeyDown()` bỏ qua mọi phím khi `isResolved === true`. Sửa: tự động `focus()` vào `#kr-feedback-next` sau khi khung kết quả mở khoá (`setInputsLocked(false)` ở 3D và `renderFeedbackArea()` ở 2D) và xử lý phím `Enter` kích hoạt `#kr-feedback-next` (có guard chống bấm đúp/bấm sớm). | `e9ab6aa` | `js/battle/battle-ui.js` |
+
+- **Kiểm nhanh bằng `arena-check.html`**:
+  - 重組 desktop `1280×800`: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=reorder`
+  - Boss1 mobile `375×812`: `http://localhost:8765/arena-check.html?monster=boss1&w=375&h=812`
+- **Kiểm chứng sau sửa lần 2**: `npm.cmd test` **105 / 105 PASS** (+1 test mới ở `tests/engine.test.js`, 0 fail); `node --check` qua toàn bộ **41 / 41** file `.js` trong `js/`, `data/`, `tests/`.
