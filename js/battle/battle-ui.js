@@ -288,6 +288,7 @@ export function openBattle(monsterId, profile, options = {}) {
     dueOnly = false,
     skipTutorial = false,
     bannerText = '',
+    persistStorage = true,
   } = options;
 
   const monster = getMonster(monsterId);
@@ -311,7 +312,14 @@ export function openBattle(monsterId, profile, options = {}) {
     },
     monster.id,
   );
-  saveProfile(workingProfile);
+  const shouldPersistProfile =
+    persistStorage !== false && !profile?.isArenaCheck && !profile?.isTestHero && !profile?.isGuest;
+  function persistWorkingProfile() {
+    if (shouldPersistProfile) {
+      saveProfile(workingProfile);
+    }
+  }
+  persistWorkingProfile();
 
   const startXp = Math.max(0, Number(workingProfile.xp) || 0);
   const startLevel = levelOf(workingProfile.xp);
@@ -1287,7 +1295,7 @@ export function openBattle(monsterId, profile, options = {}) {
       ...workingProfile,
       hintScrolls: Math.max(0, (workingProfile.hintScrolls || 0) - 1),
     };
-    saveProfile(workingProfile);
+    persistWorkingProfile();
     hintLevel += 1;
     audio.sfx('hint');
 
@@ -2159,7 +2167,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (prog.rankUp) didRankUp = true;
 
     if (!correct) {
-      saveProfile(workingProfile);
+      persistWorkingProfile();
       const counterCtx = {
         givenValue,
         boxBefore,
@@ -2228,7 +2236,7 @@ export function openBattle(monsterId, profile, options = {}) {
       }
     }
 
-    saveProfile(workingProfile);
+    persistWorkingProfile();
 
     // Sound effects
     if (events.includes('win')) {
@@ -3717,7 +3725,7 @@ export function openBattle(monsterId, profile, options = {}) {
     tutorialState.skip();
     isTutorialOpen = false;
     workingProfile = markTutorialSeen(workingProfile);
-    saveProfile(workingProfile);
+    persistWorkingProfile();
     const host = container.querySelector('#kr-battle-tutorial');
     if (host) {
       host.textContent = '';
@@ -3731,7 +3739,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!tutorialState.active) {
       isTutorialOpen = false;
       workingProfile = markTutorialSeen(workingProfile);
-      saveProfile(workingProfile);
+      persistWorkingProfile();
       host.textContent = '';
       host.hidden = true;
       return;

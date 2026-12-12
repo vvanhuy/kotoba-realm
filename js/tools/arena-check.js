@@ -7,6 +7,7 @@ import { getLang, normalizeLang, setLang, t } from '../core/i18n.js';
 import { preloadHeroVrm, preloadMonsterGlb } from '../three-d/arena.js';
 import { analyzeLayoutOcclusion, evaluateArenaCheck } from '../three-d/arena-math.js';
 import { selectAttackAnimationForJob } from '../three-d/hero-animator.js';
+import { createArenaCheckProfile } from './arena-check-profile.js';
 
 const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
 const VALID_LANGS = ['zh-TW', 'vi'];
@@ -24,18 +25,6 @@ const PANEL_TARGETS = [
   { selector: '#kr-battle-command-box', name: '戰鬥指令框 (.battle-command-box)' },
   { selector: '#kr-dodge-panel', name: '閃避面板 (#kr-dodge-panel)' },
 ];
-
-const DEMO_PROFILE = {
-  id: 'arena-check-demo',
-  name: '檢驗勇者',
-  hair: '#38bdf8',
-  outfit: '#6366f1',
-  job: 'swordsman',
-  xp: 450,
-  stats: { vocab: 80, grammar: 40, listening: 20, talk: 10 },
-  hintScrolls: 3,
-  bossesDefeated: [],
-};
 
 function parseParams() {
   const params = new URLSearchParams(window.location.search);
@@ -105,10 +94,11 @@ async function runEmbedMode({ monster, mode, lang, weapon, closeup }) {
   ]);
 
   const job = WEAPON_TO_JOB[weapon] || 'swordsman';
-  openBattle(monster, { ...DEMO_PROFILE, job, tutorialSeen: true, lang: getLang() }, {
+  openBattle(monster, createArenaCheckProfile({ job, lang: getLang() }), {
     container: overlayRoot,
     heroVrm: vrm,
     skipTutorial: true,
+    persistStorage: false,
     onEnd() {},
   });
 

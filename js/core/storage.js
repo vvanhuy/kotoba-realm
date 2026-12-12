@@ -43,12 +43,37 @@ export function save(key, value) {
   }
 }
 
+const ephemeralMemoryStore = new Map();
+
+export function isEphemeralProfileId(profileId) {
+  if (typeof profileId !== 'string') return false;
+  const trimmed = profileId.trim();
+  return trimmed === 'arena-check-demo' || trimmed.startsWith('arena-check:');
+}
+
+function loadProfileData(profileId, name, fallback) {
+  const key = profileKey(profileId, name);
+  if (isEphemeralProfileId(profileId)) {
+    return ephemeralMemoryStore.has(key) ? ephemeralMemoryStore.get(key) : fallback;
+  }
+  return load(key, fallback);
+}
+
+function saveProfileData(profileId, name, value) {
+  const key = profileKey(profileId, name);
+  if (isEphemeralProfileId(profileId)) {
+    ephemeralMemoryStore.set(key, value);
+    return true;
+  }
+  return save(key, value);
+}
+
 function defaultCardStat() {
   return { box: LIMITS.minBox, seen: 0, correct: 0, wrong: 0 };
 }
 
 function loadCardStatsMap(profileId) {
-  const raw = load(profileKey(profileId, 'cardStats'), {});
+  const raw = loadProfileData(profileId, 'cardStats', {});
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 }
 
@@ -97,12 +122,11 @@ export function recordAttempt(profileId, attempt) {
       correct: prev.correct + (isCorrect ? 1 : 0),
       wrong: prev.wrong + (isCorrect ? 0 : 1),
     };
-    save(profileKey(profileId, 'cardStats'), statsMap);
+    saveProfileData(profileId, 'cardStats', statsMap);
   }
 
-  const attemptsKey = profileKey(profileId, 'attempts');
-  const rawAttempts = load(attemptsKey, []);
-  const attempts = Array.isArray(rawAttempts) ? rawAttempts : [];
+  const rawAttempts = loadProfileData(profileId, 'attempts', []);
+  const attempts = Array.isArray(rawAttempts) ? [...rawAttempts] : [];
   attempts.push({
     ...attempt,
     correct: isCorrect,
@@ -114,13 +138,13 @@ export function recordAttempt(profileId, attempt) {
     attempts.length > LIMITS.maxAttempts
       ? attempts.slice(-LIMITS.maxAttempts)
       : attempts;
-  save(attemptsKey, trimmed);
+  saveProfileData(profileId, 'attempts', trimmed);
 
   return { box: nextBox };
 }
 
 export function getAttempts(profileId, filter) {
-  const raw = load(profileKey(profileId, 'attempts'), []);
+  const raw = loadProfileData(profileId, 'attempts', []);
   const attempts = Array.isArray(raw) ? raw : [];
 
   if (!filter) return [...attempts];

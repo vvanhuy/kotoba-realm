@@ -21,6 +21,71 @@ const ACTIVE_PROFILE_KEY = `${STORAGE_PREFIX}activeProfile`;
 const SAVE_VERSION = 1;
 const DEFAULT_HINT_SCROLLS = 3;
 const PROFILE_ID_RE = /^p_[a-z0-9_]+$/;
+const ARENA_CHECK_ID_PREFIX = 'arena-check:';
+const LEGACY_ARENA_CHECK_ID = 'arena-check-demo';
+
+/**
+ * Identify synthetic arena-check / test-hero profiles strictly by explicit flags or synthetic ID,
+ * NEVER by display name (so a real player who names their character "檢驗勇者" is preserved).
+ */
+export function isArenaCheckProfile(profile) {
+  if (!isPlainObject(profile)) return false;
+  if (profile.isArenaCheck === true || profile.isTestHero === true) return true;
+  if (typeof profile.id === 'string') {
+    const id = profile.id.trim();
+    if (id === LEGACY_ARENA_CHECK_ID || id.startsWith(ARENA_CHECK_ID_PREFIX)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function removeProfileSubKeys(id) {
+  const ls = getStorage();
+  if (!ls || typeof ls.removeItem !== 'function') return;
+  for (const suffix of ['attempts', 'cardStats', 'userCards']) {
+    try {
+      ls.removeItem(profileKey(id, suffix));
+    } catch {
+      // Ignore storage removal errors
+    }
+  }
+}
+
+/**
+ * Migration cleanup: remove any leaked arena-check/test-hero profiles from kr.v1.profiles
+ * and clean up their activeProfile pointer & sub-keys.
+ */
+export function purgeArenaCheckProfiles() {
+  const raw = load(PROFILES_KEY, {});
+  if (!isPlainObject(raw)) return [];
+
+  const removedIds = [];
+  const cleaned = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const isSyntheticKey =
+      key === LEGACY_ARENA_CHECK_ID || key.startsWith(ARENA_CHECK_ID_PREFIX);
+    if (isSyntheticKey || isArenaCheckProfile(value)) {
+      removedIds.push(key);
+      removeProfileSubKeys(key);
+      if (isPlainObject(value) && typeof value.id === 'string' && value.id !== key) {
+        removeProfileSubKeys(value.id);
+      }
+      continue;
+    }
+    cleaned[key] = value;
+  }
+
+  if (removedIds.length > 0) {
+    save(PROFILES_KEY, cleaned);
+    const activeId = load(ACTIVE_PROFILE_KEY, null);
+    if (typeof activeId === 'string' && removedIds.includes(activeId)) {
+      save(ACTIVE_PROFILE_KEY, null);
+    }
+  }
+
+  return removedIds;
+}
 
 export const HAIR_COLORS = [
   { id: 'obsidian', name: '夜墨黑', hex: '#262b38' },
@@ -78,8 +143,24 @@ function getStorage() {
 function loadProfilesMap() {
   const raw = load(PROFILES_KEY, {});
   if (!isPlainObject(raw)) return {};
-  const out = {};
+
+  // Auto-purge any leaked arena-check/test-hero profiles on load (never based on display name)
+  let hasLeaked = false;
   for (const [key, value] of Object.entries(raw)) {
+    if (
+      key === LEGACY_ARENA_CHECK_ID ||
+      key.startsWith(ARENA_CHECK_ID_PREFIX) ||
+      isArenaCheckProfile(value)
+    ) {
+      hasLeaked = true;
+      break;
+    }
+  }
+  const source = hasLeaked ? (purgeArenaCheckProfiles(), load(PROFILES_KEY, {})) : raw;
+  if (!isPlainObject(source)) return {};
+
+  const out = {};
+  for (const [key, value] of Object.entries(source)) {
     if (isPlainObject(value)) {
       const needsBestiaryBackfill =
         (Number(value.schemaVersion) || 1) < PROFILE_SCHEMA_VERSION ||
@@ -354,7 +435,7 @@ export function saveProfile(profile) {
   if (!isPlainObject(profile) || typeof profile.id !== 'string' || !profile.id.trim()) {
     return false;
   }
-  if (profile.isGuest) {
+  if (profile.isGuest || isArenaCheckProfile(profile)) {
     return false;
   }
   const profiles = loadProfilesMap();
