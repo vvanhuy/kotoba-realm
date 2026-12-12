@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BGM_CROSSFADE_MS,
   BGM_TRACKS,
   DEFAULT_AUDIO_SETTINGS,
+  REAL_BGM_FILES,
   SYNTH_SFX_PRESETS,
+  computeCrossfadeGains,
   effectiveVolume,
+  isLoopingBgmTrack,
   normalizeAudioSettings,
   resolveBgmTrack,
+  resolveRealBgmFilename,
 } from '../js/core/audio-synth.js';
 import { PROFILE_SCHEMA_VERSION, migrateProfile } from '../js/core/profile.js';
 
@@ -89,4 +94,29 @@ test('migrateProfile upgrades legacy profile to include per-profile audio settin
     audio: { bgmVolume: 0.2, sfxVolume: 0.9, muted: true },
   });
   assert.deepEqual(withCustom.audio, { bgmVolume: 0.2, sfxVolume: 0.9, muted: true });
+});
+
+test('real MP3 BGM mapping, one-shot victory loop flag, and 1s crossfade curve work cleanly', () => {
+  assert.equal(BGM_CROSSFADE_MS, 1000);
+  assert.equal(REAL_BGM_FILES.village, 'village.mp3');
+  assert.equal(REAL_BGM_FILES.battle, 'battle.mp3');
+  assert.equal(REAL_BGM_FILES.boss, 'boss.mp3');
+  assert.equal(REAL_BGM_FILES.victory, 'victory.mp3');
+
+  assert.equal(resolveRealBgmFilename('village', {}), 'village.mp3');
+  assert.equal(resolveRealBgmFilename('battle', { battle: 'custom-battle.ogg' }), 'custom-battle.ogg');
+  assert.equal(resolveRealBgmFilename('victory', {}), 'victory.mp3');
+  assert.equal(resolveRealBgmFilename('unknown', {}), null);
+
+  assert.equal(isLoopingBgmTrack('village'), true);
+  assert.equal(isLoopingBgmTrack('battle'), true);
+  assert.equal(isLoopingBgmTrack('boss'), true);
+  assert.equal(isLoopingBgmTrack('victory'), false);
+
+  const g0 = computeCrossfadeGains(0, 0.5);
+  const gMid = computeCrossfadeGains(0.5, 0.5);
+  const g1 = computeCrossfadeGains(1, 0.5);
+  assert.ok(Math.abs(g0.fadeOut - 0.5) < 1e-6 && Math.abs(g0.fadeIn) < 1e-6);
+  assert.ok(gMid.fadeOut > 0.2 && gMid.fadeIn > 0.2);
+  assert.ok(Math.abs(g1.fadeOut) < 1e-6 && Math.abs(g1.fadeIn - 0.5) < 1e-6);
 });

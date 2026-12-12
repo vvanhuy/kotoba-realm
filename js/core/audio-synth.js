@@ -7,6 +7,42 @@ export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   muted: false,
 });
 
+export const BGM_CROSSFADE_MS = 1000;
+
+export const REAL_BGM_FILES = Object.freeze({
+  village: 'village.mp3',
+  battle: 'battle.mp3',
+  boss: 'boss.mp3',
+  victory: 'victory.mp3',
+});
+
+export function isLoopingBgmTrack(trackName) {
+  const mode = String(trackName || '').trim().toLowerCase();
+  return mode !== 'victory';
+}
+
+export function resolveRealBgmFilename(trackName, manifestBgm = {}) {
+  const mode = String(trackName || '').trim().toLowerCase();
+  if (!mode) return null;
+  if (manifestBgm && typeof manifestBgm === 'object') {
+    const custom = manifestBgm[mode];
+    if (typeof custom === 'string' && custom.trim()) {
+      return custom.trim();
+    }
+  }
+  return REAL_BGM_FILES[mode] || null;
+}
+
+export function computeCrossfadeGains(progress, targetVolume = 1) {
+  const t = clamp01(progress, 0);
+  const vol = clamp01(targetVolume, 0);
+  const angle = t * (Math.PI * 0.5);
+  return {
+    fadeOut: Number((Math.cos(angle) * vol).toFixed(6)),
+    fadeIn: Number((Math.sin(angle) * vol).toFixed(6)),
+  };
+}
+
 function clamp01(value, fallback = 0) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;

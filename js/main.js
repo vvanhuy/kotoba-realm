@@ -1417,6 +1417,9 @@ function setupDebugHook() {
       audio.bgm(mode);
       return { zoneId, mode };
     },
+    getBgmState() {
+      return audio.getBgmState();
+    },
     triggerBossPhase2() {
       if (window.__kr.battle && typeof window.__kr.battle.triggerBossPhase2 === 'function') {
         return window.__kr.battle.triggerBossPhase2();

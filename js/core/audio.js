@@ -1,12 +1,17 @@
 // Two-channel audio manager (BGM / SFX) with user-gesture unlock, per-profile settings,
-// mute toggle, zero-file WebAudio synthesized looping BGM (distinct key per zone), and synth SFX.
+// mute toggle, lazy-loaded MP3 BGM (seamless WebAudio loop + 1s equal-power crossfade + one-shot victory),
+// and zero-file WebAudio synthesized fallback per track.
 
 import {
+  BGM_CROSSFADE_MS,
   DEFAULT_AUDIO_SETTINGS,
   SYNTH_SFX_PRESETS,
+  computeCrossfadeGains,
   effectiveVolume,
+  isLoopingBgmTrack,
   normalizeAudioSettings,
   resolveBgmTrack,
+  resolveRealBgmFilename,
 } from './audio-synth.js';
 import { STORAGE_PREFIX } from './config.js';
 import { load, save } from './storage.js';
@@ -22,7 +27,16 @@ let audioCtx = null;
 
 let currentZoneId = 'village';
 let currentBgmName = null;
-let currentBgmEl = null;
+let bgmRequestSeq = 0;
+
+// WebAudio decoded real-MP3 BGM cache & active playback state
+const realBgmBuffers = new Map();
+const realBgmStatus = new Map(); // fileName -> 'ok' | 'missing'
+const realBgmInFlight = new Map(); // fileName -> Promise<AudioBuffer | null>
+let activeRealBgm = null; // { name, fileName, source, gainNode, loop, stopTimer }
+const fadingOutRealBgms = new Set();
+
+// Zero-file WebAudio synth BGM state
 let synthBgmTimer = null;
 let synthBgmStep = 0;
 let synthBgmTrackId = null;
@@ -218,16 +232,197 @@ function startSynthBgm(trackName) {
   synthBgmTimer = setInterval(tick, Math.max(120, Math.round(track.stepSec * 1000)));
 }
 
-function stopBgmElement() {
-  stopSynthBgm();
-  if (!currentBgmEl) return;
-  try {
-    currentBgmEl.pause();
-    currentBgmEl.currentTime = 0;
-  } catch {
-    // Ignore pause errors on uninitialized audio elements.
+function buildFadeCurve(direction, peakGain, steps = 16) {
+  const curve = new Float32Array(steps);
+  for (let i = 0; i < steps; i++) {
+    const progress = steps <= 1 ? 1 : i / (steps - 1);
+    const gains = computeCrossfadeGains(progress, peakGain);
+    curve[i] = direction === 'in' ? gains.fadeIn : gains.fadeOut;
   }
-  currentBgmEl = null;
+  return curve;
+}
+
+function disposeRealBgmEntry(entry) {
+  if (!entry) return;
+  if (entry.stopTimer !== null) {
+    clearTimeout(entry.stopTimer);
+    entry.stopTimer = null;
+  }
+  fadingOutRealBgms.delete(entry);
+  try {
+    entry.source.onended = null;
+    entry.source.stop();
+  } catch {
+    // Source may have already ended.
+  }
+  try {
+    entry.source.disconnect();
+    entry.gainNode.disconnect();
+  } catch {
+    // Ignore disconnect errors.
+  }
+}
+
+function fadeOutRealBgm(entry, durationSec = 0.25) {
+  if (!entry) return;
+  if (activeRealBgm === entry) {
+    activeRealBgm = null;
+  }
+  if (entry.stopTimer !== null) {
+    clearTimeout(entry.stopTimer);
+    entry.stopTimer = null;
+  }
+
+  const ctx = getAudioContext();
+  const fadeSec = Math.max(0, Number(durationSec) || 0);
+  if (!ctx || fadeSec <= 0.01) {
+    disposeRealBgmEntry(entry);
+    return;
+  }
+
+  fadingOutRealBgms.add(entry);
+  const now = ctx.currentTime;
+  const startGain = clampVolume(entry.gainNode.gain.value);
+  try {
+    entry.gainNode.gain.cancelScheduledValues(now);
+    if (startGain > 0.0005) {
+      entry.gainNode.gain.setValueCurveAtTime(buildFadeCurve('out', startGain), now, fadeSec);
+    } else {
+      entry.gainNode.gain.setValueAtTime(0, now);
+    }
+  } catch {
+    try {
+      entry.gainNode.gain.setValueAtTime(startGain, now);
+      entry.gainNode.gain.linearRampToValueAtTime(0, now + fadeSec);
+    } catch {
+      // Ignore WebAudio scheduling fallback errors.
+    }
+  }
+
+  entry.stopTimer = setTimeout(() => {
+    disposeRealBgmEntry(entry);
+  }, Math.ceil(fadeSec * 1000) + 90);
+}
+
+function stopAllBgm(fadeSec = 0.25) {
+  stopSynthBgm();
+  if (activeRealBgm) {
+    fadeOutRealBgm(activeRealBgm, fadeSec);
+  }
+  if (fadeSec <= 0.01) {
+    for (const entry of Array.from(fadingOutRealBgms)) {
+      disposeRealBgmEntry(entry);
+    }
+  }
+}
+
+async function loadRealBgmBuffer(fileName) {
+  if (!fileName) return null;
+  if (realBgmBuffers.has(fileName)) return realBgmBuffers.get(fileName);
+  if (realBgmStatus.get(fileName) === 'missing') return null;
+  if (realBgmInFlight.has(fileName)) return realBgmInFlight.get(fileName);
+  if (typeof fetch !== 'function') {
+    realBgmStatus.set(fileName, 'missing');
+    return null;
+  }
+
+  const ctx = getAudioContext();
+  if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+    return null;
+  }
+
+  const promise = (async () => {
+    try {
+      const url = new URL(fileName, AUDIO_BASE_URL).href;
+      const res = await fetch(url);
+      if (!res.ok) {
+        realBgmStatus.set(fileName, 'missing');
+        return null;
+      }
+      const arrayBuf = await res.arrayBuffer();
+      if (!arrayBuf || arrayBuf.byteLength === 0) {
+        realBgmStatus.set(fileName, 'missing');
+        return null;
+      }
+      const decoded = await ctx.decodeAudioData(arrayBuf);
+      if (!decoded) {
+        realBgmStatus.set(fileName, 'missing');
+        return null;
+      }
+      realBgmBuffers.set(fileName, decoded);
+      realBgmStatus.set(fileName, 'ok');
+      return decoded;
+    } catch {
+      realBgmStatus.set(fileName, 'missing');
+      return null;
+    } finally {
+      realBgmInFlight.delete(fileName);
+    }
+  })();
+
+  realBgmInFlight.set(fileName, promise);
+  return promise;
+}
+
+function startRealBgmBuffer(name, fileName, buffer, targetVol, { fadeInSec, fadeOutSec }) {
+  const ctx = getAudioContext();
+  if (!ctx || !buffer) return false;
+
+  stopSynthBgm();
+  const prev = activeRealBgm;
+
+  const source = ctx.createBufferSource();
+  const gainNode = ctx.createGain();
+  const loop = isLoopingBgmTrack(name);
+  source.buffer = buffer;
+  source.loop = loop;
+  source.connect(gainNode);
+  gainNode.connect(ctx.destination);
+
+  const now = ctx.currentTime;
+  const vol = clampVolume(targetVol);
+  const inSec = Math.max(0, Number(fadeInSec) || 0);
+
+  if (inSec > 0.01 && vol > 0.0005) {
+    try {
+      gainNode.gain.setValueCurveAtTime(buildFadeCurve('in', vol), now, inSec);
+    } catch {
+      gainNode.gain.setValueAtTime(0, now);
+      gainNode.gain.linearRampToValueAtTime(vol, now + inSec);
+    }
+  } else {
+    gainNode.gain.setValueAtTime(vol, now);
+  }
+
+  if (prev) {
+    fadeOutRealBgm(prev, fadeOutSec);
+  }
+
+  const entry = {
+    name,
+    fileName,
+    source,
+    gainNode,
+    loop,
+    stopTimer: null,
+  };
+  activeRealBgm = entry;
+
+  source.onended = () => {
+    if (activeRealBgm === entry) {
+      activeRealBgm = null;
+    }
+    fadingOutRealBgms.delete(entry);
+    try {
+      source.disconnect();
+      gainNode.disconnect();
+    } catch {
+      // Ignore cleanup errors.
+    }
+  };
+
+  source.start(now);
+  return true;
 }
 
 function playAudioFile(fileName, volume, { loop = false } = {}) {
@@ -251,21 +446,49 @@ function playAudioFile(fileName, volume, { loop = false } = {}) {
 }
 
 async function startBgmIfReady(name) {
-  stopBgmElement();
+  const reqId = ++bgmRequestSeq;
   const vol = effectiveVolume(audioState, 'bgm');
-  if (!unlocked || !name || vol <= 0) return;
-
-  const manifest = await ensureManifest();
-  // Abort if BGM changed while awaiting manifest.
-  if (currentBgmName !== name) return;
-
-  const fileName = manifest.bgm?.[name];
-  if (typeof fileName === 'string' && fileName.trim()) {
-    currentBgmEl = playAudioFile(fileName.trim(), vol, { loop: true });
-    if (currentBgmEl) return;
+  if (!unlocked || !name) {
+    stopAllBgm(0.2);
+    return;
+  }
+  const looping = isLoopingBgmTrack(name);
+  if (looping && vol <= 0) {
+    stopAllBgm(0.2);
+    return;
   }
 
-  // Zero-file WebAudio oscillator BGM fallback (distinct key per zone)
+  const manifest = await ensureManifest();
+  if (reqId !== bgmRequestSeq || currentBgmName !== name) return;
+
+  const fileName = resolveRealBgmFilename(name, manifest.bgm);
+  if (fileName && vol > 0) {
+    const buffer = await loadRealBgmBuffer(fileName);
+    if (reqId !== bgmRequestSeq || currentBgmName !== name) return;
+    const liveVol = effectiveVolume(audioState, 'bgm');
+    if (buffer && liveVol > 0) {
+      const hasPrev = Boolean(activeRealBgm);
+      const crossfadeSec = BGM_CROSSFADE_MS / 1000;
+      const fadeInSec = looping ? (hasPrev ? crossfadeSec : 0.35) : 0.06;
+      const fadeOutSec = looping ? crossfadeSec : 0.4;
+      const started = startRealBgmBuffer(name, fileName, buffer, liveVol, {
+        fadeInSec,
+        fadeOutSec,
+      });
+      if (started) return;
+    }
+  }
+
+  // Per-track fallback to existing WebAudio synth when MP3 is missing or fails to decode
+  if (name === 'victory') {
+    stopAllBgm(0.25);
+    sfx('win');
+    return;
+  }
+
+  if (activeRealBgm) {
+    fadeOutRealBgm(activeRealBgm, BGM_CROSSFADE_MS / 1000);
+  }
   startSynthBgm(name);
 }
 
@@ -273,7 +496,7 @@ export function unlock() {
   unlocked = true;
   getAudioContext();
   ensureManifest().then(() => {
-    if (currentBgmName && !currentBgmEl && synthBgmTimer === null) {
+    if (currentBgmName && !activeRealBgm && synthBgmTimer === null) {
       startBgmIfReady(currentBgmName);
     }
   });
@@ -308,11 +531,17 @@ export function sfx(name) {
 export function bgm(name) {
   if (!name) {
     currentBgmName = null;
-    stopBgmElement();
+    bgmRequestSeq += 1;
+    stopAllBgm(0.25);
     return;
   }
+  const looping = isLoopingBgmTrack(name);
   const desiredTrack = resolveBgmTrack(name, currentZoneId).id;
-  if (currentBgmName === name && (currentBgmEl || synthBgmTrackId === desiredTrack)) {
+  if (
+    looping &&
+    currentBgmName === name &&
+    ((activeRealBgm && activeRealBgm.name === name) || synthBgmTrackId === desiredTrack)
+  ) {
     return;
   }
   currentBgmName = name;
@@ -327,20 +556,47 @@ export function setZone(zoneId) {
     : 'village';
   if (next === currentZoneId) return;
   currentZoneId = next;
-  if (unlocked && currentBgmName && !currentBgmEl) {
+  if (unlocked && currentBgmName && !activeRealBgm && isLoopingBgmTrack(currentBgmName)) {
     startBgmIfReady(currentBgmName);
   }
 }
 
 function syncBgmOutput() {
   const vol = effectiveVolume(audioState, 'bgm');
+  const ctx = audioCtx;
+  if (activeRealBgm && ctx) {
+    const now = ctx.currentTime;
+    try {
+      activeRealBgm.gainNode.gain.cancelScheduledValues(now);
+      activeRealBgm.gainNode.gain.setTargetAtTime(vol, now, 0.03);
+    } catch {
+      try {
+        activeRealBgm.gainNode.gain.setValueAtTime(vol, now);
+      } catch {
+        // Ignore gain update errors.
+      }
+    }
+  }
   if (vol <= 0) {
-    stopBgmElement();
-  } else if (currentBgmEl) {
-    currentBgmEl.volume = vol;
-  } else if (unlocked && currentBgmName && synthBgmTimer === null) {
+    stopSynthBgm();
+  } else if (
+    unlocked &&
+    currentBgmName &&
+    !activeRealBgm &&
+    synthBgmTimer === null &&
+    isLoopingBgmTrack(currentBgmName)
+  ) {
     startBgmIfReady(currentBgmName);
   }
+}
+
+export function getBgmState() {
+  return {
+    current: currentBgmName,
+    mode: activeRealBgm ? 'file' : synthBgmTimer !== null ? 'synth' : 'idle',
+    file: activeRealBgm ? activeRealBgm.fileName : null,
+    zone: currentZoneId,
+  };
 }
 
 export function setVolume(channel, value) {
@@ -399,6 +655,7 @@ export const audio = {
   setMuted,
   isMuted,
   getSettings,
+  getBgmState,
   applyProfileSettings,
 };
 

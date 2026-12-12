@@ -13,8 +13,9 @@
     "lose": null
   },
   "bgm": {
-    "village": null,
-    "battle": null,
-    "boss": null
+    "village": "village.mp3",
+    "battle": "battle.mp3",
+    "boss": "boss.mp3",
+    "victory": "victory.mp3"
   }
 }

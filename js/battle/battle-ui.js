@@ -2239,9 +2239,9 @@ export function openBattle(monsterId, profile, options = {}) {
 
     persistWorkingProfile();
 
-    // Sound effects
+    // Sound effects & victory fanfare
     if (events.includes('win')) {
-      audio.sfx('win');
+      audio.bgm('victory');
     } else if (events.includes('crit') || events.includes('weak')) {
       audio.sfx('crit');
     } else if (events.includes('hit')) {

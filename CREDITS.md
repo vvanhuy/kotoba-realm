@@ -22,7 +22,15 @@
 
 - **介面與戰鬥音效（SFX）**：Kenney「RPG Audio」／「Interface Sounds」（CC0 1.0 Public Domain）— https://kenney.nl/assets
   - 尚未放入實體 `.ogg` 音檔時，由內建 Web Audio API 合成提示音備援（見 `assets/audio/manifest.json` 與 `docs/NOTES.md`）。
-- **背景音樂（BGM，選用）**：DOVA-SYNDROME／OpenTracks（依該站遊戲使用條款標註來源，待下載後補上曲名與作者）。
+
+## Âm nhạc
+
+| 檔案（`assets/audio/`） | 用途 | 曲名 | 作者／來源 | 授權 |
+|---|---|---|---|---|
+| `village.mp3` | 村莊背景音樂（無縫循環） | （待填） | （待填） | （待填） |
+| `battle.mp3` | 一般戰鬥背景音樂（無縫循環） | （待填） | （待填） | （待填） |
+| `boss.mp3` | 首領戰背景音樂（無縫循環） | （待填） | （待填） | （待填） |
+| `victory.mp3` | 勝利結算曲（播放一次） | （待填） | （待填） | （待填） |
 
 ## 語音朗讀（TTS）
 
