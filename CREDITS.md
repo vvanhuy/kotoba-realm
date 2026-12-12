@@ -26,7 +26,10 @@
 
 ## 語音朗讀（TTS）
 
-- 瀏覽器內建 Web Speech API (`window.speechSynthesis`, `en-US`)。
-## 3D 角色模型 (3D Models)
+- 瀏覽器內建 Web Speech API（`window.speechSynthesis`，`en-US`）。
 
-- **主角**：AvatarSample_R（pixiv VRoid Project，VRoid Studio 範例模型，依其使用條款使用）— https://vroid.com/
+## 3D 角色模型（3D Models）
+
+- **主角**：AvatarSample_R（pixiv VRoid Project，VRoid Studio 範例模型，依其使用條款使用；髮色、瞳色、服裝由作者調整）— https://vroid.com/
+- **魔物**：Quaternius「Ultimate Monsters Bundle」（CC0 1.0 Public Domain）— https://poly.pizza/bundle/Ultimate-Monsters-Bundle-5oyGWAmOB6
+  - `assets/models/monsters/boss1.glb`（Demon）、`assets/models/monsters/slime.glb`（Green Blob）
