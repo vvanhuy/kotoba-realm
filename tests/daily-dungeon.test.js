@@ -7,6 +7,7 @@ import {
   buildDailyDungeonPool,
   applyDailyDungeonClear,
   spendRuneDustVisualUpgrade,
+  summarizeDailyDungeonRun,
 } from '../js/battle/daily-dungeon.js';
 import { WORDS } from '../data/words.js';
 
@@ -90,4 +91,49 @@ test('spendRuneDustVisualUpgrade increases visual boost only without altering re
   assert.equal(res.profile.runeVisualBoosts.w001, 1);
   // Real Leitner box must remain untouched!
   assert.equal(cardStats.w001.box, 2);
+});
+
+test('summarizeDailyDungeonRun aggregates reviewed words, XP, and Rune Dust across all 3 battles', () => {
+  const summary = summarizeDailyDungeonRun({
+    stageResults: [
+      {
+        gainedXp: 35,
+        reviewedWords: [
+          { id: 'w001', word: 'shield', zh: '盾牌', vi: 'khiên', correct: 2, wrong: 0 },
+          { id: 'w002', word: 'sword', zh: '劍', vi: 'kiếm', correct: 1, wrong: 1 },
+        ],
+      },
+      {
+        gainedXp: 40,
+        reviewedWords: [
+          { id: 'w001', word: 'shield', zh: '盾牌', vi: 'khiên', correct: 1, wrong: 0 },
+          { id: 'w021', word: 'village', zh: '村莊', vi: 'ngôi làng', correct: 2, wrong: 0 },
+        ],
+      },
+      {
+        gainedXp: 45,
+        reviewedWords: [
+          { id: 'w002', word: 'sword', zh: '劍', vi: 'kiếm', correct: 1, wrong: 0 },
+        ],
+      },
+    ],
+    rewardClaimed: true,
+    dustGained: 1,
+    totalDust: 3,
+  });
+
+  assert.equal(summary.stagesCleared, 3);
+  assert.equal(summary.totalStages, 3);
+  assert.equal(summary.totalXp, 120);
+  assert.equal(summary.rewardClaimed, true);
+  assert.equal(summary.dustGained, 1);
+  assert.equal(summary.totalDust, 3);
+  assert.equal(summary.reviewedWords.length, 3);
+
+  const shield = summary.reviewedWords.find((w) => w.id === 'w001');
+  const sword = summary.reviewedWords.find((w) => w.id === 'w002');
+  assert.equal(shield.correct, 3);
+  assert.equal(shield.wrong, 0);
+  assert.equal(sword.correct, 2);
+  assert.equal(sword.wrong, 1);
 });

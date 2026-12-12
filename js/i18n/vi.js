@@ -465,8 +465,18 @@ export const VI = {
   'daily.introClaimed': 'Hôm nay bạn đã nhận Bụi Rune rồi! Bạn vẫn có thể vào luyện tập thêm (phần thưởng làm mới vào ngày mai).',
   'daily.enterBtn': 'Vào Hầm Ngục (3 trận)',
   'daily.stageToast': 'Hầm Ngục Mỗi Ngày: Trận {stage} / 3!',
+  'daily.banner': '🌀 Hầm ngục · Trận {stage}/{total}',
   'daily.clearRewardToast': '🎉 Hoàn thành Hầm Ngục Mỗi Ngày! Nhận ✨ +1 Bụi Rune (Tổng: {dust})!',
   'daily.clearPracticeToast': '✨ Hoàn thành luyện tập Hầm Ngục Mỗi Ngày!',
+  'daily.summaryTitle': 'Hầm Ngục Mỗi Ngày · Hoàn Thành 3/3!',
+  'daily.summarySub': 'Đã hoàn thành {cleared} / {total} trận ôn tập (nghỉ ngày không bị phạt)',
+  'daily.summaryDustGained': '✨ Nhận Bụi Rune +{gained} (Hiện có: {total})',
+  'daily.summaryDustAlready': '✨ Đã nhận thưởng hôm nay (Bụi Rune hiện có: {total})',
+  'daily.summaryXp': 'Tổng XP nhận được: +{xp} XP',
+  'daily.summaryWordsTitle': 'Từ vựng đã ôn ({count} từ)',
+  'daily.summaryNoWords': 'Chưa có từ nào được ghi nhận.',
+  'daily.summaryOpenRunes': '🔮 Mở Trang Rune',
+  'daily.summaryBackVillage': 'Quay lại làng',
 
   // World English Signs & Guild Choice
   'world.signSpeakBtn': 'Phát âm',

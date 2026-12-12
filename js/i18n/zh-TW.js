@@ -464,8 +464,18 @@ export const ZH_TW = {
   'daily.introClaimed': '你今天已經領取過符文塵獎勵了！仍可自由練習複習單字（今日不再重複發放獎勵）。',
   'daily.enterBtn': '開始每日 3 連戰',
   'daily.stageToast': '每日地城：第 {stage} / 3 戰！',
+  'daily.banner': '🌀 每日地城 · 第 {stage}/{total} 戰',
   'daily.clearRewardToast': '🎉 每日複習地城通關！獲得 ✨ 符文塵 +1（總計 {dust}）！',
   'daily.clearPracticeToast': '✨ 每日地城練習完成！複習記憶更加穩固了！',
+  'daily.summaryTitle': '每日複習地城 · 3 連戰通關！',
+  'daily.summarySub': '已完成 {cleared} / {total} 場複習試煉（跳過天數絕不懲罰）',
+  'daily.summaryDustGained': '✨ 獲得符文塵 +{gained}（目前持有：{total}）',
+  'daily.summaryDustAlready': '✨ 今日獎勵已領取（目前持有符文塵：{total}）',
+  'daily.summaryXp': '累計獲得 +{xp} XP',
+  'daily.summaryWordsTitle': '本次複習單字（{count} 個）',
+  'daily.summaryNoWords': '本次試煉沒有單字紀錄。',
+  'daily.summaryOpenRunes': '🔮 前往符文頁強化',
+  'daily.summaryBackVillage': '返回村莊',
 
   // World English Signs & Guild Choice
   'world.signSpeakBtn': '發音',

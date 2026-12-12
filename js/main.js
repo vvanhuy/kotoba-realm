@@ -8,6 +8,7 @@ import {
   applyDailyDungeonClear,
   buildDailyDungeonPool,
   canClaimDailyReward,
+  summarizeDailyDungeonRun,
 } from './battle/daily-dungeon.js';
 import {
   computeAnalyticsSummary,
@@ -640,7 +641,81 @@ function startBattleFlow(monsterId, battleOpts = {}) {
   }
 }
 
-function startDailyDungeonFlow(stageIndex = 0, lockedPool = null) {
+function openDailyDungeonSummaryModal(summary) {
+  if (!overlayRoot || !summary) return;
+  pauseWorld();
+  overlayRoot.hidden = false;
+
+  const dustLine = summary.rewardClaimed
+    ? t('daily.summaryDustGained', { gained: summary.dustGained, total: summary.totalDust })
+    : t('daily.summaryDustAlready', { total: summary.totalDust });
+
+  const wordsHtml =
+    summary.reviewedWords.length > 0
+      ? summary.reviewedWords
+          .map(
+            (w) => `
+              <div class="daily-summary-word-row">
+                <div class="daily-summary-word-main">
+                  <span class="daily-summary-word-en">${esc(w.word)}</span>
+                  <span class="daily-summary-word-tr">${esc(w.zh || w.vi || '')}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="daily-summary-word-score">✓${w.correct}${w.wrong ? ` · ✗${w.wrong}` : ''}</span>
+                  <button type="button" class="btn-ghost" data-daily-speak="${esc(w.word)}" style="padding:3px 7px;min-height:28px;" aria-label="${esc(w.word)}">🔊</button>
+                </div>
+              </div>
+            `,
+          )
+          .join('')
+      : `<p class="muted" style="margin:6px 0;">${esc(t('daily.summaryNoWords'))}</p>`;
+
+  overlayRoot.innerHTML = `
+    <div class="quick-modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(t('daily.summaryTitle'))}">
+      <section class="card quick-modal-card kr-dq-panel">
+        <h2 class="section-title">🌀 ${esc(t('daily.summaryTitle'))}</h2>
+        <p class="muted" style="font-size:0.86rem;margin:0 0 10px;">
+          ${esc(t('daily.summarySub', { cleared: summary.stagesCleared, total: summary.totalStages }))}
+        </p>
+        <div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:#2ec4b6;background:rgba(16,42,56,0.75);">
+          <div style="font-weight:800;color:#e0fbf8;">${esc(dustLine)}</div>
+          <div class="muted" style="font-size:0.84rem;margin-top:4px;">${esc(t('daily.summaryXp', { xp: summary.totalXp }))}</div>
+        </div>
+        <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;">
+          ${esc(t('daily.summaryWordsTitle', { count: summary.reviewedWords.length }))}
+        </div>
+        <div class="daily-summary-words">${wordsHtml}</div>
+        <div class="quick-modal-actions">
+          <button type="button" class="btn-secondary" id="kr-daily-summary-runes">${esc(t('daily.summaryOpenRunes'))}</button>
+          <button type="button" class="btn-primary" id="kr-daily-summary-close">${esc(t('daily.summaryBackVillage'))}</button>
+        </div>
+      </section>
+    </div>
+  `;
+
+  overlayRoot.querySelectorAll('[data-daily-speak]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      speak(btn.dataset.dailySpeak);
+    });
+  });
+
+  overlayRoot.querySelector('#kr-daily-summary-runes')?.addEventListener('click', () => {
+    audio.sfx('click');
+    overlayRoot.innerHTML = '';
+    overlayRoot.hidden = true;
+    openRunesFlow();
+  });
+
+  overlayRoot.querySelector('#kr-daily-summary-close')?.addEventListener('click', () => {
+    audio.sfx('click');
+    overlayRoot.innerHTML = '';
+    overlayRoot.hidden = true;
+    resumeWorld();
+    audio.bgm('village');
+  });
+}
+
+function startDailyDungeonFlow(stageIndex = 0, lockedPool = null, stageResults = []) {
   if (!currentProfile) return;
   const poolObj =
     lockedPool ||
@@ -652,27 +727,39 @@ function startDailyDungeonFlow(stageIndex = 0, lockedPool = null) {
     );
 
   const stageMonster = DAILY_DUNGEON_STAGES[stageIndex] || 'slime';
+  const totalStages = DAILY_DUNGEON_STAGES.length;
   toast(t('daily.stageToast', { stage: stageIndex + 1 }));
 
   startBattleFlow(stageMonster, {
     customPool: poolObj.pool,
     dueOnly: true,
     skipTutorial: true,
+    bannerText: t('daily.banner', { stage: stageIndex + 1, total: totalStages }),
     onFlowComplete(result) {
       if (result?.outcome === 'win') {
-        if (stageIndex + 1 < DAILY_DUNGEON_STAGES.length) {
-          startDailyDungeonFlow(stageIndex + 1, poolObj);
+        const nextResults = [
+          ...stageResults,
+          {
+            gainedXp: result.gainedXp || 0,
+            reviewedWords: Array.isArray(result.reviewedWords) ? result.reviewedWords : [],
+          },
+        ];
+        if (stageIndex + 1 < totalStages) {
+          startDailyDungeonFlow(stageIndex + 1, poolObj, nextResults);
           return;
         }
         const clearRes = applyDailyDungeonClear(currentProfile);
         currentProfile = clearRes.profile;
         saveProfile(currentProfile);
         renderHud();
-        if (clearRes.rewardClaimed) {
-          toast(t('daily.clearRewardToast', { dust: currentProfile.runeDust }));
-        } else {
-          toast(t('daily.clearPracticeToast'));
-        }
+        const summary = summarizeDailyDungeonRun({
+          stageResults: nextResults,
+          rewardClaimed: clearRes.rewardClaimed,
+          dustGained: clearRes.dustGained,
+          totalDust: currentProfile.runeDust || 0,
+        });
+        openDailyDungeonSummaryModal(summary);
+        return;
       }
       audio.bgm('village');
     },
@@ -1097,6 +1184,35 @@ function setupDebugHook() {
         enterWorld(active);
       }
       startDailyDungeonFlow(0);
+      return true;
+    },
+    openDailySummary() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      const cards = loadCards(currentProfile.id).slice(0, 4);
+      const demo = summarizeDailyDungeonRun({
+        stageResults: [
+          {
+            gainedXp: 40,
+            reviewedWords: cards.map((c) => ({
+              id: c.id,
+              word: c.word,
+              zh: getLang() === 'vi' ? c.vi || c.zh : c.zh,
+              correct: 2,
+              wrong: 0,
+            })),
+          },
+          { gainedXp: 40, reviewedWords: [] },
+          { gainedXp: 45, reviewedWords: [] },
+        ],
+        rewardClaimed: true,
+        dustGained: 1,
+        totalDust: Math.max(1, currentProfile.runeDust || 1),
+      });
+      openDailyDungeonSummaryModal(demo);
       return true;
     },
     grantRuneDust(amount = 2) {

@@ -279,6 +279,7 @@ export function openBattle(monsterId, profile, options = {}) {
     customPool = null,
     dueOnly = false,
     skipTutorial = false,
+    bannerText = '',
   } = options;
 
   const monster = getMonster(monsterId);
@@ -914,6 +915,7 @@ export function openBattle(monsterId, profile, options = {}) {
         levelUp: didLevelUp,
         rankUp: didRankUp,
         battleState,
+        reviewedWords: summarizeReviewedWords(reviewedWordEntries),
       });
     }
   }
@@ -2548,8 +2550,13 @@ export function openBattle(monsterId, profile, options = {}) {
 
     arena.appendChild(el('div', 'stage-scrim'));
 
-    // Top bar: Turn · Combo pill
+    // Top bar: Turn · Combo pill (+ optional persistent Daily Dungeon stage banner)
     const stageTopbar = el('div', 'stage-topbar');
+    if (bannerText) {
+      const dailyBanner = el('div', 'stage-daily-banner', bannerText);
+      dailyBanner.id = 'kr-stage-daily-banner';
+      stageTopbar.appendChild(dailyBanner);
+    }
     const turnComboPill = el('div', 'stage-turn-pill');
     turnComboPill.id = 'kr-stage-turn-combo';
     stageTopbar.appendChild(turnComboPill);

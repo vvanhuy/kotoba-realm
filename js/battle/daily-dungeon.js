@@ -144,3 +144,52 @@ export function spendRuneDustVisualUpgrade(profile, cardId, cardStats = {}) {
     upgraded: true,
   };
 }
+
+/**
+ * Pure aggregator for the end-of-run Daily Review Dungeon summary screen (after stage 3).
+ * Deduplicates reviewed words across all 3 battles and totals XP and Rune Dust.
+ */
+export function summarizeDailyDungeonRun({
+  stageResults = [],
+  rewardClaimed = false,
+  dustGained = 0,
+  totalDust = 0,
+} = {}) {
+  const stages = Array.isArray(stageResults) ? stageResults : [];
+  const wordMap = new Map();
+  let totalXp = 0;
+
+  for (const res of stages) {
+    if (!res || typeof res !== 'object') continue;
+    totalXp += Math.max(0, Number(res.gainedXp) || 0);
+    const words = Array.isArray(res.reviewedWords) ? res.reviewedWords : [];
+    for (const entry of words) {
+      if (!entry || typeof entry !== 'object') continue;
+      const key = String(entry.id || entry.word || '').trim();
+      if (!key) continue;
+      const prev = wordMap.get(key) || {
+        id: entry.id || key,
+        word: entry.word || key,
+        zh: entry.zh || '',
+        vi: entry.vi || '',
+        correct: 0,
+        wrong: 0,
+      };
+      prev.correct += Math.max(0, Number(entry.correct) || 0);
+      prev.wrong += Math.max(0, Number(entry.wrong) || 0);
+      if (!prev.zh && entry.zh) prev.zh = entry.zh;
+      if (!prev.vi && entry.vi) prev.vi = entry.vi;
+      wordMap.set(key, prev);
+    }
+  }
+
+  return {
+    stagesCleared: stages.length,
+    totalStages: DAILY_DUNGEON_STAGES.length,
+    totalXp,
+    rewardClaimed: Boolean(rewardClaimed),
+    dustGained: Math.max(0, Math.floor(Number(dustGained) || 0)),
+    totalDust: Math.max(0, Math.floor(Number(totalDust) || 0)),
+    reviewedWords: Array.from(wordMap.values()),
+  };
+}
