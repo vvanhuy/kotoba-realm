@@ -11,6 +11,8 @@ import {
 } from '../js/battle/srs.js';
 import { pickDistractors } from '../js/core/data.js';
 import { WORDS } from '../data/words.js';
+import { MONSTERS } from '../data/monsters.js';
+import { ZONE_LIST } from '../data/zones.js';
 
 function makeSeqRng(values) {
   let i = 0;
@@ -179,4 +181,99 @@ test('pickDistractors supports hard mode (same topic + same pos) and easy mode (
   const easyD = pickDistractors(target, 3, WORDS, makeSeqRng([0.2, 0.5, 0.8]), 'zh-TW', 'easy');
   assert.equal(easyD.length, 3);
   assert.ok(easyD.every((c) => c.topic !== 'battle' && c.pos !== 'n.'));
+});
+
+test('weakTopic of zone normal monsters is secondary; no runes <=40% weak hits, 4 weak runes >=60%', () => {
+  // Verify every normal monster in every zone uses a secondary zone topic (not topics[0]) as weakTopic
+  for (const zone of ZONE_LIST) {
+    const primaryTopic = zone.topics[0];
+    for (const monsterId of zone.monsters) {
+      const m = MONSTERS[monsterId];
+      assert.ok(m, `Monster ${monsterId} must exist`);
+      assert.ok(
+        zone.topics.includes(m.weakTopic),
+        `${monsterId}.weakTopic (${m.weakTopic}) must belong to zone ${zone.id} topics`,
+      );
+      assert.notEqual(
+        m.weakTopic,
+        primaryTopic,
+        `${monsterId}.weakTopic must be a secondary topic, not primary "${primaryTopic}"`,
+      );
+    }
+  }
+
+  // Deterministic LCG PRNG for 300-draw Monte Carlo verification
+  function makeLcg(seed = 12345) {
+    let s = seed >>> 0;
+    return () => {
+      s = (1664525 * s + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  }
+
+  const slime = MONSTERS.slime;
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const recentAt = new Date(now - 3600 * 1000).toISOString();
+
+  // New player who only saw "town" words so far, 0 runes equipped
+  const townWords = WORDS.filter((w) => w.topic === 'town' && w.pos !== 'phrase').slice(0, 6);
+  const newPlayerStats = {};
+  const newPlayerAttempts = [];
+  for (const w of townWords) {
+    newPlayerStats[w.id] = { box: 1, seen: 2, correct: 1, wrong: 1 };
+    newPlayerAttempts.push({ cardId: w.id, type: 'meaning', correct: true, at: recentAt });
+  }
+
+  const rngNoRune = makeLcg(42);
+  let weakHitsNoRune = 0;
+  let lastId = null;
+  const draws = 300;
+  for (let i = 0; i < draws; i += 1) {
+    const res = pickAdaptiveCard(WORDS, {
+      topic: slime.topic,
+      topics: slime.topics,
+      cardStats: newPlayerStats,
+      attempts: newPlayerAttempts,
+      equippedRunes: [],
+      lastCardId: lastId,
+      nowMs: now,
+      rng: rngNoRune,
+    });
+    lastId = res.card.id;
+    if (res.card.topic === slime.weakTopic) weakHitsNoRune += 1;
+  }
+  const noRuneRate = weakHitsNoRune / draws;
+  assert.ok(
+    noRuneRate <= 0.4,
+    `Expected <= 40% weakTopic hits without runes, got ${(noRuneRate * 100).toFixed(1)}%`,
+  );
+
+  // Player equips 4 runes matching slime.weakTopic
+  const weakWords = WORDS.filter((w) => w.topic === slime.weakTopic && w.pos !== 'phrase').slice(0, 4);
+  const equippedStats = { ...newPlayerStats };
+  for (const w of weakWords) {
+    equippedStats[w.id] = { box: 3, seen: 5, correct: 4, wrong: 1 };
+  }
+  const rngWithRunes = makeLcg(99);
+  let weakHitsWithRunes = 0;
+  lastId = null;
+  for (let i = 0; i < draws; i += 1) {
+    const res = pickAdaptiveCard(WORDS, {
+      topic: slime.topic,
+      topics: slime.topics,
+      cardStats: equippedStats,
+      attempts: newPlayerAttempts,
+      equippedRunes: weakWords.map((w) => w.id),
+      lastCardId: lastId,
+      nowMs: now,
+      rng: rngWithRunes,
+    });
+    lastId = res.card.id;
+    if (res.card.topic === slime.weakTopic) weakHitsWithRunes += 1;
+  }
+  const withRunesRate = weakHitsWithRunes / draws;
+  assert.ok(
+    withRunesRate >= 0.6,
+    `Expected >= 60% weakTopic hits with 4 weakTopic runes equipped, got ${(withRunesRate * 100).toFixed(1)}%`,
+  );
 });

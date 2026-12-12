@@ -12,6 +12,7 @@ export const SRS_INTERVAL_DAYS = {
 };
 
 export const ADAPTIVE_WINDOW_SIZE = 20;
+export const RUNE_TOPIC_WEIGHT_BONUS = 1.5;
 const DAY_MS = 86400 * 1000;
 const TRAILING_PUNCT_RE = /([.?!]+)$/;
 
@@ -184,7 +185,45 @@ export function pickAdaptiveCard(
     lastCardId && candidates.length > 1
       ? candidates.filter((c) => c.id !== lastCardId)
       : candidates;
-  const activePool = nonRepeating.length > 0 ? nonRepeating : candidates;
+  let activePool = nonRepeating.length > 0 ? nonRepeating : candidates;
+
+  // Multi-topic zone distribution: split evenly across zone topics, while equipped runes
+  // boost the probability of drawing words from their topic (+RUNE_TOPIC_WEIGHT_BONUS per rune).
+  if (!dueOnly && preferredTopics.length >= 2) {
+    const topicWeights = new Map();
+    for (const tp of preferredTopics) {
+      topicWeights.set(tp, 1);
+    }
+    for (const card of playable) {
+      if (equippedSet.has(card.id) && card.topic) {
+        topicWeights.set(
+          card.topic,
+          (topicWeights.get(card.topic) || 0) + RUNE_TOPIC_WEIGHT_BONUS,
+        );
+      }
+    }
+    const availableTopics = [];
+    for (const [tp, weight] of topicWeights.entries()) {
+      const cardsInTopic = activePool.filter((c) => c.topic === tp);
+      if (cardsInTopic.length > 0 && weight > 0) {
+        availableTopics.push({ topic: tp, weight, items: cardsInTopic });
+      }
+    }
+    if (availableTopics.length >= 2) {
+      const totalTopicWeight = availableTopics.reduce((sum, entry) => sum + entry.weight, 0);
+      const topicRoll = clampRng(rng) * totalTopicWeight;
+      let topicAcc = 0;
+      let chosenTopic = availableTopics[availableTopics.length - 1];
+      for (const entry of availableTopics) {
+        topicAcc += entry.weight;
+        if (topicRoll < topicAcc) {
+          chosenTopic = entry;
+          break;
+        }
+      }
+      activePool = chosenTopic.items;
+    }
+  }
 
   const lastSeenMap = buildLastSeenMap(attempts);
   const dueBucket = [];
