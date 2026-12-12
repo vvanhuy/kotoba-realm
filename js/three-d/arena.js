@@ -1710,6 +1710,101 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
     cameraShake = { elapsed: 0, duration: durationSec, amplitude };
   }
 
+  function measureObjectScreenMetrics(obj, fallbackHeight = 1.5, fallbackWidth = 0.8) {
+    const width = Math.max(container.clientWidth || 1, 1);
+    const height = Math.max(container.clientHeight || 1, 1);
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    let box = new THREE.Box3();
+    if (obj) {
+      box.setFromObject(obj, true);
+    }
+    if (box.isEmpty()) {
+      const origin = obj ? obj.position : new THREE.Vector3();
+      box = new THREE.Box3(
+        new THREE.Vector3(origin.x - fallbackWidth / 2, origin.y, origin.z - fallbackWidth / 2),
+        new THREE.Vector3(origin.x + fallbackWidth / 2, origin.y + fallbackHeight, origin.z + fallbackWidth / 2),
+      );
+    }
+
+    const size = new THREE.Vector3();
+    box.getSize(size);
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const corner = new THREE.Vector3();
+    for (const x of [box.min.x, box.max.x]) {
+      for (const y of [box.min.y, box.max.y]) {
+        for (const z of [box.min.z, box.max.z]) {
+          corner.set(x, y, z).project(camera);
+          const px = (corner.x * 0.5 + 0.5) * width;
+          const py = (-corner.y * 0.5 + 0.5) * height;
+          minX = Math.min(minX, px);
+          maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py);
+          maxY = Math.max(maxY, py);
+        }
+      }
+    }
+
+    const screenRect = {
+      left: Number(minX.toFixed(1)),
+      top: Number(minY.toFixed(1)),
+      right: Number(maxX.toFixed(1)),
+      bottom: Number(maxY.toFixed(1)),
+      width: Number(Math.max(0, maxX - minX).toFixed(1)),
+      height: Number(Math.max(0, maxY - minY).toFixed(1)),
+    };
+
+    return {
+      heightM: Number(size.y.toFixed(3)),
+      widthM: Number(size.x.toFixed(3)),
+      depthM: Number(size.z.toFixed(3)),
+      boxMin: {
+        x: Number(box.min.x.toFixed(3)),
+        y: Number(box.min.y.toFixed(3)),
+        z: Number(box.min.z.toFixed(3)),
+      },
+      boxMax: {
+        x: Number(box.max.x.toFixed(3)),
+        y: Number(box.max.y.toFixed(3)),
+        z: Number(box.max.z.toFixed(3)),
+      },
+      screenRect,
+      screenHeightPx: screenRect.height,
+    };
+  }
+
+  function getDebugMetrics() {
+    const width = Math.max(container.clientWidth || 1, 1);
+    const height = Math.max(container.clientHeight || 1, 1);
+    const heroTarget = heroVrm && heroVrm.scene ? heroVrm.scene : heroAnchor;
+    const heroMetrics = measureObjectScreenMetrics(heroTarget, ARENA_CONFIG.hero.approxHeight, 0.7);
+    const monsterTarget = activeMonster ? activeMonster.root : monsterAnchor;
+    const monsterMetrics = measureObjectScreenMetrics(
+      monsterTarget,
+      getMonsterHeight(activeMonster?.id),
+      1.2,
+    );
+
+    return {
+      viewport: { width, height },
+      hero: heroMetrics,
+      monster: {
+        id: activeMonster?.id || null,
+        isGlb: Boolean(activeMonster?.isCachedGlb),
+        ...monsterMetrics,
+      },
+      heightRatio:
+        heroMetrics.heightM > 0
+          ? Number((monsterMetrics.heightM / heroMetrics.heightM).toFixed(3))
+          : 0,
+    };
+  }
+
   function projectToScreen(targetKind) {
     const width = Math.max(container.clientWidth || 1, 1);
     const height = Math.max(container.clientHeight || 1, 1);
@@ -1864,6 +1959,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
     stopDodgeRing,
     shakeCamera,
     projectToScreen,
+    getDebugMetrics,
     dispose,
   };
 }

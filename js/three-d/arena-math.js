@@ -888,3 +888,147 @@ export function resolveJobId(job) {
   return 'swordsman';
 }
 
+// --- Task 1 (Day Run): Layout occlusion & arena-check pure analysis helpers ---
+
+function normalizeRect(r) {
+  if (!r || typeof r !== 'object') {
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  }
+  const left = Number.isFinite(r.left) ? r.left : Number.isFinite(r.x) ? r.x : 0;
+  const top = Number.isFinite(r.top) ? r.top : Number.isFinite(r.y) ? r.y : 0;
+  const right = Number.isFinite(r.right)
+    ? r.right
+    : Number.isFinite(r.width)
+      ? left + r.width
+      : left;
+  const bottom = Number.isFinite(r.bottom)
+    ? r.bottom
+    : Number.isFinite(r.height)
+      ? top + r.height
+      : top;
+  return {
+    left: Math.min(left, right),
+    top: Math.min(top, bottom),
+    right: Math.max(left, right),
+    bottom: Math.max(top, bottom),
+  };
+}
+
+export function computeRectOverlapArea(a, b) {
+  const ra = normalizeRect(a);
+  const rb = normalizeRect(b);
+  const xOverlap = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left));
+  const yOverlap = Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
+  return xOverlap * yOverlap;
+}
+
+function computeUnionArea(rects) {
+  if (!Array.isArray(rects) || rects.length === 0) return 0;
+  const xs = [];
+  for (const r of rects) {
+    if (r.right > r.left && r.bottom > r.top) {
+      xs.push(r.left, r.right);
+    }
+  }
+  if (xs.length < 2) return 0;
+  xs.sort((a, b) => a - b);
+
+  let area = 0;
+  for (let i = 0; i < xs.length - 1; i += 1) {
+    const x0 = xs[i];
+    const x1 = xs[i + 1];
+    if (x1 - x0 <= 1e-6) continue;
+    const intervals = [];
+    for (const r of rects) {
+      if (r.left <= x0 + 1e-6 && r.right >= x1 - 1e-6 && r.bottom > r.top) {
+        intervals.push([r.top, r.bottom]);
+      }
+    }
+    if (intervals.length === 0) continue;
+    intervals.sort((a, b) => a[0] - b[0]);
+    let coveredY = 0;
+    let curStart = intervals[0][0];
+    let curEnd = intervals[0][1];
+    for (let j = 1; j < intervals.length; j += 1) {
+      const [s, e] = intervals[j];
+      if (s <= curEnd) {
+        curEnd = Math.max(curEnd, e);
+      } else {
+        coveredY += curEnd - curStart;
+        curStart = s;
+        curEnd = e;
+      }
+    }
+    coveredY += curEnd - curStart;
+    area += (x1 - x0) * coveredY;
+  }
+  return area;
+}
+
+/**
+ * Pure screen-space occlusion analyzer: computes per-panel overlap % and exact union overlap %.
+ */
+export function analyzeLayoutOcclusion(actorRect, panels = []) {
+  const actor = normalizeRect(actorRect);
+  const actorW = Math.max(0, actor.right - actor.left);
+  const actorH = Math.max(0, actor.bottom - actor.top);
+  const actorArea = actorW * actorH;
+
+  if (actorArea <= 0) {
+    return { actorArea: 0, overlaps: [], totalOverlapPx: 0, totalOverlapPct: 0 };
+  }
+
+  const overlaps = [];
+  const clippedRects = [];
+
+  for (const panel of Array.isArray(panels) ? panels : []) {
+    const p = normalizeRect(panel);
+    const x0 = Math.max(actor.left, p.left);
+    const y0 = Math.max(actor.top, p.top);
+    const x1 = Math.min(actor.right, p.right);
+    const y1 = Math.min(actor.bottom, p.bottom);
+    const overlapPx = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+    if (overlapPx > 0.5) {
+      clippedRects.push({ left: x0, top: y0, right: x1, bottom: y1 });
+      overlaps.push({
+        name: String(panel?.name || 'UI'),
+        overlapPx: Math.round(overlapPx),
+        overlapPct: Number(((overlapPx / actorArea) * 100).toFixed(2)),
+      });
+    }
+  }
+
+  overlaps.sort((a, b) => b.overlapPct - a.overlapPct);
+  const totalOverlapPx = computeUnionArea(clippedRects);
+  const totalOverlapPct = Number(((totalOverlapPx / actorArea) * 100).toFixed(2));
+
+  return {
+    actorArea: Math.round(actorArea),
+    overlaps,
+    totalOverlapPx: Math.round(totalOverlapPx),
+    totalOverlapPct,
+  };
+}
+
+/**
+ * Evaluate arena-check pass/fail thresholds:
+ * monster real height in [0.5, 1.4] x hero real height AND monster UI occlusion < 5%.
+ */
+export function evaluateArenaCheck({
+  heroHeightM = 0,
+  monsterHeightM = 0,
+  monsterOverlapPct = 0,
+} = {}) {
+  const safeHero = Number.isFinite(heroHeightM) && heroHeightM > 0 ? heroHeightM : 0;
+  const safeMonster = Number.isFinite(monsterHeightM) && monsterHeightM > 0 ? monsterHeightM : 0;
+  const heightRatio = safeHero > 0 ? Number((safeMonster / safeHero).toFixed(3)) : 0;
+  const heightOk = heightRatio >= 0.5 && heightRatio <= 1.4;
+  const occlusionOk = Number.isFinite(monsterOverlapPct) && monsterOverlapPct < 5;
+  return {
+    heightRatio,
+    heightOk,
+    occlusionOk,
+    pass: heightOk && occlusionOk,
+  };
+}
+

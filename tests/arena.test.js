@@ -5,10 +5,13 @@ import {
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
   MONSTER_ANIM_NAMES,
+  analyzeLayoutOcclusion,
   buildTurnSequence,
   computeArenaCamera,
   computeNormalizedModelScale,
+  computeRectOverlapArea,
   computeSafeModelScale,
+  evaluateArenaCheck,
   isArenaPropClear,
   ndcToContainerPx,
   resolveJobId,
@@ -579,4 +582,64 @@ test('Monster framing at 1280x800 keeps full body of slime, golem, and boss clea
   const heroKnee = projectPoint({ x: ARENA_CONFIG.hero.x, y: 0.5, z: ARENA_CONFIG.hero.z });
   assert.ok(heroHead.y >= 60, `Hero head too close to top edge (y=${heroHead.y.toFixed(1)})`);
   assert.ok(heroKnee.y <= 490, `Hero knee obscured by command/result panel (knee y=${heroKnee.y.toFixed(1)} > 490)`);
+});
+
+test('Task 1 analyzeLayoutOcclusion & evaluateArenaCheck compute exact overlap % and pass/fail verdicts', () => {
+  // Simple rectangle overlap
+  assert.equal(
+    computeRectOverlapArea(
+      { left: 0, top: 0, right: 100, bottom: 100 },
+      { left: 50, top: 50, right: 150, bottom: 150 },
+    ),
+    2500,
+  );
+  assert.equal(
+    computeRectOverlapArea(
+      { left: 0, top: 0, right: 50, bottom: 50 },
+      { left: 60, top: 60, right: 100, bottom: 100 },
+    ),
+    0,
+  );
+
+  // Multiple overlapping panels should union without double-counting shared area
+  const actor = { left: 100, top: 100, right: 200, bottom: 300 }; // 100 x 200 = 20,000 px^2
+  const panels = [
+    { name: 'HUD A', left: 100, top: 250, right: 200, bottom: 320 }, // covers 100x50 = 5,000 (25%)
+    { name: 'HUD B', left: 150, top: 250, right: 220, bottom: 320 }, // overlaps HUD A on 50x50 -> union still 5,000 (25%)
+    { name: 'Far HUD', left: 500, top: 0, right: 600, bottom: 50 }, // 0%
+  ];
+  const occ = analyzeLayoutOcclusion(actor, panels);
+  assert.equal(occ.actorArea, 20000);
+  assert.equal(occ.overlaps.length, 2);
+  assert.equal(occ.overlaps[0].name, 'HUD A');
+  assert.equal(occ.overlaps[0].overlapPct, 25);
+  assert.equal(occ.overlaps[1].name, 'HUD B');
+  assert.equal(occ.overlaps[1].overlapPct, 12.5);
+  assert.equal(occ.totalOverlapPct, 25);
+
+  // Verdict thresholds: height ratio in [0.5, 1.4], occlusion < 5%
+  const passVerdict = evaluateArenaCheck({
+    heroHeightM: 1.86,
+    monsterHeightM: 2.23,
+    monsterOverlapPct: 0,
+  });
+  assert.equal(passVerdict.pass, true);
+  assert.equal(passVerdict.heightOk, true);
+  assert.equal(passVerdict.occlusionOk, true);
+
+  const failTooSmall = evaluateArenaCheck({
+    heroHeightM: 1.86,
+    monsterHeightM: 0.4,
+    monsterOverlapPct: 0,
+  });
+  assert.equal(failTooSmall.pass, false);
+  assert.equal(failTooSmall.heightOk, false);
+
+  const failOccluded = evaluateArenaCheck({
+    heroHeightM: 1.86,
+    monsterHeightM: 1.12,
+    monsterOverlapPct: 6.2,
+  });
+  assert.equal(failOccluded.pass, false);
+  assert.equal(failOccluded.occlusionOk, false);
 });
