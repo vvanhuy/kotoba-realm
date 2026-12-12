@@ -27,10 +27,10 @@
 
 | 檔案（`assets/audio/`） | 用途 | 曲名 | 作者／來源 | 授權 |
 |---|---|---|---|---|
-| `village.mp3` | 村莊背景音樂（無縫循環） | （待填） | （待填） | （待填） |
-| `battle.mp3` | 一般戰鬥背景音樂（無縫循環） | （待填） | （待填） | （待填） |
-| `boss.mp3` | 首領戰背景音樂（無縫循環） | （待填） | （待填） | （待填） |
-| `victory.mp3` | 勝利結算曲（播放一次） | （待填） | （待填） | （待填） |
+| `village.mp3` | 村莊背景音樂（無縫循環） | "The Britons" | kmacleod — https://pixabay.com/music/acoustic-group-the-britons-127687/ | Pixabay Content License |
+| `battle.mp3` | 一般戰鬥背景音樂（無縫循環） | "The Tournament" | Emmraan — https://pixabay.com/music/upbeat-the-tournament-280277/ | Pixabay Content License |
+| `boss.mp3` | 首領戰背景音樂（無縫循環） | "Battle Of The Dragons" | Pixabay — https://pixabay.com/music/main-title-battle-of-the-dragons-8037/ | Pixabay Content License |
+| `victory.mp3` | 勝利結算曲（播放一次） | "Majestic Brass Fanfare" | Luis_Humanoide — https://pixabay.com/music/marching-band-majestic-brass-fanfare-293125/ | Pixabay Content License |
 
 ## 語音朗讀（TTS）
 
