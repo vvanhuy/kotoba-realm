@@ -657,13 +657,44 @@ export function resolveMonsterClipName(clipNames = [], actionName = 'idle') {
   return null;
 }
 
+export const MODEL_SCALE_BOUNDS = Object.freeze({
+  minScale: 0.05,
+  maxScale: 20,
+});
+
+/**
+ * Pure helper computing a uniform scale factor from (rawHeight, targetHeight),
+ * clamping out-of-range scales to [minScale, maxScale] and flagging them for warning.
+ */
+export function computeSafeModelScale(
+  rawHeight,
+  targetHeight,
+  { minScale = MODEL_SCALE_BOUNDS.minScale, maxScale = MODEL_SCALE_BOUNDS.maxScale } = {},
+) {
+  if (!Number.isFinite(rawHeight) || rawHeight <= 0.001) {
+    return { scale: 1, rawScale: Number.NaN, clamped: true, reason: 'invalid' };
+  }
+  if (!Number.isFinite(targetHeight) || targetHeight <= 0.001) {
+    return { scale: 1, rawScale: Number.NaN, clamped: true, reason: 'invalid' };
+  }
+  const rawScale = targetHeight / rawHeight;
+  if (!Number.isFinite(rawScale) || rawScale <= 0) {
+    return { scale: 1, rawScale: Number.NaN, clamped: true, reason: 'invalid' };
+  }
+  if (rawScale < minScale) {
+    return { scale: minScale, rawScale, clamped: true, reason: 'too-small' };
+  }
+  if (rawScale > maxScale) {
+    return { scale: maxScale, rawScale, clamped: true, reason: 'too-large' };
+  }
+  return { scale: rawScale, rawScale, clamped: false, reason: null };
+}
+
 /**
  * Compute uniform scale factor to fit a model's measured bounding-box height to targetHeight.
  */
 export function computeNormalizedModelScale(rawHeight, targetHeight) {
-  if (!Number.isFinite(rawHeight) || rawHeight <= 0.001) return 1;
-  if (!Number.isFinite(targetHeight) || targetHeight <= 0.001) return 1;
-  return targetHeight / rawHeight;
+  return computeSafeModelScale(rawHeight, targetHeight).scale;
 }
 
 function zeroPart() {

@@ -17,7 +17,7 @@ import {
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
   computeArenaCamera,
-  computeNormalizedModelScale,
+  computeSafeModelScale,
   createMonsterAnimController,
   isArenaPropClear,
   ndcToContainerPx,
@@ -813,6 +813,7 @@ function buildMonsterVisual(monsterId) {
   let golemRig = null;
   let glbCtrl = null;
   let isCachedGlb = false;
+  let targetHeight = null;
 
   const cachedGlb = preloadedMonsterGlbs.get(monsterId);
 
@@ -827,6 +828,7 @@ function buildMonsterVisual(monsterId) {
     root.add(cachedGlb.wrapper);
     glbCtrl = createGlbMonsterController(cachedGlb);
     isCachedGlb = true;
+    targetHeight = cachedGlb.targetHeight;
   } else if (monsterId === 'slime' && cachedGlb) {
     if (cachedGlb.wrapper.parent) {
       cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
@@ -838,6 +840,7 @@ function buildMonsterVisual(monsterId) {
     root.add(cachedGlb.wrapper);
     glbCtrl = createGlbMonsterController(cachedGlb);
     isCachedGlb = true;
+    targetHeight = cachedGlb.targetHeight;
   } else if (monsterId === 'slime') {
     const slime = buildSlimeMesh('#38bdf8', { ownOutline: true });
     slime.scale.setScalar(ARENA_CONFIG.monster.slimeScale);
@@ -873,7 +876,7 @@ function buildMonsterVisual(monsterId) {
   }
 
   const matRecords = collectMatRecords(root);
-  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb };
+  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb, targetHeight };
 }
 
 function disposeObjectSubtree(root, extraTextures = []) {
@@ -1007,7 +1010,7 @@ export function preloadMonsterGlb(monsterId, customUrl = null) {
   const targetHeight =
     monsterId === 'boss1'
       ? ARENA_CONFIG.hero.approxHeight * 1.2
-      : ARENA_CONFIG.monster.slimeRawHeight * ARENA_CONFIG.monster.slimeScale;
+      : ARENA_CONFIG.hero.approxHeight * 0.6;
 
   const promise = new Promise((resolve) => {
     const loader = new GLTFLoader();
@@ -1024,18 +1027,48 @@ export function preloadMonsterGlb(monsterId, customUrl = null) {
         const model = gltf.scene;
         tintMonsterMaterials(monsterId, model);
 
-        const box = new THREE.Box3().setFromObject(model);
+        // Update full world matrices (including armature/bone hierarchy) BEFORE measuring SkinnedMesh bounds.
+        // Without updateMatrixWorld(true), Quaternius rigs with armature scale=100 report ~100x inflated bind-pose bboxes.
+        model.traverse((obj) => {
+          if (obj.isSkinnedMesh) {
+            obj.boundingBox = null;
+          }
+        });
+        model.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(model, true);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
         box.getSize(size);
         box.getCenter(center);
 
-        const scale = computeNormalizedModelScale(size.y, targetHeight);
+        console.log(
+          `[arena] GLB "${monsterId}" raw bbox: size=(${size.x.toFixed(3)}, ${size.y.toFixed(3)}, ${size.z.toFixed(3)}) min=(${box.min.x.toFixed(3)}, ${box.min.y.toFixed(3)}, ${box.min.z.toFixed(3)}) max=(${box.max.x.toFixed(3)}, ${box.max.y.toFixed(3)}, ${box.max.z.toFixed(3)})`,
+        );
+
+        const scaleInfo = computeSafeModelScale(size.y, targetHeight);
+        if (scaleInfo.clamped) {
+          const rawLabel = Number.isFinite(scaleInfo.rawScale)
+            ? scaleInfo.rawScale.toFixed(4)
+            : 'NaN';
+          console.warn(
+            `[arena] GLB "${monsterId}" scale out of reasonable range (${scaleInfo.reason}): rawHeight=${size.y.toFixed(3)} targetHeight=${targetHeight.toFixed(3)} rawScale=${rawLabel} -> clamped=${scaleInfo.scale.toFixed(4)}`,
+          );
+        }
+        const scale = scaleInfo.scale;
         model.scale.setScalar(scale);
         model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
 
         const wrapper = new THREE.Group();
         wrapper.add(model);
+        wrapper.updateMatrixWorld(true);
+
+        const finalBox = new THREE.Box3().setFromObject(wrapper, true);
+        const finalSize = new THREE.Vector3();
+        finalBox.getSize(finalSize);
+        console.log(
+          `[arena] GLB "${monsterId}" normalized: scale=${scale.toFixed(4)} targetHeight=${targetHeight.toFixed(3)} finalSize=(${finalSize.x.toFixed(3)}, ${finalSize.y.toFixed(3)}, ${finalSize.z.toFixed(3)})`,
+        );
 
         // Warm-compile shaders on the shared battle WebGL renderer
         try {
@@ -1349,6 +1382,9 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   let activeDodgeRing = null;
 
   function getMonsterHeight(monsterId) {
+    if (activeMonster?.id === monsterId && Number.isFinite(activeMonster.targetHeight)) {
+      return activeMonster.targetHeight;
+    }
     if (monsterId === 'slime') {
       return ARENA_CONFIG.monster.slimeRawHeight * ARENA_CONFIG.monster.slimeScale;
     }

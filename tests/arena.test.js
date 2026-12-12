@@ -8,6 +8,7 @@ import {
   buildTurnSequence,
   computeArenaCamera,
   computeNormalizedModelScale,
+  computeSafeModelScale,
   isArenaPropClear,
   ndcToContainerPx,
   resolveJobId,
@@ -382,6 +383,46 @@ test('B6 computeNormalizedModelScale targets ~1.2x hero height for boss1 safely'
   assert.ok(Math.abs(scale * 3.0 - targetBossH) < 0.001);
   assert.equal(computeNormalizedModelScale(0, targetBossH), 1);
   assert.equal(computeNormalizedModelScale(-2, targetBossH), 1);
+});
+
+test('computeSafeModelScale normalizes GLB height and flags out-of-range scales for warning', () => {
+  const heroH = ARENA_CONFIG.hero.approxHeight;
+  // Normal slime (~1.906m -> ~0.6x hero = 1.116m)
+  const slimeRes = computeSafeModelScale(1.9062, heroH * 0.6);
+  assert.equal(slimeRes.clamped, false);
+  assert.equal(slimeRes.reason, null);
+  assert.ok(Math.abs(slimeRes.scale * 1.9062 - heroH * 0.6) < 0.001);
+
+  // Normal boss1 (~2.941m -> ~1.2x hero = 2.232m)
+  const bossRes = computeSafeModelScale(2.9411, heroH * 1.2);
+  assert.equal(bossRes.clamped, false);
+  assert.equal(bossRes.reason, null);
+  assert.ok(Math.abs(bossRes.scale * 2.9411 - heroH * 1.2) < 0.001);
+
+  // Un-updated SkinnedMesh bind-pose 100x bloat (e.g. rawHeight = 219.5 -> rawScale ~0.005)
+  const tooSmall = computeSafeModelScale(219.5, heroH * 0.6);
+  assert.equal(tooSmall.clamped, true);
+  assert.equal(tooSmall.reason, 'too-small');
+  assert.ok(tooSmall.scale >= 0.05);
+  assert.ok(tooSmall.rawScale < 0.05);
+
+  // Microscopic raw mesh (rawHeight = 0.02 -> rawScale > 20)
+  const tooLarge = computeSafeModelScale(0.02, heroH * 1.2);
+  assert.equal(tooLarge.clamped, true);
+  assert.equal(tooLarge.reason, 'too-large');
+  assert.ok(tooLarge.scale <= 20);
+  assert.ok(tooLarge.rawScale > 20);
+
+  // Invalid inputs fall back safely to scale 1 and flag clamped
+  const invalidZero = computeSafeModelScale(0, heroH);
+  assert.equal(invalidZero.scale, 1);
+  assert.equal(invalidZero.clamped, true);
+  assert.equal(invalidZero.reason, 'invalid');
+
+  const invalidNan = computeSafeModelScale(Number.NaN, heroH);
+  assert.equal(invalidNan.scale, 1);
+  assert.equal(invalidNan.clamped, true);
+  assert.equal(invalidNan.reason, 'invalid');
 });
 
 test('B6 sampleGolemParts animates idle float, hit explode/reassemble, attack arm swing, and die scatter', () => {
