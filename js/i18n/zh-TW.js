@@ -100,6 +100,7 @@ export const ZH_TW = {
   'title.intro3.line': '當你睜開雙眼，已置身於「起始之村」。從 F 級新人出發，用英文咒語擊退魔物吧！',
 
   // HUD & Village World
+  'hud.map': '地圖',
   'hud.grimoire': '魔導書',
   'hud.runes': '符文',
   'hud.bestiary': '圖鑑',
@@ -154,6 +155,22 @@ export const ZH_TW = {
   'monster.boss1.phase3': '會話',
   'monster.boss1.weaknessP2': '怕語序',
   'monster.boss1.title': '見習言靈師',
+  'monster.market_slime.name': '市集史萊姆',
+  'monster.merchant_golem.name': '商隊石像',
+  'monster.boss_market.name': '鐘樓守衛・巴札',
+  'monster.boss_market.phase1': '詞彙',
+  'monster.boss_market.phase2': '文法',
+  'monster.boss_market.phase3': '會話',
+  'monster.boss_market.weaknessP2': '怕語序',
+  'monster.boss_market.title': '市集行者',
+  'monster.ink_slime.name': '墨水史萊姆',
+  'monster.tome_golem.name': '古書石像',
+  'monster.boss_library.name': '禁書守護者・阿爾卡',
+  'monster.boss_library.phase1': '詞彙',
+  'monster.boss_library.phase2': '文法',
+  'monster.boss_library.phase3': '會話',
+  'monster.boss_library.weaknessP2': '怕語序',
+  'monster.boss_library.title': '大圖書館賢者',
 
   // Battle UI
   'battle.unknownMonster': '找不到對應的魔物資料',
@@ -420,4 +437,22 @@ export const ZH_TW = {
   'tutorial.step.dodge.body': '萬一答錯別緊張：3 秒內快速判斷詞義「是／否」，成功閃避就能 0 傷害躲過魔物反擊！',
   'tutorial.step.rune.title': '4. 把單字裝備成力量符文',
   'tutorial.step.rune.body': '學過的單字會自動解鎖為「符文」（等級＝熟練度盒 1–5）。回村點右上角 🔮 符文，最多裝備 4 枚，命中該單字再增傷 +5%/級！',
+
+  // Zones & World Map
+  'zone.village.name': '新手村',
+  'zone.village.desc': '陽光溫暖的起始小鎮，適合熟悉城鎮、自然與戰鬥基礎詞彙。',
+  'zone.market.name': '黃昏市集',
+  'zone.market.desc': '燈火通明的旅人商道，匯聚冒險、城鎮與情緒主題的強敵。',
+  'zone.library.name': '星夜圖書館',
+  'zone.library.desc': '漂浮符文的古老書庫，考驗魔法、情緒與高階戰鬥言靈。',
+  'map.title': '世界地圖',
+  'map.subtitle': '擊敗前一個區域的 Boss 即可解鎖下一個主題區域！',
+  'map.currentBadge': '目前所在',
+  'map.clearedBadge': '已通關 Boss',
+  'map.lockedHint': '需先擊敗「{boss}」解鎖',
+  'map.travelBtn': '前往此區域',
+  'map.travelToast': '已抵達：{zone}',
+  'map.battleBtn': '挑戰',
+  'map.bossBtn': '挑戰 Boss',
+  'map.topicsLabel': '區域主題',
 };

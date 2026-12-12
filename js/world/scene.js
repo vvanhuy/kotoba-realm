@@ -704,6 +704,28 @@ export function refreshWorldLabels() {
   }
 }
 
+export function setWorldZoneTheme(zone) {
+  if (!runtime || runtime.disposed || !zone?.worldTheme) return;
+  const theme = zone.worldTheme;
+  if (runtime.skyDome?.mat?.uniforms) {
+    runtime.skyDome.mat.uniforms.uTopColor.value.set(theme.skyTop);
+    runtime.skyDome.mat.uniforms.uMidColor.value.set(theme.skyMid);
+    runtime.skyDome.mat.uniforms.uHorizonColor.value.set(theme.skyHorizon);
+  }
+  if (runtime.scene.background) {
+    runtime.scene.background.set(theme.skyMid);
+  }
+  if (runtime.scene.fog) {
+    runtime.scene.fog.color.set(theme.fogColor);
+  }
+  if (runtime.env?.ground?.material?.color && theme.groundColor) {
+    runtime.env.ground.material.color.set(theme.groundColor);
+  }
+  if (!runtime.paused) {
+    runtime.renderer.render(runtime.scene, runtime.camera);
+  }
+}
+
 export function onInteract(cb) {
   if (typeof cb !== 'function') return () => {};
   interactListeners.add(cb);

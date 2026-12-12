@@ -70,3 +70,14 @@
   - Đặt `tutorialSeen: true` + `skipTutorial: true` trong `arena-check.js` để đảm bảo `arena-check.html` luôn đo bố cục trận sạch sẽ ở cả `zh-TW` và `vi`.
 - **Kết quả**: 122 / 122 PASS (+2 test mới ở `tests/tutorial.test.js`), 55 / 55 file `.js` qua `node --check`.
 
+
+### TASK 5 — Vùng đất theo chủ đề (`新手村 / 市集 / 圖書館`) + Bản đồ 2D
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/zones.test.js`: kiểm 3 vùng data-driven (`village`, `market`, `library`), mỗi vùng đủ topic/quái/boss/arenaTheme riêng; kiểm logic mở khoá tuần tự (`village` mở sẵn, `market` mở khi thắng `boss1`, `library` mở khi thắng `boss_market`, không thể nhảy cóc).
+  2. Tạo `data/zones.js` + module thuần `js/core/zones.js`; bổ sung quái & boss vùng `market` và `library` vào `data/monsters.js` (dùng lại rig 3D + `tintColor`, 0 asset ngoài).
+  3. Cập nhật `js/three-d/arena.js` & `js/world/scene.js` nhận `zoneTheme` để đổi màu bầu trời, sương mù, mặt đất và props trang trí theo vùng bằng code.
+  4. Tạo màn bản đồ 2D `js/screens/map.js` (chuẩn `.kr-dq-panel`, 375px không cuộn ngang, song ngữ `zh-TW`/`vi`), thêm nút `🗺️` trên HUD làng và lệnh `window.__kr.openMap()` / `window.__kr.unlockAllZones()`.
+- **Lựa chọn an toàn**:
+  - Giữ nguyên 3 quái gốc (`slime`, `golem`, `boss1`) và cấu hình vùng `village` mặc định để mọi bài kiểm `arena-check.html` và save cũ không thay đổi hành vi.
+- **Kết quả**: 124 / 124 PASS (+2 test mới ở `tests/zones.test.js`), 59 / 59 file `.js` qua `node --check`.
+

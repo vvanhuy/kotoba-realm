@@ -15,8 +15,10 @@ import {
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
 import { esc, toast } from './core/ui.js';
+import { getZoneById } from './core/zones.js';
 import { openBestiary } from './screens/bestiary.js';
 import { openGrimoire } from './screens/grimoire.js';
+import { openWorldMap } from './screens/map.js';
 import { openRunes } from './screens/runes.js';
 import { openStatus } from './screens/status.js';
 import { mountTitle, renderChibiSvg } from './screens/title.js';
@@ -30,6 +32,7 @@ import {
   pauseWorld,
   refreshWorldLabels,
   resumeWorld,
+  setWorldZoneTheme,
   updateWorldProfile,
 } from './world/scene.js';
 
@@ -127,6 +130,10 @@ function renderHud() {
 
       <div class="hud-right">
         <div class="hud-actions">
+          <button type="button" class="hud-icon-btn" id="kr-hud-map" aria-label="${esc(t('hud.map'))}" title="${esc(t('hud.map'))}">
+            <span aria-hidden="true">🗺️</span>
+            <span class="hud-btn-label">${esc(t('hud.map'))}</span>
+          </button>
           <button type="button" class="hud-icon-btn" id="kr-hud-runes" aria-label="${esc(t('hud.runes'))}" title="${esc(t('hud.runes'))}">
             <span aria-hidden="true">🔮</span>
             <span class="hud-btn-label">${esc(t('hud.runes'))}</span>
@@ -162,6 +169,10 @@ function renderHud() {
   const nameEl = hudRoot.querySelector('#kr-hud-name');
   if (nameEl) nameEl.textContent = currentProfile.name;
 
+  hudRoot.querySelector('#kr-hud-map')?.addEventListener('click', () => {
+    audio.sfx('click');
+    openMapFlow();
+  });
   hudRoot.querySelector('#kr-hud-runes')?.addEventListener('click', () => {
     audio.sfx('click');
     openRunesFlow();
@@ -204,6 +215,38 @@ function renderHud() {
     audio.sfx('click');
     openQuickSettings();
   });
+}
+
+function openMapFlow() {
+  if (!currentProfile) return null;
+  clearDialogueTimer();
+  pauseWorld();
+  const handle = openWorldMap(currentProfile, {
+    container: overlayRoot,
+    onSelectZone(zoneId, updated) {
+      currentProfile = updated;
+      setWorldZoneTheme(getZoneById(zoneId));
+      renderHud();
+    },
+    onStartBattle(monsterId, updated) {
+      if (updated) {
+        currentProfile = updated;
+        saveProfile(currentProfile);
+      }
+      startBattleFlow(monsterId);
+    },
+    onClose(updated) {
+      if (updated) {
+        currentProfile = updated;
+        renderHud();
+      }
+      resumeWorld();
+    },
+  });
+  if (!handle) {
+    resumeWorld();
+  }
+  return handle;
 }
 
 function openRunesFlow() {
@@ -594,6 +637,7 @@ function enterWorld(profile) {
     updateWorldProfile(currentProfile);
     resumeWorld();
   }
+  setWorldZoneTheme(getZoneById(currentProfile.currentZone || 'village'));
 
   // Preload & warm-compile hero VRM and battle monster GLBs once in the background
   preloadBattleModels();
@@ -691,6 +735,27 @@ function setupDebugHook() {
         enterWorld(active);
       }
       return Boolean(openBestiaryFlow());
+    },
+    openMap() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      return Boolean(openMapFlow());
+    },
+    unlockAllZones() {
+      const active = currentProfile || getActive();
+      if (!active) return null;
+      const defeated = Array.from(new Set([...(active.bossesDefeated || []), 'boss1', 'boss_market']));
+      const next = { ...active, bossesDefeated: defeated };
+      saveProfile(next);
+      if (currentProfile && currentProfile.id === next.id) {
+        currentProfile = next;
+        renderHud();
+        updateWorldProfile(next);
+      }
+      return next;
     },
     grantXp(amount = 50) {
       const active = getActive();

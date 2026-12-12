@@ -1713,3 +1713,133 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 2D World Map */
+.map-track {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.map-connector {
+  width: 4px;
+  height: 22px;
+  margin: 0 auto;
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+.map-connector.is-unlocked {
+  background: linear-gradient(180deg, var(--accent), var(--panel-border));
+}
+
+.map-zone-card {
+  border-radius: var(--panel-radius);
+  border: 1.5px solid rgba(201, 164, 92, 0.55);
+  background: linear-gradient(135deg, rgba(14, 24, 38, 0.94), rgba(14, 24, 38, 0.85));
+  border-left: 6px solid var(--zone-sky, var(--accent));
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.map-zone-card.is-current {
+  box-shadow: var(--accent-glow);
+  border-color: var(--accent);
+}
+
+.map-zone-card.is-locked {
+  opacity: 0.72;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.map-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.map-zone-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-zone-icon {
+  font-size: 1.35rem;
+}
+
+.map-zone-name {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.map-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.map-badge.is-current {
+  background: rgba(46, 196, 182, 0.22);
+  border: 1px solid var(--accent);
+  color: #b7fff6;
+}
+
+.map-badge.is-cleared {
+  background: rgba(245, 185, 66, 0.22);
+  border: 1px solid #f5b942;
+  color: #fde68a;
+}
+
+.map-zone-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+
+.map-topics-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.map-topics-label {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.map-topic-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(201, 164, 92, 0.35);
+  font-size: 0.78rem;
+}
+
+.map-encounters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-fight-btn {
+  flex: 1 1 170px;
+  font-size: 0.88rem;
+  padding: 8px 12px;
+}
+
+.map-locked-msg {
+  padding: 8px 12px;
+  border-radius: var(--panel-radius);
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  color: var(--text-dim);
+  font-size: 0.88rem;
+}

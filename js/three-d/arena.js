@@ -98,16 +98,16 @@ function addArenaLights(scene) {
   return { hemi, sun, fill };
 }
 
-function buildSkyDome() {
+function buildSkyDome(theme = null) {
   const geo = new THREE.SphereGeometry(48, 24, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      uTopColor: { value: new THREE.Color('#3a78c4') },
-      uMidColor: { value: new THREE.Color('#87c4f2') },
-      uHorizonColor: { value: new THREE.Color('#ffd6a5') },
+      uTopColor: { value: new THREE.Color(theme?.skyTop || '#3a78c4') },
+      uMidColor: { value: new THREE.Color(theme?.skyMid || '#87c4f2') },
+      uHorizonColor: { value: new THREE.Color(theme?.skyHorizon || '#ffd6a5') },
       uSunColor: { value: new THREE.Color('#fff3cc') },
       uSunDir: { value: new THREE.Vector3(0.6, 0.36, -0.7).normalize() },
     },
@@ -139,22 +139,23 @@ function buildSkyDome() {
   return new THREE.Mesh(geo, mat);
 }
 
-function buildClearingEnvironment() {
+function buildClearingEnvironment(theme = null) {
   const group = new THREE.Group();
+  const propStyle = theme?.propStyle || 'village';
 
-  // Outer forest floor
+  // Outer forest/zone floor
   const outerFloor = new THREE.Mesh(
     new THREE.CircleGeometry(ARENA_CONFIG.outerFloorRadius, 32),
-    makeToonMaterial('#3a6d43'),
+    makeToonMaterial(theme?.outerFloor || '#3a6d43'),
   );
   outerFloor.rotation.x = -Math.PI / 2;
   outerFloor.position.y = -0.02;
   group.add(outerFloor);
 
-  // Sunlit circular grass clearing
+  // Sunlit circular clearing
   const clearing = new THREE.Mesh(
     new THREE.CircleGeometry(ARENA_CONFIG.clearingRadius, 40),
-    makeToonMaterial('#5ea95b'),
+    makeToonMaterial(theme?.clearing || '#5ea95b'),
   );
   clearing.rotation.x = -Math.PI / 2;
   clearing.position.y = 0;
@@ -163,15 +164,46 @@ function buildClearingEnvironment() {
   // Subtle center battle ground patch
   const centerPatch = new THREE.Mesh(
     new THREE.CircleGeometry(3.45, 32),
-    makeToonMaterial('#7eb865'),
+    makeToonMaterial(theme?.centerPatch || '#7eb865'),
   );
   centerPatch.rotation.x = -Math.PI / 2;
   centerPatch.position.y = 0.008;
   group.add(centerPatch);
 
-  // Perimeter trees reused from Starting Village
+  // Perimeter props vary by zone theme (trees in village, market lantern stalls in market, rune pillars in library)
   for (const [tx, tz, sc] of ARENA_CONFIG.trees) {
-    group.add(buildTree(tx, tz, sc));
+    if (propStyle === 'market') {
+      const post = new THREE.Group();
+      post.position.set(tx, 0, tz);
+      post.scale.setScalar(sc);
+      const pole = makeToonMesh(new THREE.CylinderGeometry(0.14, 0.18, 2.7, 8), '#7c4a2d');
+      pole.position.y = 1.35;
+      const canopy = makeToonMesh(new THREE.ConeGeometry(1.15, 0.72, 4), '#c2410c');
+      canopy.position.y = 2.85;
+      canopy.rotation.y = Math.PI / 4;
+      const lantern = makeToonMesh(new THREE.OctahedronGeometry(0.24, 0), '#fde047', {
+        emissive: '#f59e0b',
+        emissiveIntensity: 0.7,
+      });
+      lantern.position.set(0.55, 2.2, 0);
+      post.add(pole, canopy, lantern);
+      group.add(post);
+    } else if (propStyle === 'library') {
+      const pillar = new THREE.Group();
+      pillar.position.set(tx, 0, tz);
+      pillar.scale.setScalar(sc);
+      const col = makeToonMesh(new THREE.BoxGeometry(0.9, 3.6, 0.9), '#312e81');
+      col.position.y = 1.8;
+      const rune = makeToonMesh(new THREE.OctahedronGeometry(0.32, 0), '#2ec4b6', {
+        emissive: '#2ec4b6',
+        emissiveIntensity: 0.9,
+      });
+      rune.position.y = 4.05;
+      pillar.add(col, rune);
+      group.add(pillar);
+    } else {
+      group.add(buildTree(tx, tz, sc));
+    }
   }
 
   // Low-poly accent stones around far right/back clearing edge ONLY
@@ -852,6 +884,8 @@ function createGlbMonsterController(cached) {
 function buildMonsterVisual(monsterId) {
   const def = getMonster(monsterId);
   const label = def?.name || String(monsterId || '魔物');
+  const modelType = def?.modelType || monsterId;
+  const tintColor = def?.tintColor || null;
   const root = new THREE.Group();
   let extraTextures = [];
   let golemRig = null;
@@ -859,9 +893,9 @@ function buildMonsterVisual(monsterId) {
   let isCachedGlb = false;
   let targetHeight = null;
 
-  const cachedGlb = preloadedMonsterGlbs.get(monsterId);
+  const cachedGlb = preloadedMonsterGlbs.get(modelType);
 
-  if (monsterId === 'boss1' && cachedGlb) {
+  if (modelType === 'boss1' && cachedGlb) {
     if (cachedGlb.wrapper.parent) {
       cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
     }
@@ -873,7 +907,7 @@ function buildMonsterVisual(monsterId) {
     glbCtrl = createGlbMonsterController(cachedGlb);
     isCachedGlb = true;
     targetHeight = cachedGlb.targetHeight;
-  } else if (monsterId === 'slime' && cachedGlb) {
+  } else if (modelType === 'slime' && cachedGlb) {
     if (cachedGlb.wrapper.parent) {
       cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
     }
@@ -885,20 +919,20 @@ function buildMonsterVisual(monsterId) {
     glbCtrl = createGlbMonsterController(cachedGlb);
     isCachedGlb = true;
     targetHeight = cachedGlb.targetHeight;
-  } else if (monsterId === 'slime') {
-    const slime = buildSlimeMesh('#38bdf8', { ownOutline: true });
+  } else if (modelType === 'slime') {
+    const slime = buildSlimeMesh(tintColor || '#38bdf8', { ownOutline: true });
     slime.scale.setScalar(ARENA_CONFIG.monster.slimeScale);
     root.add(slime);
-  } else if (monsterId === 'golem') {
+  } else if (modelType === 'golem') {
     const built = buildGolemMesh();
     root.add(built.root);
     golemRig = built.golemRig;
-  } else if (monsterId === 'boss1') {
+  } else if (modelType === 'boss1') {
     const built = buildPlaceholderBlock({
       width: 1.18,
       height: ARENA_CONFIG.monster.bossHeight,
       depth: 1.0,
-      bodyColor: '#3b1d5a',
+      bodyColor: tintColor || '#3b1d5a',
       accentColor: '#a78bfa',
       label,
       crown: true,
@@ -910,7 +944,7 @@ function buildMonsterVisual(monsterId) {
       width: 1.1,
       height: 1.5,
       depth: 1.0,
-      bodyColor: '#475569',
+      bodyColor: tintColor || '#475569',
       accentColor: '#38bdf8',
       label,
       crown: false,
@@ -920,7 +954,15 @@ function buildMonsterVisual(monsterId) {
   }
 
   const matRecords = collectMatRecords(root);
-  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb, targetHeight };
+  if (tintColor && (modelType === 'golem' || isCachedGlb)) {
+    const tint = new THREE.Color(tintColor);
+    for (const rec of matRecords) {
+      if (rec.mat?.color && !rec.mat.isMeshBasicMaterial) {
+        rec.mat.color.lerp(tint, 0.35);
+      }
+    }
+  }
+  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb, targetHeight, modelType };
 }
 
 function disposeObjectSubtree(root, extraTextures = []) {
@@ -1180,7 +1222,7 @@ function createNoopAnimator() {
  * Mount the 3D battle arena inside `container`.
  * Returns { setMonster(id), animator, monsterAnim(name), dispose() }.
  */
-export function createArena(container, { heroVrm = null, heroJob = 'swordsman' } = {}) {
+export function createArena(container, { heroVrm = null, heroJob = 'swordsman', zoneTheme = null } = {}) {
   if (!container) {
     throw new Error('Arena container is required');
   }
@@ -1192,8 +1234,8 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#87c4f2');
-  scene.fog = new THREE.Fog('#e9c89f', 15, 40);
+  scene.background = new THREE.Color(zoneTheme?.skyMid || '#87c4f2');
+  scene.fog = new THREE.Fog(zoneTheme?.fogColor || '#e9c89f', 15, 40);
 
   const initialW = Math.max(container.clientWidth || 780, 1);
   const initialH = Math.max(container.clientHeight || Math.round((initialW * 9) / 16), 1);
@@ -1215,8 +1257,8 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   renderer.setSize(initialW, initialH, false);
 
   const arenaLights = addArenaLights(scene);
-  const skyDome = buildSkyDome();
-  const environment = buildClearingEnvironment();
+  const skyDome = buildSkyDome(zoneTheme);
+  const environment = buildClearingEnvironment(zoneTheme);
   scene.add(skyDome, environment);
 
   const perfMeter = createPerfMeter({
@@ -1301,7 +1343,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
           rec.mat.emissiveIntensity = rec.baseEmissiveIntensity;
         }
       }
-      const cached = preloadedMonsterGlbs.get(activeMonster.id);
+      const cached = preloadedMonsterGlbs.get(activeMonster.modelType || activeMonster.id);
       if (cached && cached.wrapper.parent === activeMonster.root) {
         activeMonster.root.remove(cached.wrapper);
       }
@@ -1417,13 +1459,13 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
     monsterAnchor.add(built.root);
     applyMonsterSample(monsterAnimCtrl.update(0), 0);
 
-    // If GLB for boss1/slime wasn't preloaded yet (e.g. ?debug=1 direct open), load and hot-swap cleanly
+    const mType = built.modelType || monsterId;
     if (
-      (monsterId === 'boss1' || monsterId === 'slime') &&
+      (mType === 'boss1' || mType === 'slime') &&
       !built.isCachedGlb &&
-      !monsterGlbFailed.has(monsterId)
+      !monsterGlbFailed.has(mType)
     ) {
-      preloadMonsterGlb(monsterId).then((loaded) => {
+      preloadMonsterGlb(mType).then((loaded) => {
         if (disposed || !loaded || !activeMonster || activeMonster.id !== monsterId) return;
         if (activeMonster.isCachedGlb) return;
         setMonster(monsterId);

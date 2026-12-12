@@ -101,6 +101,7 @@ export const VI = {
   'title.intro3.line': 'Khi mở mắt, bạn đã đứng giữa Làng Tân Thủ. Hãy khởi đầu từ hạng F và đánh bại quái vật bằng phép thuật tiếng Anh!',
 
   // HUD & Village World
+  'hud.map': 'Bản đồ',
   'hud.grimoire': 'Ma Đạo Thư',
   'hud.runes': 'Rune',
   'hud.bestiary': 'Sổ Quái',
@@ -155,6 +156,22 @@ export const VI = {
   'monster.boss1.phase3': 'Hội thoại',
   'monster.boss1.weaknessP2': 'Sợ Sắp Xếp Câu',
   'monster.boss1.title': 'Ngôn Linh Sư Tập Sự',
+  'monster.market_slime.name': 'Slime Chợ Phiên',
+  'monster.merchant_golem.name': 'Tượng Đá Thương Đoàn',
+  'monster.boss_market.name': 'Thủ Vệ Tháp Chuông',
+  'monster.boss_market.phase1': 'Từ vựng',
+  'monster.boss_market.phase2': 'Ngữ pháp',
+  'monster.boss_market.phase3': 'Hội thoại',
+  'monster.boss_market.weaknessP2': 'Sợ Sắp Xếp Câu',
+  'monster.boss_market.title': 'Lữ Khách Chợ Phiên',
+  'monster.ink_slime.name': 'Slime Mực Cổ',
+  'monster.tome_golem.name': 'Tượng Đá Cổ Thư',
+  'monster.boss_library.name': 'Hộ Vệ Cấm Thư',
+  'monster.boss_library.phase1': 'Từ vựng',
+  'monster.boss_library.phase2': 'Ngữ pháp',
+  'monster.boss_library.phase3': 'Hội thoại',
+  'monster.boss_library.weaknessP2': 'Sợ Sắp Xếp Câu',
+  'monster.boss_library.title': 'Hiền Giả Thư Viện',
 
   // Battle UI
   'battle.unknownMonster': 'Không tìm thấy dữ liệu quái vật',
@@ -421,4 +438,22 @@ export const VI = {
   'tutorial.step.dodge.body': 'Lỡ trả lời sai cũng đừng lo: trong 3 giây hãy chọn Đúng/Sai nhanh — né thành công sẽ nhận 0 sát thương từ đòn phản công!',
   'tutorial.step.rune.title': '4. Trang bị từ đã học thành Rune sức mạnh',
   'tutorial.step.rune.body': 'Mỗi từ bạn đã học sẽ mở khóa thành 1 Rune (cấp = hộp Leitner 1–5). Về làng bấm 🔮 Rune để trang bị tối đa 4 ô, tăng +5% sát thương/cấp khi gặp đúng từ đó!',
+
+  // Zones & World Map
+  'zone.village.name': 'Làng Tân Thủ',
+  'zone.village.desc': 'Ngôi làng nắng ấm khởi đầu hành trình với từ vựng Thị trấn, Thiên nhiên và Chiến đấu.',
+  'zone.market.name': 'Chợ Phiên Hoàng Hôn',
+  'zone.market.desc': 'Con đường thương nhân rực ánh đèn lồng với quái vật chủ đề Phiêu lưu, Thị trấn và Cảm xúc.',
+  'zone.library.name': 'Thư Viện Đêm Sao',
+  'zone.library.desc': 'Kho sách cổ lơ lửng đầy cổ ngữ, thử thách vốn từ Phép thuật, Cảm xúc và Chiến đấu.',
+  'map.title': 'Bản Đồ Thế Giới',
+  'map.subtitle': 'Đánh bại Boss của vùng trước để mở khóa vùng đất chủ đề tiếp theo!',
+  'map.currentBadge': 'Đang ở đây',
+  'map.clearedBadge': 'Đã hạ Boss',
+  'map.lockedHint': 'Cần đánh bại “{boss}” để mở khóa',
+  'map.travelBtn': 'Đến vùng này',
+  'map.travelToast': 'Đã di chuyển tới: {zone}',
+  'map.battleBtn': 'Chiến đấu',
+  'map.bossBtn': 'Đấu Boss',
+  'map.topicsLabel': 'Chủ đề vùng',
 };

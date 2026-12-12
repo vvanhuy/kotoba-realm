@@ -18,6 +18,7 @@ import {
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf, xpForLevel } from '../core/progression.js';
 import { getAttempts, getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
+import { getZoneForMonster } from '../core/zones.js';
 import { getTtsAvailability, speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
@@ -134,7 +135,8 @@ function el(tag, className = '', text = null) {
 }
 
 function renderMonsterSvg(monsterId) {
-  if (monsterId === 'golem') {
+  const id = String(monsterId || '');
+  if (id.includes('golem')) {
     return `
       <svg class="monster-svg" viewBox="0 0 96 96" aria-hidden="true">
         <polygon points="24,78 16,42 32,20 64,20 80,42 72,78" fill="#5b677d" stroke="#0b1120" stroke-width="3.5" stroke-linejoin="round" />
@@ -146,7 +148,7 @@ function renderMonsterSvg(monsterId) {
       </svg>
     `;
   }
-  if (monsterId === 'boss1') {
+  if (id.includes('boss')) {
     return `
       <svg class="monster-svg" viewBox="0 0 96 96" aria-hidden="true">
         <path d="M20 84 L28 34 Q48 10 68 34 L76 84 Z" fill="#3b1d5a" stroke="#0b1120" stroke-width="3.5" stroke-linejoin="round" />
@@ -817,7 +819,12 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!arenaEl || !host) return false;
 
     try {
-      const handle = createArena(host, { heroVrm: vrm, heroJob: workingProfile.job });
+      const zone = getZoneForMonster(monster.id);
+      const handle = createArena(host, {
+        heroVrm: vrm,
+        heroJob: workingProfile.job,
+        zoneTheme: zone?.arenaTheme || null,
+      });
       handle.setMonster(monster.id);
       arenaHandle = handle;
       arenaEl.classList.add('is-3d-active');
