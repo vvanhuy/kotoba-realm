@@ -25,9 +25,25 @@ test('combo table applies [1, 1, 1.5, 2, 3] and caps at x3', () => {
   assert.equal(damageFor({ box: 2, streak: 9, weakness: 1, fast: false, maxHp: 300 }), 60);
 });
 
-test('damage is capped at 30% of maxHp (ceil)', () => {
-  assert.equal(damageFor({ box: 5, streak: 9, weakness: 3, fast: true, maxHp: 300 }), 90);
-  assert.equal(damageFor({ box: 5, streak: 4, weakness: 3, fast: true, maxHp: 40 }), 12);
+test('damage cap (30% of maxHp ceil) applies only to 拼字斬 (skillMult > 1) when exceeding cap', () => {
+  // 拼字斬 (skillMult=2) is capped at ceil(30% maxHp)
+  assert.equal(
+    damageFor({ box: 5, streak: 9, weakness: 3, fast: true, maxHp: 300, skillMult: 2 }),
+    90,
+  );
+  assert.equal(
+    damageFor({ box: 5, streak: 4, weakness: 3, fast: true, maxHp: 40, skillMult: 2 }),
+    12,
+  );
+  // Normal attacks & crits (skillMult=1) are NOT capped at 30% so crit clearly exceeds normal
+  assert.equal(
+    damageFor({ box: 1, streak: 0, weakness: 1, fast: false, maxHp: 40 }),
+    15,
+  );
+  assert.equal(
+    damageFor({ box: 1, streak: 0, weakness: 1, fast: true, maxHp: 40 }),
+    30,
+  );
 });
 
 test('wrong answer resets streak, applies counter, and can trigger lose', () => {
@@ -262,4 +278,53 @@ test('B4 spellslash skillMult=2 doubles existing damage formula and still respec
   // box=2 base=20 * skillMult 2 = 40
   assert.equal(res.state.lastDamage, 40);
   assert.equal(res.state.enemyHp, boss.maxHp - 40);
+});
+
+test('Slime 40 HP: normal < crit clearly, and 拼字斬 does not exceed 30% maxHp', () => {
+  const slime = MONSTERS.slime;
+  assert.equal(slime.maxHp, 40);
+
+  const normalHit = answer(createBattle(slime, 100), {
+    correct: true,
+    box: 1,
+    questionType: 'meaning',
+    elapsedMs: 5000,
+    limitMs: 8000,
+    hintLevel: 0,
+    skillMult: 1,
+  });
+
+  const critHit = answer(createBattle(slime, 100), {
+    correct: true,
+    box: 1,
+    questionType: 'meaning',
+    elapsedMs: 1200, // within 40% of 8000ms -> crit
+    limitMs: 8000,
+    hintLevel: 0,
+    skillMult: 1,
+  });
+
+  const spellSlashHit = answer(createBattle(slime, 100), {
+    correct: true,
+    box: 1,
+    questionType: 'spell',
+    elapsedMs: 5000,
+    limitMs: 0,
+    hintLevel: 0,
+    skillMult: 2,
+  });
+
+  assert.ok(critHit.events.includes('crit'));
+  assert.ok(
+    normalHit.state.lastDamage < critHit.state.lastDamage,
+    `Expected normal (${normalHit.state.lastDamage}) < crit (${critHit.state.lastDamage}) on 40 HP slime`,
+  );
+  assert.equal(critHit.state.lastDamage, normalHit.state.lastDamage * 2);
+
+  const cap30 = Math.ceil(slime.maxHp * 0.3);
+  assert.ok(
+    spellSlashHit.state.lastDamage <= cap30,
+    `Expected 拼字斬 (${spellSlashHit.state.lastDamage}) <= 30% cap (${cap30})`,
+  );
+  assert.equal(spellSlashHit.state.lastDamage, cap30);
 });

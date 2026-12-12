@@ -8,7 +8,15 @@ const HEAL_STREAK_STEP = 4;
 const HEAL_AMOUNT = 15;
 const DEFAULT_PLAYER_MAX_HP = 100;
 
-export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp, skillMult = 1 }) {
+export function damageFor({
+  box,
+  streak = 0,
+  weakness = 1,
+  fast = false,
+  maxHp,
+  skillMult = 1,
+  applyCap = null,
+}) {
   const safeBox = Math.min(5, Math.max(1, Math.floor(Number(box) || 1)));
   const safeStreak = Math.max(0, Math.floor(Number(streak) || 0));
   const safeMaxHp = Math.max(1, Number(maxHp) || 1);
@@ -23,8 +31,13 @@ export function damageFor({ box, streak = 0, weakness = 1, fast = false, maxHp, 
 
   const baseDamage = Math.round(base * combo * weakMult * critMult);
   const raw = Math.round(baseDamage * sMult);
-  const cap = Math.ceil(DAMAGE_CAP_RATIO * safeMaxHp);
-  return Math.min(raw, cap);
+  // 30% maxHp cap applies ONLY to 拼字斬 (skillMult > 1 or applyCap === true), and only when exceeding cap.
+  const shouldCap = applyCap === null ? sMult > 1 : Boolean(applyCap);
+  if (shouldCap) {
+    const cap = Math.ceil(DAMAGE_CAP_RATIO * safeMaxHp);
+    return Math.min(raw, cap);
+  }
+  return raw;
 }
 
 export function phaseOf(state) {
@@ -142,6 +155,7 @@ export function answer(
     fast,
     maxHp: state.enemyMaxHp,
     skillMult,
+    applyCap: questionType === 'spell' || Number(skillMult) > 1,
   });
 
   const nextEnemyHp = Math.max(0, state.enemyHp - damage);
