@@ -113,3 +113,119 @@
 - **Lựa chọn an toàn**:
   - Đã rà soát toàn bộ codebase (`index.html`, `arena-check.html`, `js/`, `css/`): 0 đường dẫn tuyệt đối `/assets/...`, mọi đường dẫn đều tương đối `./`, và game khởi động mặc định ở chế độ cơ bản (không đòi hỏi `.gguf`).
 - **Kết quả**: 130 / 130 PASS (+1 test mới ở `tests/analytics.test.js`), 65 / 65 file `.js` qua `node --check`.
+
+---
+
+## Bảng tổng kết Commit (`wip/upgrade`)
+
+Base commit: `316c1bc` (105 / 105 PASS). Tổng cộng **10 commit tính năng/đặc tả** (chưa tính commit báo cáo cuối), không có lần rollback nào (0 lần fail test liên tiếp).
+
+| Hạng mục | Commit | Mô tả ngắn | Test tích luỹ | `node --check` |
+|---|---|---|---|---|
+| **SPEC** | `d01d510` | `docs(spec): add SPEC-UPGRADE for gameplay loop and zh-TW/vi i18n` | 105 / 105 | — |
+| **TASK 0** | `e92f5f2` | `feat(i18n): add zh-TW/vi bilingual system, profile migration, and Vietnamese vocabulary` | 111 / 111 | 45 / 45 OK |
+| **TASK 1** | `ecc59ad` | `feat(battle): add rune loadout bonus, monster weakTopic x1.5, and balanced battle HP` | 114 / 114 | 47 / 47 OK |
+| **TASK 2** | `0ea222e` | `feat(srs): add SRS due prioritization and 20-turn adaptive difficulty targeting ~85%` | 118 / 118 | 49 / 49 OK |
+| **TASK 3** | `8124c74` | `feat(screens): add DQ-styled Runes loadout screen and Bestiary screen` | 120 / 120 | 53 / 53 OK |
+| **TASK 4** | `72713ec` | `feat(tutorial): add 60-second 4-step battle onboarding with returning-player prompt` | 122 / 122 | 55 / 55 OK |
+| **TASK 5** | `4cd43e5` | `feat(zones): add themed zones (village/market/library), tinted arenas, and 2D world map` | 124 / 124 | 59 / 59 OK |
+| **TASK 6** | `a4278f3` | `feat(daily): add 3-battle daily review dungeon gate and cosmetic rune dust reward` | 127 / 127 | 61 / 61 OK |
+| **TASK 7** | `bef08aa` | `feat(world): add canvas-textured English signposts and Guild NPC contextual choice` | 129 / 129 | 63 / 63 OK |
+| **TASK 8** | `7dd2a20` | `feat(analytics): add local debug analytics, GitHub Pages deploy guide, and bilingual README` | **130 / 130** | **65 / 65 OK** |
+
+- **Tổng kết test cuối cùng**: **130 / 130 PASS** (`npm.cmd test`, 0 fail, 0 skipped), **65 / 65** file `.js` ngoài `vendor/` qua `node --check`.
+
+---
+
+## Danh sách cần kiểm bằng mắt khi mở trình duyệt
+
+Khởi động server tĩnh cục bộ (khi Huy quay lại): `python -m http.server 8765`, sau đó kiểm theo checklist bên dưới.
+
+### 1. Kiểm tra `arena-check.html` (bố cục 3D + chữ không tràn/che)
+Kiểm ở **2 khổ màn hình** (`1280×800` và `375×812`), đảm bảo `document.documentElement.scrollWidth <= innerWidth` và Console 0 lỗi đỏ:
+- `http://localhost:8765/arena-check.html?monster=slime&mode=menu&lang=zh-TW`
+- `http://localhost:8765/arena-check.html?monster=slime&mode=menu&lang=vi`
+- `http://localhost:8765/arena-check.html?monster=golem&mode=question&lang=vi`
+- `http://localhost:8765/arena-check.html?monster=boss1&mode=reorder&lang=vi`
+- `http://localhost:8765/arena-check.html?monster=boss1&mode=menu&lang=zh-TW`
+
+### 2. Kiểm tra tương thích Save cũ & Song ngữ
+- Mở `http://localhost:8765/?debug=1`:
+  - **Profile cũ (`dsad`, `sád`, `Huy`)**: chọn đăng nhập profile đã có sẵn trong `localStorage` → kiểm XP, Hạng, từ đã học (Ma Đạo Thư / Rune) vẫn còn nguyên, không bị reset, không lỗi console.
+  - **Đổi ngôn ngữ tại màn hình Tiêu đề** (`繁體中文` ↔ `Tiếng Việt`): kiểm dấu tiếng Việt hiển thị đẹp, không rơi font lạ, nút bấm không bị cắt chữ ở `375×812`.
+  - **Đổi ngôn ngữ trong Cài đặt (`⚙️`)** khi đang ở làng: kiểm HUD, tên biển nổi 3D (NPC/quái/cổng), và thông báo toast đổi ngôn ngữ ngay lập tức.
+
+### 3. Lệnh `window.__kr` để nhảy nhanh tới từng tính năng (`http://localhost:8765/?debug=1`)
+Mở DevTools Console sau khi đã vào làng với 1 profile test (ví dụ `Huy` hoặc tạo mới `TestVN`):
+
+| Tính năng cần kiểm | Lệnh Console (`window.__kr`) | Điểm cần kiểm bằng mắt |
+|---|---|---|
+| **Task 0 — Chuyển sang Tiếng Việt** | `window.__kr.setLang('vi')` | HUD, tên skill (`Cầu Lửa / Chém Chính Tả / Lắng Nghe / Sắp Xếp Câu`), nhãn 3D đổi ngay sang tiếng Việt, không tràn lề 375px. |
+| **Task 1 — Rune & Điểm yếu chủ đề** | `window.__kr.unlockSampleRunes(); window.__kr.openRunes()` rồi trang bị 4 rune → `window.__kr.openBattle('slime')` | Badge điểm yếu `weakTopic` hiển thị dưới thanh HP quái; Slime (130 HP) mất ~5–6 đòn thường; đòn đúng chủ đề yếu hiện tag `×1.5` & đòn có rune hiện cộng `%`. |
+| **Task 2 — SRS + Thích ứng ~85%** | Trong trận, trả lời liên tiếp 6–8 câu đúng rồi kiểm tra không có từ nào lặp 2 câu liền | Câu hỏi ưu tiên từ đến hạn / rune đang trang bị; trả lời đúng nhiều đáp án nhiễu gần nghĩa/cùng topic hơn. |
+| **Task 3 — Trang Rune & Sổ tay quái** | `window.__kr.unlockSampleRunes(); window.__kr.openRunes()` và `window.__kr.openBestiary()` | Viền màu 5 cấp rune (box 1–5), kéo-thả & chạm đều trang bị được vào 4 ô, nút 🔊 đọc tiếng Anh; Sổ tay hiện quái đã gặp & bóng đen `"???"` cho quái chưa gặp; `375px` không cuộn ngang. |
+| **Task 4 — Hướng dẫn 60 giây** | `window.__kr.resetTutorial(); window.__kr.openBattle('slime')` | Với profile mới (`xp === 0`): tự bật 4 bước (`skill → answer → dodge → rune`). Với profile cũ (`xp > 0`): hiện hộp thoại hỏi có muốn xem không. Nút "Bỏ qua" hoạt động ngay. |
+| **Task 5 — Vùng đất & Bản đồ 2D** | `window.__kr.openMap()` (kiểm vùng 2 & 3 đang khoá) → `window.__kr.unlockAllZones(); window.__kr.openMap()` | Chọn `黃昏市集 / Chợ Phiên Hoàng Hôn` và `星夜圖書館 / Thư Viện Đêm Sao` → kiểm nền trời, sương mù, props làng & sân đấu đổi màu theo vùng; thử đấu `boss_market` / `boss_library`. |
+| **Task 6 — Hầm ngục mỗi ngày & Bụi Rune** | `window.__kr.startDailyDungeon()` và `window.__kr.grantRuneDust(2); window.__kr.openRunes()` | Kiểm cổng phát sáng màu teal phía tây làng; hoàn thành 3 trận nhận `+1 Bụi Rune`; vào Trang Rune bấm nâng cấp hiển thị (hộp Leitner thật không đổi). |
+| **Task 7 — Biển hiệu tiếng Anh & Công Hội** | Rê chuột/chạm 4 biển gỗ quanh quảng trường (`Guild Hall`, `Daily Dungeon`, `Slime Meadow`, `Boss Gate`) & chạy `window.__kr.openGuildDialogue()` | Biển hiệu canvas sắc nét, rê chuột/chạm hiện thẻ dịch theo `zh-TW`/`vi` + phát âm; Công Hội cho chọn 3 câu tiếng Anh, chọn sai hiện gợi ý nhẹ không phạt, chọn `"I'd like to register for a quest."` mở nhiệm vụ + tặng 1 cuộn gợi ý. |
+| **Task 8 — Thống kê cục bộ (Debug)** | `window.__kr.openAnalytics()` (hoặc mở `⚙️` khi có `?debug=1` → bấm `📊`) | Hiển thị Số ngày quay lại, Số phiên, Thời lượng trung bình, Tỉ lệ đúng tổng & 20 câu gần nhất; xác nhận tab Network không gửi request nào ra ngoài. |
+
+---
+
+## Danh sách bản dịch tiếng Việt cần người Việt rà lại
+
+Tất cả bản dịch dưới đây được tự động hóa/soạn kỹ để đảm bảo tự nhiên, đúng ngữ cảnh RPG học tiếng Anh, nhưng **cần Huy (người Việt) rà lại** về sắc thái và độ dài nút bấm:
+
+1. **Thuật ngữ giao diện & RPG chính (`js/i18n/vi.js`)**:
+   - Tên game & chức danh: `Vùng Đất Ngôn Linh` (`言靈之境`), `Ngôn Linh Sư` (`言靈師`), `Ma Đạo Thư` (`魔導書`), `Thẻ Nhà Thám Hiểm` (`冒險者卡`).
+   - Kỹ năng chiến đấu (đúng theo yêu cầu): `Cầu Lửa` (`火球`), `Chém Chính Tả` (`拼字斬`), `Lắng Nghe` (`聆聽`), `Sắp Xếp Câu` (`重組`).
+   - Quái vật & Boss:
+     - `Slime Từ Vựng` (`單字史萊姆`), `Tượng Đá Hỗn Loạn` (`錯亂石魔`), `Sứ Đồ Câm Lặng` (`沉默使徒`)
+     - `Yêu Tinh Đạo Chích` (`市集哥布林`), `Lồng Đèn Ma Ảnh` (`市集幻燈靈`), `Thương Nhân Ảo Ảnh` (`幻影商王`)
+     - `Ma Trôi Trang Sách` (`書頁幽魂`), `Hộ Vệ Cổ Ngữ` (`古籍守衛`), `Quản Thủ Thư Viện Câm Lặng` (`沉默大館長`)
+   - Vùng đất & tính năng mới: `Làng Tân Thủ` (`新手村`), `Chợ Phiên Hoàng Hôn` (`黃昏市集`), `Thư Viện Đêm Sao` (`星夜圖書館`), `Hầm Ngục Mỗi Ngày` (`每日複習地城`), `Bụi Rune` (`符文塵`), `Trang rách` (`殘頁` — có thể đổi sang `Mảnh trang` nếu muốn mềm hơn).
+   - Các câu hướng dẫn 4 bước (`tutorial.step.*.body`) và hội thoại Công Hội (`guild.*`) — rà lại văn phong xưng hô (`bạn` / `nhà thám hiểm`).
+
+2. **Từ vựng 120 từ & câu ví dụ (`data/words.js`, trường `vi` và `exampleVi`)**:
+   - Toàn bộ `w001`–`w120` đã có đủ `vi` và `exampleVi` (đã qua kiểm định tự động ở `tests/i18n.test.js`).
+   - Các từ có nhiều sắc thái cần rà ưu tiên:
+     - `w019 ambush` (`phục kích`), `w020 rally` (`tập hợp lại`)
+     - `w046 rune` (`cổ ngữ (rune)`), `w055 enchant` (`yểm phép`), `w056 conjure` (`triệu hồi`)
+     - `w067 dungeon` (`hầm ngục`), `w075 expedition` (`cuộc thám hiểm`)
+     - `w098 lush` (`sum suê`), `w117 anxious` (`bồn chồn`)
+
+3. **Lời khiêu khích quái vật (`data/dialogues.js`, trường `tauntVi`)**:
+   - 12 câu `tauntVi` dự phòng khi AI tắt/không có `.gguf` — rà độ hài hước và độ ngắn gọn trên khung thoại chiến đấu.
+
+---
+
+## Quyết định thiết kế đã chọn & lý do
+
+1. **Giữ vỏ file save `version: 1` + đánh `schemaVersion: 2` bên trong `profile`**:
+   - *Lý do*: `tests/profile.test.js` và các file JSON đã xuất của người dùng cũ mong đợi `SAVE_VERSION === 1`. Đặt `schemaVersion: 2` bên trong đối tượng profile và tự động điền giá trị mặc định qua `migrateProfile()` giúp 100% save cũ (`dsad`/`sád`/`Huy`) mở bình thường mà không mất XP hay lịch sử học.
+2. **Giữ nguyên 6 chủ đề (`battle`, `town`, `magic`, `adventure`, `nature`, `feelings`) cho 120 từ**:
+   - *Lý do*: `data/words.js` đã chia đều 20 từ/chủ đề và có sẵn kiểm định trong `tests/words.test.js`. Ánh xạ 6 chủ đề này sang nhãn song ngữ + biểu tượng + màu sắc trong `TOPIC_META` an toàn hơn việc chia lại toàn bộ phân loại.
+3. **Cân bằng HP quái bằng hàm thuần `computeMonsterMaxHp`**:
+   - *Lý do*: Slime = `130 HP` (5–6 đòn đúng thường ở box 1–2; bạo kích ×2 vẫn mạnh gấp đôi rõ rệt), Golem = `160 HP`, Boss = `300 HP` (~10 lượt và giữ nguyên mốc chuyển pha 60%/30%). Khi trùng cả điểm yếu chiêu (`weakTo ×3`) và điểm yếu chủ đề (`weakTopic ×1.5`), lấy `Math.max` để không làm gãy độ dài trận Boss.
+4. **Tính hạn ôn SRS từ `attempts` hiện có thay vì sửa cấu trúc `cardStats`**:
+   - *Lý do*: `tests/storage.test.js` kiểm khớp chính xác 4 khóa `{ box, seen, correct, wrong }` của `getCardStat()`. Lấy mốc thời gian từ `attempts` giữ tương thích tuyệt đối với dữ liệu cũ và vẫn tính chính xác chu kỳ Leitner.
+5. **Bụi Rune chỉ nâng cấp hiển thị (`runeVisualBoosts`), KHÔNG sửa hộp Leitner thật**:
+   - *Lý do*: Tránh làm sai lệch lịch ôn SRS khoa học của người học; người chơi vẫn có động lực quay lại mỗi ngày (~5 phút) để làm đẹp/tăng sao hiển thị cho rune yêu thích mà hoàn toàn không bị phạt nếu nghỉ nhiều ngày.
+6. **Tắt hướng dẫn tân thủ trong `arena-check.js` (`skipTutorial: true`)**:
+   - *Lý do*: Giữ công cụ kiểm bố cục `arena-check.html` luôn đo chính xác màn trận đấu mà không bị hộp thoại hướng dẫn che khuất.
+7. **Đường dẫn tương đối `./` & chạy hoàn toàn không cần `.gguf`**:
+   - *Lý do*: Đảm bảo đẩy thẳng lên GitHub Pages (`https://<user>.github.io/<repo>/`) chạy mượt ngay ở Chế độ Cơ bản (câu thoại/giải thích dự phòng viết sẵn song ngữ), không lỗi 404 khi thiếu file mô hình 500MB.
+
+---
+
+## Rủi ro & điểm cần lưu ý
+
+1. **Chưa chạy kiểm định trình duyệt thật (Playwright / headless Chrome) trong phiên tự động này**:
+   - Theo luật của phiên chạy (không chạy python server, không `npm install`/`npx`), toàn bộ logic thuần, cú pháp 65 file JS, tính đối xứng khoá i18n, và tương thích save cũ đã được kiểm 100% bằng `node --test` (130/130 PASS) và `node --check`.
+   - Tuy nhiên, **cần kiểm bằng mắt trên trình duyệt thật** (đặc biệt ở khổ `375×812` với `lang=vi`) vì chữ tiếng Việt thường dài hơn chữ Hán phồn thể ~30–50% — có thể cần tinh chỉnh nhỏ `font-size` hoặc rút gọn 1–2 nhãn nút HUD nếu thấy xuống dòng quá chặt.
+2. **Độ tương phản màu sắc 3D ở 2 vùng mới (`market`, `library`)**:
+   - Màu bầu trời, sương mù và `tintColor` của quái mới (`market_goblin`, `market_lantern`, `boss_market`, `lib_wisp`, `lib_sentinel`, `boss_library`) dùng ánh sáng/vật liệu tái sử dụng từ rig có sẵn; cần ngắm trực tiếp để đảm bảo quái nổi bật rõ trên nền tối của `Thư Viện Đêm Sao`.
+3. **Vị trí & cỡ chữ của 4 biển hiệu gỗ tiếng Anh và Cổng Hầm Ngục Mỗi Ngày**:
+   - Đã đặt lệch khỏi khu vực spawn nhân vật và không chồng lên NPC/quái hiện có, nhưng nên dạo quanh quảng trường ở cả góc nhìn desktop và mobile để xác nhận dễ chạm/rê chuột và dễ đọc chữ trên canvas texture.
+4. **Dịch thuật tiếng Việt**:
+   - Một số câu ví dụ hoặc lời thoại RPG có thể mang sắc thái "dịch sát" — cần Huy duyệt lại theo danh sách ở mục trên trước khi gộp về `main`.
