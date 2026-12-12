@@ -84,3 +84,95 @@ export function stepCameraLerp(currentPos, desiredPos, dt = 0.016, rate = VILLAG
     z: lerp(currentPos.z, desiredPos.z, alpha),
   };
 }
+
+// --- Task 3: Living Plaza, Fountain, Wildlife & Village Slime Samplers ---
+
+export function sampleFountainSplash(index = 0, total = 18, elapsedSec = 0) {
+  const safeTotal = Math.max(1, total);
+  const phase = (elapsedSec * 0.95 + index / safeTotal) % 1;
+  const t = phase < 0 ? phase + 1 : phase;
+  const angle = (index / safeTotal) * Math.PI * 2 + Math.floor(elapsedSec * 0.3) * 0.25;
+  const radius = lerp(0.18, 1.08, t);
+  const y = 0.54 + Math.sin(t * Math.PI) * 1.12;
+  return {
+    x: Math.cos(angle) * radius,
+    y,
+    z: Math.sin(angle) * radius,
+    scale: 0.65 + Math.sin(t * Math.PI) * 0.45,
+  };
+}
+
+export function sampleButterflyOrbit(index = 0, elapsedSec = 0) {
+  const anchors = [
+    { x: -4.2, z: 2.1 },
+    { x: 4.5, z: 1.6 },
+    { x: -3.6, z: -4.8 },
+    { x: 3.9, z: -4.4 },
+  ];
+  const anchor = anchors[Math.abs(index) % anchors.length];
+  const t = elapsedSec * (1.1 + (index % 3) * 0.18) + index * 1.7;
+  const dx = Math.sin(t) * 1.45;
+  const dz = Math.sin(t * 2) * 0.72;
+  const vx = Math.cos(t) * 1.45;
+  const vz = Math.cos(t * 2) * 1.44;
+  return {
+    x: anchor.x + dx,
+    y: 1.05 + Math.sin(t * 2.7 + index) * 0.32,
+    z: anchor.z + dz,
+    rotY: Math.atan2(vx, vz),
+    wingAngle: Math.sin(elapsedSec * 18 + index * 2.1) * 0.85,
+  };
+}
+
+export function sampleBirdCircle(index = 0, elapsedSec = 0) {
+  const radius = 14.5 + (index % 3) * 3.8;
+  const speed = 0.28 + (index % 3) * 0.06;
+  const angle = elapsedSec * speed + index * 2.15;
+  const x = Math.cos(angle) * radius;
+  const z = -6.0 + Math.sin(angle) * radius * 0.78;
+  const vx = -Math.sin(angle) * radius;
+  const vz = Math.cos(angle) * radius * 0.78;
+  return {
+    x,
+    y: 8.6 + (index % 3) * 1.4 + Math.sin(elapsedSec * 0.8 + index) * 0.55,
+    z,
+    rotY: Math.atan2(vx, vz),
+    wingAngle: Math.sin(elapsedSec * 7.5 + index * 1.4) * 0.42,
+  };
+}
+
+export function sampleVillageSlimeHop(elapsedSec = 0, phaseOffset = 0) {
+  const cycle = (elapsedSec * 1.35 + phaseOffset) % 1;
+  const t = cycle < 0 ? cycle + 1 : cycle;
+  if (t < 0.22) {
+    // Anticipation squish before jumping
+    const u = Math.sin((t / 0.22) * Math.PI);
+    return {
+      offsetY: 0,
+      scaleX: 1 + u * 0.14,
+      scaleY: 1 - u * 0.18,
+      scaleZ: 1 + u * 0.14,
+    };
+  }
+  if (t < 0.72) {
+    // Airborne hop arc
+    const u = (t - 0.22) / 0.5;
+    const arc = Math.sin(u * Math.PI);
+    const stretch = Math.sin(u * Math.PI) * 0.12;
+    return {
+      offsetY: arc * 0.34,
+      scaleX: 1 - stretch * 0.6,
+      scaleY: 1 + stretch,
+      scaleZ: 1 - stretch * 0.6,
+    };
+  }
+  // Landing squish & settle
+  const u = (t - 0.72) / 0.28;
+  const damp = Math.sin(u * Math.PI) * (1 - u * 0.45);
+  return {
+    offsetY: 0,
+    scaleX: 1 + damp * 0.13,
+    scaleY: 1 - damp * 0.16,
+    scaleZ: 1 + damp * 0.13,
+  };
+}

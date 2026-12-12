@@ -21,6 +21,7 @@ import {
   VILLAGE_CAMERA_CONFIG,
   clampCameraZoom,
   computeVillageCameraPose,
+  sampleVillageSlimeHop,
   stepCameraLerp,
 } from './world-math.js';
 
@@ -466,6 +467,16 @@ function tick(rt, now) {
       }
       posAttr.needsUpdate = true;
     }
+    rt.env.updateLivingPlaza?.(rt.ambientElapsed, dt, { reducedMotion: false });
+    // Village slimes hop rhythmically in place
+    for (let i = 0; i < rt.monsters.length; i += 1) {
+      const m = rt.monsters[i];
+      if (m.monsterId === 'slime' && m.group.visible) {
+        const hop = sampleVillageSlimeHop(rt.ambientElapsed, i * 0.42);
+        m.group.position.y = hop.offsetY;
+        m.group.scale.set(hop.scaleX, hop.scaleY, hop.scaleZ);
+      }
+    }
     stillActive = true;
   }
 
@@ -742,8 +753,14 @@ export function initWorld(canvas, profile) {
         rt.motes.geo.setDrawRange(0, rt.motes.activeCount);
       }
       if (rt.clouds) rt.clouds.group.visible = false;
+      if (rt.env?.wildlife?.group) rt.env.wildlife.group.visible = false;
+      if (Array.isArray(rt.env?.fountainDroplets)) {
+        for (let i = 0; i < rt.env.fountainDroplets.length; i += 1) {
+          rt.env.fountainDroplets[i].visible = i % 2 === 0;
+        }
+      }
       console.log(
-        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> pixelRatio<=1.0, fillLight=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
+        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> pixelRatio<=1.0, fillLight=off, wildlife=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
       );
     },
   });

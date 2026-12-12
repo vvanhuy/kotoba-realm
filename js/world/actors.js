@@ -11,6 +11,11 @@ import {
   sampleFloatingBookOffset,
 } from '../three-d/arena-math.js';
 import { createHeroAnimator } from '../three-d/hero-animator.js';
+import {
+  sampleBirdCircle,
+  sampleButterflyOrbit,
+  sampleFountainSplash,
+} from './world-math.js';
 import { WORLD_SIGNS } from './world-english.js';
 
 const OUTLINE_COLOR = 0x101626;
@@ -984,23 +989,355 @@ export function buildTree(x, z, scale = 1) {
   return tree;
 }
 
+function createCobblestoneTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cx = 256;
+    const cy = 256;
+    ctx.fillStyle = '#c8b896';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Concentric radial cobblestone rings with warm varied stone tones
+    const palette = ['#e4dcc7', '#dcd1b6', '#d3c5a6', '#e8e0ce', '#cfc1a1'];
+    const rings = [42, 78, 114, 152, 190, 228];
+    rings.forEach((r, rIdx) => {
+      const count = 12 + rIdx * 6;
+      const step = (Math.PI * 2) / count;
+      for (let i = 0; i < count; i += 1) {
+        const a0 = i * step + (rIdx % 2) * (step * 0.5);
+        const a1 = a0 + step * 0.9;
+        const rIn = rIdx === 0 ? 18 : rings[rIdx - 1] + 3;
+        const rOut = r - 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOut, a0, a1);
+        ctx.arc(cx, cy, rIn, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = palette[(i + rIdx * 3) % palette.length];
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(110, 94, 68, 0.36)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    });
+
+    // Subtle teal-gold inlaid decorative ring
+    ctx.strokeStyle = 'rgba(46, 196, 182, 0.45)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 152, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(212, 166, 74, 0.5)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 236, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWaterRippleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.lineWidth = 4;
+    for (let y = 16; y < 256; y += 32) {
+      ctx.beginPath();
+      for (let x = 0; x <= 256; x += 16) {
+        const wy = y + Math.sin((x / 256) * Math.PI * 4) * 6;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+    for (let i = 0; i < 18; i += 1) {
+      ctx.beginPath();
+      ctx.arc(((i * 67) % 240) + 8, ((i * 97) % 240) + 8, 6 + (i % 4) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+function createStripedAwningTexture(colorA, colorB) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const stripeW = 32;
+    for (let x = 0; x < 256; x += stripeW) {
+      ctx.fillStyle = (x / stripeW) % 2 === 0 ? colorA : colorB;
+      ctx.fillRect(x, 0, stripeW, 128);
+    }
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.fillRect(0, 114, 256, 14);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSoftGlowSprite(colorHex, scale = 1.15, opacity = 0.52) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.35, colorHex);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(scale, scale, 1);
+  sprite.raycast = () => {};
+  return { sprite, tex };
+}
+
+function buildStoneBench(x, z, rotY = 0) {
+  const bench = new THREE.Group();
+  bench.position.set(x, 0, z);
+  bench.rotation.y = rotY;
+  const seat = makeToonMesh(new THREE.BoxGeometry(1.55, 0.14, 0.52), '#d6d3c9');
+  seat.position.y = 0.44;
+  const legL = makeToonMesh(new THREE.BoxGeometry(0.18, 0.42, 0.44), '#94a3b8');
+  legL.position.set(-0.56, 0.21, 0);
+  const legR = makeToonMesh(new THREE.BoxGeometry(0.18, 0.42, 0.44), '#94a3b8');
+  legR.position.set(0.56, 0.21, 0);
+  const back = makeToonMesh(new THREE.BoxGeometry(1.55, 0.34, 0.1), '#cbd5e1');
+  back.position.set(0, 0.66, -0.22);
+  bench.add(seat, legL, legR, back);
+  return bench;
+}
+
+function buildFlowerbed(x, z, rotY = 0) {
+  const bed = new THREE.Group();
+  bed.position.set(x, 0, z);
+  bed.rotation.y = rotY;
+  const rim = makeToonMesh(new THREE.BoxGeometry(1.85, 0.28, 0.72), '#b8a98f');
+  rim.position.y = 0.14;
+  const soil = makeToonMesh(new THREE.BoxGeometry(1.62, 0.22, 0.52), '#5c4033', { outline: false });
+  soil.position.y = 0.18;
+  bed.add(rim, soil);
+
+  const colors = ['#f472b6', '#facc15', '#38bdf8', '#fb7185', '#a7f3d0'];
+  for (let i = 0; i < 5; i += 1) {
+    const px = -0.62 + i * 0.31;
+    const pz = (i % 2 === 0 ? 1 : -1) * 0.1;
+    const bush = makeToonMesh(new THREE.DodecahedronGeometry(0.2, 0), '#3fa35b', { outline: false });
+    bush.position.set(px, 0.36, pz);
+    const bloom = makeToonMesh(new THREE.OctahedronGeometry(0.11, 0), colors[i % colors.length], { outline: false });
+    bloom.position.set(px, 0.52, pz);
+    bed.add(bush, bloom);
+  }
+  return bed;
+}
+
+function buildLanternPost(x, z, extraTextures, bloomHalos) {
+  const post = new THREE.Group();
+  post.position.set(x, 0, z);
+  const base = makeToonMesh(new THREE.CylinderGeometry(0.18, 0.24, 0.28, 6), '#334155');
+  base.position.y = 0.14;
+  const pole = makeToonMesh(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 6), '#1e293b');
+  pole.position.y = 1.48;
+  const arm = makeToonMesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), '#1e293b');
+  arm.position.set(0.18, 2.75, 0);
+  const cap = makeToonMesh(new THREE.ConeGeometry(0.2, 0.16, 6), '#334155');
+  cap.position.set(0.34, 2.66, 0);
+  const globe = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.16, 1),
+    new THREE.MeshStandardMaterial({
+      color: '#fef08a',
+      emissive: new THREE.Color('#f59e0b'),
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+    }),
+  );
+  globe.position.set(0.34, 2.46, 0);
+  const glow = createSoftGlowSprite('rgba(251, 191, 36, 0.78)', 1.35, 0.58);
+  glow.sprite.position.set(0.34, 2.46, 0);
+  extraTextures.push(glow.tex);
+  bloomHalos.push({ sprite: glow.sprite, baseScale: 1.35, baseOpacity: 0.58 });
+  post.add(base, pole, arm, cap, globe, glow.sprite);
+  return post;
+}
+
+function buildPennantBunting(pA, pB, count = 9) {
+  const group = new THREE.Group();
+  const ropePts = [];
+  const sag = 0.52;
+  for (let i = 0; i <= 12; i += 1) {
+    const t = i / 12;
+    const x = pA.x + (pB.x - pA.x) * t;
+    const y = pA.y + (pB.y - pA.y) * t - Math.sin(t * Math.PI) * sag;
+    const z = pA.z + (pB.z - pA.z) * t;
+    ropePts.push(new THREE.Vector3(x, y, z));
+  }
+  const ropeGeo = new THREE.BufferGeometry().setFromPoints(ropePts);
+  const ropeMat = new THREE.LineBasicMaterial({ color: 0x475569 });
+  const rope = new THREE.Line(ropeGeo, ropeMat);
+  rope.raycast = () => {};
+  group.add(rope);
+
+  const flagGeo = new THREE.ConeGeometry(0.15, 0.3, 3);
+  const tealMat = makeToonMaterial('#2ec4b6', { side: THREE.DoubleSide });
+  const goldMat = makeToonMaterial('#f5b942', { side: THREE.DoubleSide });
+  const heading = Math.atan2(pB.x - pA.x, pB.z - pA.z);
+
+  for (let i = 1; i <= count; i += 1) {
+    const t = i / (count + 1);
+    const x = pA.x + (pB.x - pA.x) * t;
+    const y = pA.y + (pB.y - pA.y) * t - Math.sin(t * Math.PI) * sag;
+    const z = pA.z + (pB.z - pA.z) * t;
+    const flag = new THREE.Mesh(flagGeo, i % 2 === 0 ? tealMat : goldMat);
+    flag.position.set(x, y - 0.14, z);
+    flag.rotation.x = Math.PI;
+    flag.rotation.y = heading;
+    flag.raycast = () => {};
+    group.add(flag);
+  }
+  return group;
+}
+
+function buildMarketStall({ x, z, rotY = 0, stripeA = '#dc2626', stripeB = '#fef3c7', extraTextures = [] }) {
+  const stall = new THREE.Group();
+  stall.position.set(x, 0, z);
+  stall.rotation.y = rotY;
+
+  // Wooden counter & legs
+  const counter = makeToonMesh(new THREE.BoxGeometry(2.5, 0.92, 1.15), '#8c5830');
+  counter.position.y = 0.46;
+  stall.add(counter);
+
+  const postGeo = new THREE.CylinderGeometry(0.065, 0.075, 2.35, 6);
+  for (const [px, pz] of [[-1.12, -0.46], [1.12, -0.46], [-1.12, 0.46], [1.12, 0.46]]) {
+    const p = makeToonMesh(postGeo, '#5c3a21');
+    p.position.set(px, 1.18, pz);
+    stall.add(p);
+  }
+
+  // Striped fabric awning roof
+  const awningTex = createStripedAwningTexture(stripeA, stripeB);
+  extraTextures.push(awningTex);
+  const awningMat = makeToonMaterial('#ffffff', { map: awningTex });
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.14, 1.65), awningMat);
+  awning.position.set(0, 2.36, 0.08);
+  awning.rotation.x = 0.22;
+  addToonOutline(awning, 1.03);
+  stall.add(awning);
+
+  // Goods on counter + stacked cargo crates & barrel beside stall
+  const crateA = makeToonMesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), '#a8703b');
+  crateA.position.set(1.52, 0.28, 0.22);
+  const crateB = makeToonMesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), '#935f30');
+  crateB.position.set(1.48, 0.78, 0.16);
+  crateB.rotation.y = 0.35;
+  const barrel = makeToonMesh(new THREE.CylinderGeometry(0.28, 0.26, 0.68, 8), '#7c4a2d');
+  barrel.position.set(-1.5, 0.34, 0.25);
+
+  // Fruit/potion props on counter top
+  const itemColors = ['#f59e0b', '#ef4444', '#2ec4b6', '#a78bfa'];
+  for (let i = 0; i < 4; i += 1) {
+    const prop = makeToonMesh(new THREE.OctahedronGeometry(0.14, 0), itemColors[i], { outline: false });
+    prop.position.set(-0.78 + i * 0.52, 1.06, 0.1);
+    stall.add(prop);
+  }
+
+  stall.add(crateA, crateB, barrel);
+  return stall;
+}
+
+function buildLivingWildlife() {
+  const group = new THREE.Group();
+  const butterflies = [];
+  const birds = [];
+
+  const bColors = ['#facc15', '#38bdf8', '#f472b6', '#5eead4'];
+  const wingGeo = new THREE.PlaneGeometry(0.18, 0.14);
+  for (let i = 0; i < 4; i += 1) {
+    const b = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: bColors[i], side: THREE.DoubleSide });
+    const leftWing = new THREE.Mesh(wingGeo, mat);
+    leftWing.position.x = -0.09;
+    const rightWing = new THREE.Mesh(wingGeo, mat);
+    rightWing.position.x = 0.09;
+    leftWing.raycast = () => {};
+    rightWing.raycast = () => {};
+    b.add(leftWing, rightWing);
+    group.add(b);
+    butterflies.push({ group: b, leftWing, rightWing, index: i });
+  }
+
+  const birdWingGeo = new THREE.BoxGeometry(0.52, 0.04, 0.2);
+  const birdMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+  for (let i = 0; i < 3; i += 1) {
+    const bird = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 5), birdMat);
+    body.rotation.x = Math.PI / 2;
+    const lw = new THREE.Mesh(birdWingGeo, birdMat);
+    lw.position.x = -0.26;
+    const rw = new THREE.Mesh(birdWingGeo, birdMat);
+    rw.position.x = 0.26;
+    body.raycast = () => {};
+    lw.raycast = () => {};
+    rw.raycast = () => {};
+    bird.add(body, lw, rw);
+    group.add(bird);
+    birds.push({ group: bird, leftWing: lw, rightWing: rw, index: i });
+  }
+
+  return { group, butterflies, birds };
+}
+
 export function createVillageEnvironment() {
   const group = new THREE.Group();
   const colliders = [];
+  const extraTextures = [];
+  const bloomHalos = [];
 
   // Main meadow ground (raycast target for tap-to-move)
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(56, 56),
+    new THREE.PlaneGeometry(76, 76),
     makeToonMaterial('#62b25c'),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.name = 'kr-ground';
   group.add(ground);
 
-  // Cobblestone village plaza (warm cream stone)
+  // Canvas-textured cobblestone village plaza with radial stonework & teal-gold trim
+  const cobbleTex = createCobblestoneTexture();
+  extraTextures.push(cobbleTex);
   const plaza = new THREE.Mesh(
-    new THREE.CircleGeometry(6.4, 32),
-    makeToonMaterial('#dfd8c4'),
+    new THREE.CircleGeometry(6.5, 36),
+    makeToonMaterial('#ffffff', { map: cobbleTex }),
   );
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(0, 0.02, -0.5);
@@ -1009,7 +1346,7 @@ export function createVillageEnvironment() {
 
   // Subtle decorative plaza rim ring
   const plazaRim = new THREE.Mesh(
-    new THREE.RingGeometry(6.15, 6.55, 36),
+    new THREE.RingGeometry(6.25, 6.65, 36),
     makeToonMaterial('#bfa984'),
   );
   plazaRim.rotation.x = -Math.PI / 2;
@@ -1038,26 +1375,119 @@ export function createVillageEnvironment() {
   eastRoad.raycast = () => {};
   group.add(eastRoad);
 
-  // Central Word Crystal Fountain
+  // Central Word Crystal Fountain with UV-scrolling water, splash droplets, and rotating glowing crystal
   const fountain = new THREE.Group();
   fountain.position.set(0, 0, -1.6);
   const basin = makeToonMesh(new THREE.CylinderGeometry(1.5, 1.65, 0.55, 14), '#94a3b8');
   basin.position.y = 0.28;
+  const waterTex = createWaterRippleTexture();
+  extraTextures.push(waterTex);
   const water = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.28, 1.28, 0.45, 14),
-    makeToonMaterial('#38bdf8'),
+    new THREE.CylinderGeometry(1.28, 1.28, 0.45, 16),
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      map: waterTex,
+      emissive: new THREE.Color('#0284c7'),
+      emissiveIntensity: 0.22,
+      roughness: 0.2,
+    }),
   );
   water.position.y = 0.38;
   const pedestal = makeToonMesh(new THREE.CylinderGeometry(0.38, 0.48, 1.2, 10), '#cbd5e1');
   pedestal.position.y = 0.9;
   const crystal = makeToonMesh(new THREE.OctahedronGeometry(0.55, 0), '#7dd3fc', {
-    emissive: '#0284c7',
-    emissiveIntensity: 0.4,
+    emissive: '#2ec4b6',
+    emissiveIntensity: 0.85,
   });
   crystal.position.y = 2.15;
-  fountain.add(basin, water, pedestal, crystal);
+  const crystalGlow = createSoftGlowSprite('rgba(46, 196, 182, 0.72)', 1.75, 0.55);
+  crystalGlow.sprite.position.y = 2.15;
+  extraTextures.push(crystalGlow.tex);
+  bloomHalos.push({ sprite: crystalGlow.sprite, baseScale: 1.75, baseOpacity: 0.55 });
+
+  // Fountain water splash droplets
+  const dropletGeo = new THREE.OctahedronGeometry(0.065, 0);
+  const dropletMat = new THREE.MeshBasicMaterial({
+    color: '#e0f2fe',
+    transparent: true,
+    opacity: 0.85,
+  });
+  const fountainDroplets = [];
+  for (let i = 0; i < 16; i += 1) {
+    const drop = new THREE.Mesh(dropletGeo, dropletMat);
+    drop.raycast = () => {};
+    const s = sampleFountainSplash(i, 16, 0);
+    drop.position.set(s.x, s.y, s.z);
+    fountain.add(drop);
+    fountainDroplets.push(drop);
+  }
+
+  fountain.add(basin, water, pedestal, crystal, crystalGlow.sprite);
   group.add(fountain);
   colliders.push({ x: 0, z: -1.6, r: 1.9 });
+
+  // Flowerbeds, Stone Benches, Lantern Posts & Festive Teal-Gold Bunting
+  const flowerbeds = [
+    [-5.8, -1.6, 1.4],
+    [5.8, -1.4, -1.4],
+    [4.1, 3.6, -0.75],
+  ];
+  for (const [bx, bz, brot] of flowerbeds) {
+    group.add(buildFlowerbed(bx, bz, brot));
+    colliders.push({ x: bx, z: bz, r: 0.95 });
+  }
+
+  const benches = [
+    [-4.8, 0.4, 1.35],
+    [4.9, 0.2, -1.35],
+    [0.0, 5.2, Math.PI],
+  ];
+  for (const [sx, sz, srot] of benches) {
+    group.add(buildStoneBench(sx, sz, srot));
+    colliders.push({ x: sx, z: sz, r: 0.85 });
+  }
+
+  const lanternPositions = [
+    [-4.9, -4.2],
+    [5.0, -3.8],
+    [-4.6, 2.2],
+    [4.8, 2.4],
+  ];
+  for (const [lx, lz] of lanternPositions) {
+    group.add(buildLanternPost(lx, lz, extraTextures, bloomHalos));
+    colliders.push({ x: lx, z: lz, r: 0.35 });
+  }
+
+  // Teal-gold bunting lines between Guild Hall, Lanterns & Mentor House
+  group.add(
+    buildPennantBunting({ x: -5.2, y: 3.1, z: -6.2 }, { x: -4.9, y: 2.8, z: -4.2 }, 6),
+    buildPennantBunting({ x: -4.9, y: 2.8, z: -4.2 }, { x: 5.0, y: 2.8, z: -3.8 }, 11),
+    buildPennantBunting({ x: 5.0, y: 2.8, z: -3.8 }, { x: 4.8, y: 2.9, z: -9.2 }, 8),
+  );
+
+  // 2 Striped-Awning Market Stalls + cargo crates
+  const stallWest = buildMarketStall({
+    x: -9.4,
+    z: -2.2,
+    rotY: 1.15,
+    stripeA: '#dc2626',
+    stripeB: '#fef3c7',
+    extraTextures,
+  });
+  const stallEast = buildMarketStall({
+    x: 9.5,
+    z: -1.2,
+    rotY: -1.25,
+    stripeA: '#0d9488',
+    stripeB: '#fde68a',
+    extraTextures,
+  });
+  group.add(stallWest, stallEast);
+  colliders.push({ x: -9.4, z: -2.2, r: 1.85 }, { x: 9.5, z: -1.2, r: 1.85 });
+
+  // Living wildlife: butterflies over plaza & circling birds overhead
+  const wildlife = buildLivingWildlife();
+  group.add(wildlife.group);
 
   // Adventurer's Guild Hall (west-north)
   const guildHall = buildHouse({
@@ -1105,6 +1535,35 @@ export function createVillageEnvironment() {
   for (const [tx, tz, sc] of treeCoords) {
     group.add(buildTree(tx, tz, sc));
     colliders.push({ x: tx, z: tz, r: 1.05 * sc });
+  }
+
+  // Back-layer treeline for depth against distant horizon mountains (merged cones for tiny draw-call cost)
+  const backTreeSpots = [
+    [-22, -19, 1.6], [-16, -21, 1.8], [-10, -22, 1.5], [-3, -23, 1.7],
+    [4, -23, 1.65], [11, -21, 1.85], [17, -19, 1.55], [23, -16, 1.7],
+    [-21, -11, 1.5], [-20, -2, 1.45], [21, -8, 1.6], [20, 2, 1.45],
+  ];
+  const backCrownGeo = new THREE.ConeGeometry(1.75, 4.4, 6);
+  const backGeos = [];
+  const bMat = new THREE.Matrix4();
+  const bPos = new THREE.Vector3();
+  const bQuat = new THREE.Quaternion();
+  const bScale = new THREE.Vector3();
+  for (const [bx, bz, bsc] of backTreeSpots) {
+    const clone = backCrownGeo.clone();
+    bPos.set(bx, 2.2 * bsc, bz);
+    bScale.set(bsc, bsc, bsc);
+    bMat.compose(bPos, bQuat, bScale);
+    clone.applyMatrix4(bMat);
+    backGeos.push(clone);
+  }
+  const mergedBackTrees = mergeGeometries(backGeos, false);
+  for (const g of backGeos) g.dispose();
+  backCrownGeo.dispose();
+  if (mergedBackTrees) {
+    const backTreeMesh = new THREE.Mesh(mergedBackTrees, makeToonMaterial('#256643'));
+    backTreeMesh.raycast = () => {};
+    group.add(backTreeMesh);
   }
 
   // Sunlit wildflower & grass accents along meadow edges, merged per material (20 draw calls -> 5 merged meshes)
@@ -1181,11 +1640,50 @@ export function createVillageEnvironment() {
   tapMarker.raycast = () => {};
   group.add(tapMarker);
 
+  function updateLivingPlaza(elapsedSec, dt, { reducedMotion = false } = {}) {
+    if (reducedMotion) return;
+    waterTex.offset.x = (waterTex.offset.x + dt * 0.14) % 1;
+    waterTex.offset.y = (waterTex.offset.y + dt * 0.1) % 1;
+    crystal.rotation.y += dt * 0.65;
+    crystal.position.y = 2.15 + Math.sin(elapsedSec * 1.8) * 0.08;
+    crystalGlow.sprite.position.y = crystal.position.y;
+
+    for (let i = 0; i < fountainDroplets.length; i += 1) {
+      const drop = fountainDroplets[i];
+      if (!drop.visible) continue;
+      const s = sampleFountainSplash(i, fountainDroplets.length, elapsedSec);
+      drop.position.set(s.x, s.y, s.z);
+      drop.scale.setScalar(s.scale);
+    }
+
+    if (wildlife.group.visible) {
+      for (const b of wildlife.butterflies) {
+        const s = sampleButterflyOrbit(b.index, elapsedSec);
+        b.group.position.set(s.x, s.y, s.z);
+        b.group.rotation.y = s.rotY;
+        b.leftWing.rotation.y = s.wingAngle;
+        b.rightWing.rotation.y = -s.wingAngle;
+      }
+      for (const bird of wildlife.birds) {
+        const s = sampleBirdCircle(bird.index, elapsedSec);
+        bird.group.position.set(s.x, s.y, s.z);
+        bird.group.rotation.y = s.rotY;
+        bird.leftWing.rotation.z = s.wingAngle;
+        bird.rightWing.rotation.z = -s.wingAngle;
+      }
+    }
+  }
+
   return {
     group,
     ground,
     colliders,
     tapMarker,
     tapMarkerMat,
+    fountainDroplets,
+    wildlife,
+    bloomHalos,
+    extraTextures,
+    updateLivingPlaza,
   };
 }
