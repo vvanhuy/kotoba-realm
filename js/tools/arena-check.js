@@ -30,6 +30,7 @@ const TEXT = {
   overflowBad: '警告：偵測到水平溢出',
   stateMenu: '技能選單',
   stateFireball: '火球題目',
+  stateReorder: '重組題目',
 };
 
 const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
@@ -60,7 +61,8 @@ function parseParams() {
   const w = Math.max(320, Math.min(2560, Math.round(Number(params.get('w')) || 1280)));
   const h = Math.max(480, Math.min(1600, Math.round(Number(params.get('h')) || 800)));
   const embed = params.get('embed') === '1';
-  const mode = params.get('mode') === 'question' ? 'question' : 'menu';
+  const rawMode = String(params.get('mode') || 'menu').trim().toLowerCase();
+  const mode = rawMode === 'question' || rawMode === 'reorder' ? rawMode : 'menu';
   return { monster, w, h, embed, mode };
 }
 
@@ -124,12 +126,27 @@ async function runEmbedMode({ monster, mode }) {
     await new Promise((r) => setTimeout(r, 200));
     const firstSkillBtn = overlayRoot.querySelector('.battle-skill-btn[data-skill-index="0"]');
     if (firstSkillBtn) firstSkillBtn.click();
+  } else if (mode === 'reorder') {
+    await new Promise((r) => setTimeout(r, 200));
+    if (typeof window.__kr?.battle?.useSkill === 'function') {
+      window.__kr.battle.useSkill(4);
+    } else {
+      const orderSkillBtn = overlayRoot.querySelector('.battle-skill-btn[data-skill-index="3"]');
+      if (orderSkillBtn) orderSkillBtn.click();
+    }
   }
 
   window.__selectCheckMode = (nextMode) => {
     if (nextMode === 'question') {
       const btn = overlayRoot.querySelector('.battle-skill-btn[data-skill-index="0"]');
       if (btn) btn.click();
+    } else if (nextMode === 'reorder') {
+      if (typeof window.__kr?.battle?.useSkill === 'function') {
+        window.__kr.battle.useSkill(4);
+      } else {
+        const btn = overlayRoot.querySelector('.battle-skill-btn[data-skill-index="3"]');
+        if (btn) btn.click();
+      }
     }
   };
 
@@ -226,6 +243,7 @@ function renderHostMode(cfg) {
   for (const [mKey, label] of [
     ['menu', TEXT.stateMenu],
     ['question', TEXT.stateFireball],
+    ['reorder', TEXT.stateReorder],
   ]) {
     const link = el('a', `ac-btn${cfg.mode === mKey ? ' is-active' : ''}`, label);
     link.href = buildUrl({ ...cfg, mode: mKey });

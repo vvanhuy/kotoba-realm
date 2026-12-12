@@ -2178,9 +2178,14 @@ export function openBattle(monsterId, profile, options = {}) {
     feedbackRoot.textContent = '';
 
     // Collapse the resolved question & hints so the command box stays compact and never covers the hero.
+    const commandBox = container.querySelector('#kr-battle-command-box');
     const questionArea = container.querySelector('#kr-battle-question-area');
     const hintBox = container.querySelector('#kr-battle-hints');
-    if (questionArea) questionArea.hidden = true;
+    if (commandBox) commandBox.classList.remove('is-order-mode');
+    if (questionArea) {
+      questionArea.classList.remove('is-order-mode');
+      questionArea.hidden = true;
+    }
     if (hintBox) hintBox.hidden = true;
 
     const battleFinished = battleState.status === 'win' || battleState.status === 'lose';
@@ -2823,6 +2828,9 @@ export function openBattle(monsterId, profile, options = {}) {
     confirmRetreat = false;
     retreatArmedAt = 0;
 
+    const commandBox = container.querySelector('#kr-battle-command-box');
+    if (commandBox) commandBox.classList.remove('is-order-mode');
+    questionArea.classList.remove('is-order-mode');
     questionArea.hidden = false;
     if (dodgeArea) {
       dodgeArea.textContent = '';
@@ -2945,6 +2953,10 @@ export function openBattle(monsterId, profile, options = {}) {
     const retreatOk = container.querySelector('#kr-retreat-ok');
     if (!questionArea || !currentQuestion) return;
 
+    const commandBox = container.querySelector('#kr-battle-command-box');
+    const isOrder = currentQuestion.type === 'order';
+    if (commandBox) commandBox.classList.toggle('is-order-mode', isOrder);
+    questionArea.classList.toggle('is-order-mode', isOrder);
     questionArea.hidden = false;
     if (dodgeArea) {
       dodgeArea.textContent = '';
@@ -3186,21 +3198,21 @@ export function openBattle(monsterId, profile, options = {}) {
       questionArea.appendChild(grid);
     } else if (currentQuestion.type === 'order') {
       const orderHeader = el('div', 'dq-panel-header battle-order-header');
-      orderHeader.appendChild(
+      const titleWrap = el('div', 'dq-panel-title-wrap');
+      titleWrap.appendChild(
         el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillOrder} · ${TEXT.orderHeaderSub}」`),
       );
+      if (cardBox) {
+        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+      }
+      orderHeader.appendChild(titleWrap);
       const progressEl = el('span', 'battle-order-progress');
       progressEl.id = 'kr-order-progress';
       orderHeader.appendChild(progressEl);
       questionArea.appendChild(orderHeader);
 
       if (currentCard?.exampleZh) {
-        const promptBox = el('div', 'battle-prompt-box is-compact');
-        promptBox.appendChild(el('div', 'battle-prompt-zh', currentCard.exampleZh));
-        if (cardBox) {
-          promptBox.appendChild(el('div', 'battle-prompt-sub', `${TEXT.boxLabel} ${cardBox}`));
-        }
-        questionArea.appendChild(promptBox);
+        questionArea.appendChild(el('div', 'order-zh-line', currentCard.exampleZh));
       }
 
       const tray = el('div', 'order-answer-tray');
@@ -3213,12 +3225,11 @@ export function openBattle(monsterId, profile, options = {}) {
       bank.setAttribute('aria-label', TEXT.orderBankAria);
       questionArea.appendChild(bank);
 
-      questionArea.appendChild(el('div', 'order-key-hint', TEXT.orderKeyHint));
-
       const orderActions = el('div', 'battle-order-actions');
       const clearBtn = el('button', 'btn-ghost', TEXT.orderClear);
       clearBtn.type = 'button';
       clearBtn.id = 'kr-order-clear';
+      clearBtn.title = TEXT.orderKeyHint;
       const submitBtn = el('button', 'btn-primary', TEXT.orderSubmit);
       submitBtn.type = 'button';
       submitBtn.id = 'kr-order-submit';
