@@ -1056,3 +1056,77 @@ export function evaluateArenaCheck({
   };
 }
 
+/**
+ * Pure 10-second rolling-window FPS performance meter (no DOM/Three.js).
+ * Fires onReport every windowSec seconds and fires onLowFps once when avgFps < lowFpsThreshold.
+ */
+export function createPerfMeter({
+  label = 'scene',
+  windowSec = 10,
+  lowFpsThreshold = 50,
+  onReport = null,
+  onLowFps = null,
+} = {}) {
+  const safeWindow = Number.isFinite(windowSec) && windowSec > 0 ? windowSec : 10;
+  const safeThreshold = Number.isFinite(lowFpsThreshold) && lowFpsThreshold > 0 ? lowFpsThreshold : 50;
+  let currentLabel = String(label || 'scene');
+  let frames = 0;
+  let elapsed = 0;
+  let fallbackApplied = false;
+  let lastReport = null;
+
+  function reset(nextLabel = null) {
+    if (nextLabel !== null && nextLabel !== undefined) {
+      currentLabel = String(nextLabel);
+    }
+    frames = 0;
+    elapsed = 0;
+    fallbackApplied = false;
+  }
+
+  function sample(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return null;
+    frames += 1;
+    elapsed += dt;
+    if (elapsed + 1e-6 < safeWindow) return null;
+
+    const avgFps = Number((frames / elapsed).toFixed(1));
+    const isLowFps = avgFps < safeThreshold;
+    const report = {
+      label: currentLabel,
+      avgFps,
+      frames,
+      windowSec: Number(elapsed.toFixed(2)),
+      isLowFps,
+    };
+    lastReport = report;
+    frames = 0;
+    elapsed = 0;
+
+    if (typeof onReport === 'function') {
+      onReport(report);
+    }
+    if (isLowFps && !fallbackApplied) {
+      fallbackApplied = true;
+      if (typeof onLowFps === 'function') {
+        onLowFps(report);
+      }
+    }
+    return report;
+  }
+
+  return {
+    sample,
+    reset,
+    get label() {
+      return currentLabel;
+    },
+    get fallbackApplied() {
+      return fallbackApplied;
+    },
+    get lastReport() {
+      return lastReport;
+    },
+  };
+}
+

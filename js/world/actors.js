@@ -2,6 +2,7 @@
 // Uses Three.js r160 geometric primitives + MeshToonMaterial + inverted-hull black outlines (no shadows).
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const OUTLINE_COLOR = 0x101626;
 const TEXT = {
@@ -752,7 +753,7 @@ export function createVillageEnvironment() {
     colliders.push({ x: tx, z: tz, r: 1.05 * sc });
   }
 
-  // Sunlit wildflower & grass accents along meadow edges (non-blocking visual polish)
+  // Sunlit wildflower & grass accents along meadow edges, merged per material (20 draw calls -> 5 merged meshes)
   const flowerSpots = [
     [-8.2, -2.1, '#fef08a'],
     [-7.8, 5.4, '#f9a8d4'],
@@ -768,19 +769,49 @@ export function createVillageEnvironment() {
   const flowerGeo = new THREE.OctahedronGeometry(0.14, 0);
   const tuftGeo = new THREE.ConeGeometry(0.12, 0.3, 4);
   const tuftMat = makeToonMaterial('#47994b');
+  const tuftGeos = [];
+  const bloomGeosByColor = new Map();
+  const helperMatrix = new THREE.Matrix4();
+  const helperPos = new THREE.Vector3();
+  const helperQuat = new THREE.Quaternion();
+  const helperScale = new THREE.Vector3();
+
   for (const [fx, fz, col] of flowerSpots) {
-    const patch = new THREE.Group();
-    patch.position.set(fx, 0, fz);
-    const tuft = new THREE.Mesh(tuftGeo, tuftMat);
-    tuft.position.y = 0.14;
-    tuft.raycast = () => {};
-    const bloom = new THREE.Mesh(flowerGeo, makeToonMaterial(col));
-    bloom.position.set(0.12, 0.24, 0.08);
-    bloom.scale.set(1, 0.65, 1);
-    bloom.raycast = () => {};
-    patch.add(tuft, bloom);
-    group.add(patch);
+    const tClone = tuftGeo.clone();
+    helperPos.set(fx, 0.14, fz);
+    helperScale.set(1, 1, 1);
+    helperMatrix.compose(helperPos, helperQuat, helperScale);
+    tClone.applyMatrix4(helperMatrix);
+    tuftGeos.push(tClone);
+
+    if (!bloomGeosByColor.has(col)) bloomGeosByColor.set(col, []);
+    const bClone = flowerGeo.clone();
+    helperPos.set(fx + 0.12, 0.24, fz + 0.08);
+    helperScale.set(1, 0.65, 1);
+    helperMatrix.compose(helperPos, helperQuat, helperScale);
+    bClone.applyMatrix4(helperMatrix);
+    bloomGeosByColor.get(col).push(bClone);
   }
+
+  const mergedTufts = mergeGeometries(tuftGeos, false);
+  for (const g of tuftGeos) g.dispose();
+  if (mergedTufts) {
+    const tuftMesh = new THREE.Mesh(mergedTufts, tuftMat);
+    tuftMesh.raycast = () => {};
+    group.add(tuftMesh);
+  }
+
+  for (const [col, geos] of bloomGeosByColor.entries()) {
+    const mergedBlooms = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (mergedBlooms) {
+      const bloomMesh = new THREE.Mesh(mergedBlooms, makeToonMaterial(col));
+      bloomMesh.raycast = () => {};
+      group.add(bloomMesh);
+    }
+  }
+  flowerGeo.dispose();
+  tuftGeo.dispose();
 
   // Destination tap marker ring
   const tapMarkerMat = new THREE.MeshBasicMaterial({

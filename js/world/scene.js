@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { rankOf } from '../core/progression.js';
 import { toast } from '../core/ui.js';
+import { createPerfMeter } from '../three-d/arena-math.js';
 import {
   createBossGate,
   createMonsterSpawns,
@@ -431,6 +432,9 @@ function tick(rt, now) {
   }
 
   rt.renderer.render(rt.scene, rt.camera);
+  if (rt.perfMeter) {
+    rt.perfMeter.sample(dt);
+  }
 
   if (stillActive && !rt.paused && !rt.disposed) {
     scheduleFrame(rt);
@@ -516,6 +520,8 @@ export function initWorld(canvas, profile) {
     renderer,
     scene,
     camera,
+    fillLight: fill,
+    maxPixelRatio: 1.5,
     env,
     skyDome,
     clouds,
@@ -523,6 +529,7 @@ export function initWorld(canvas, profile) {
     ambientEnabled: !reducedMotion,
     ambientElapsed: 0,
     fpsProbe: reducedMotion ? null : { stage: 'before', frames: 0, elapsed: 0, beforeFps: 0, afterFps: 0 },
+    perfMeter: null,
     player,
     npcs,
     monsters,
@@ -588,13 +595,39 @@ export function initWorld(canvas, profile) {
     },
   });
 
+  rt.perfMeter = createPerfMeter({
+    label: 'village',
+    windowSec: 10,
+    lowFpsThreshold: 50,
+    onReport(report) {
+      const calls = rt.renderer.info?.render?.calls ?? 0;
+      const pr = rt.renderer.getPixelRatio();
+      console.log(
+        `perf ${report.label}: avgFps=${report.avgFps.toFixed(1)} window=${report.windowSec}s drawCalls=${calls} pixelRatio=${pr.toFixed(2)}`,
+      );
+    },
+    onLowFps(report) {
+      rt.maxPixelRatio = 1.0;
+      rt.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rt.maxPixelRatio));
+      if (rt.fillLight) rt.fillLight.visible = false;
+      if (rt.motes) {
+        rt.motes.activeCount = Math.floor(rt.motes.totalCount * 0.4);
+        rt.motes.geo.setDrawRange(0, rt.motes.activeCount);
+      }
+      if (rt.clouds) rt.clouds.group.visible = false;
+      console.log(
+        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> pixelRatio<=1.0, fillLight=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
+      );
+    },
+  });
+
   rt.onResize = () => {
     if (rt.disposed) return;
     const nextW = window.innerWidth || canvas.clientWidth || 800;
     const nextH = window.innerHeight || canvas.clientHeight || 600;
     rt.camera.aspect = nextW / nextH;
     rt.camera.updateProjectionMatrix();
-    rt.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    rt.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rt.maxPixelRatio));
     rt.renderer.setSize(nextW, nextH, false);
     if (!rt.paused) {
       rt.renderer.render(rt.scene, rt.camera);

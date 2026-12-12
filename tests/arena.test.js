@@ -24,6 +24,7 @@ import {
   sampleMonsterAnim,
   sampleProjectileArc,
   createMonsterAnimController,
+  createPerfMeter,
   createRenderPauseState,
 } from '../js/three-d/arena-math.js';
 
@@ -717,4 +718,52 @@ test('Task 4 portrait 375x812 camera pulls back and widens FOV so hero and all m
     assert.ok(b.minY >= 132, `${a.name} overlaps top mobile HUD (minY=${b.minY.toFixed(1)})`);
     assert.ok(b.maxY <= 500, `${a.name} overlaps bottom mobile command box (maxY=${b.maxY.toFixed(1)})`);
   }
+});
+
+test('Task 5 createPerfMeter averages 10s FPS windows and triggers low-FPS fallback below 50 FPS', () => {
+  const reports = [];
+  const lowTriggers = [];
+  const meter = createPerfMeter({
+    label: 'battle(boss1)',
+    windowSec: 10,
+    lowFpsThreshold: 50,
+    onReport: (r) => reports.push(r),
+    onLowFps: (r) => lowTriggers.push(r),
+  });
+
+  // Window 1: 600 frames at 1/60s = 10s -> 60 FPS (healthy, no fallback)
+  for (let i = 0; i < 600; i += 1) {
+    meter.sample(1 / 60);
+  }
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].label, 'battle(boss1)');
+  assert.ok(Math.abs(reports[0].avgFps - 60) < 0.2);
+  assert.equal(reports[0].isLowFps, false);
+  assert.equal(lowTriggers.length, 0);
+
+  // Window 2: 400 frames at 1/40s = 10s -> 40 FPS (< 50 -> triggers onLowFps once)
+  for (let i = 0; i < 400; i += 1) {
+    meter.sample(0.025);
+  }
+  assert.equal(reports.length, 2);
+  assert.ok(Math.abs(reports[1].avgFps - 40) < 0.2);
+  assert.equal(reports[1].isLowFps, true);
+  assert.equal(lowTriggers.length, 1);
+
+  // Window 3: still low FPS -> reports again, but onLowFps is idempotent (only fires once per reset)
+  for (let i = 0; i < 400; i += 1) {
+    meter.sample(0.025);
+  }
+  assert.equal(reports.length, 3);
+  assert.equal(lowTriggers.length, 1);
+
+  // Reset with new label clears counters cleanly
+  meter.reset('battle(slime)');
+  for (let i = 0; i < 500; i += 1) {
+    meter.sample(0.02);
+  }
+  assert.equal(reports.length, 4);
+  assert.equal(reports[3].label, 'battle(slime)');
+  assert.ok(Math.abs(reports[3].avgFps - 50) < 0.2);
+  assert.equal(reports[3].isLowFps, false);
 });

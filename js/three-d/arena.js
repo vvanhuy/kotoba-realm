@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { getMonster } from '../../data/monsters.js';
 import {
@@ -19,6 +20,7 @@ import {
   computeArenaCamera,
   computeSafeModelScale,
   createMonsterAnimController,
+  createPerfMeter,
   isArenaPropClear,
   ndcToContainerPx,
   resolveJobId,
@@ -186,7 +188,8 @@ function buildClearingEnvironment() {
     group.add(rock);
   }
 
-  // Task 6: Scatter low-poly grass tufts, wildflowers, and tiny pebbles across lower clearing
+  // Task 6 + Task 5 perf: Scatter low-poly grass tufts, wildflowers, and tiny pebbles,
+  // merged per material via BufferGeometryUtils.mergeGeometries (72 draw calls -> 8 merged meshes).
   const grassMatA = makeToonMaterial('#4c9a4d');
   const grassMatB = makeToonMaterial('#68b85a');
   const stemMat = makeToonMaterial('#3f8a45');
@@ -196,54 +199,95 @@ function buildClearingEnvironment() {
   const petalGeo = new THREE.OctahedronGeometry(0.055, 0);
   const pebbleGeo = new THREE.DodecahedronGeometry(1, 0);
 
+  const grassGeosA = [];
+  const grassGeosB = [];
+  const stemGeos = [];
+  const pebbleGeos = [];
+  const flowerGeosByColor = new Map();
+
+  const parentObj = new THREE.Object3D();
+  const childObj = new THREE.Object3D();
+  const combinedMat = new THREE.Matrix4();
+
+  const pushTransformed = (bucket, templateGeo) => {
+    parentObj.updateMatrix();
+    childObj.updateMatrix();
+    combinedMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    const cloned = templateGeo.clone();
+    cloned.applyMatrix4(combinedMat);
+    bucket.push(cloned);
+  };
+
   for (let i = 0; i < ARENA_GROUND_PROPS.length; i += 1) {
     const prop = ARENA_GROUND_PROPS[i];
     if (!isArenaPropClear(prop.x, prop.z)) continue;
 
     if (prop.kind === 'grass') {
-      const tuft = new THREE.Group();
-      tuft.position.set(prop.x, 0, prop.z);
-      tuft.rotation.y = prop.rot || 0;
+      parentObj.position.set(prop.x, 0, prop.z);
+      parentObj.rotation.set(0, prop.rot || 0, 0);
+      parentObj.scale.set(1, 1, 1);
       const sc = prop.scale || 1;
       for (let b = 0; b < 3; b += 1) {
-        const blade = new THREE.Mesh(grassBladeGeo, b === 1 ? grassMatB : grassMatA);
         const angle = (b / 3) * Math.PI * 2;
-        blade.position.set(Math.cos(angle) * 0.045 * sc, 0.1 * sc, Math.sin(angle) * 0.045 * sc);
-        blade.scale.set(sc, sc * (0.85 + b * 0.14), sc);
-        blade.rotation.z = (b - 1) * 0.24;
-        blade.rotation.x = 0.12;
-        tuft.add(blade);
+        childObj.position.set(Math.cos(angle) * 0.045 * sc, 0.1 * sc, Math.sin(angle) * 0.045 * sc);
+        childObj.scale.set(sc, sc * (0.85 + b * 0.14), sc);
+        childObj.rotation.set(0.12, 0, (b - 1) * 0.24);
+        pushTransformed(b === 1 ? grassGeosB : grassGeosA, grassBladeGeo);
       }
-      group.add(tuft);
     } else if (prop.kind === 'flower') {
-      const cluster = new THREE.Group();
-      cluster.position.set(prop.x, 0, prop.z);
-      cluster.rotation.y = prop.rot || 0;
+      parentObj.position.set(prop.x, 0, prop.z);
+      parentObj.rotation.set(0, prop.rot || 0, 0);
+      parentObj.scale.set(1, 1, 1);
       const sc = prop.scale || 1;
-      const flowerMat = makeToonMaterial(prop.color || '#fef08a');
+      const col = prop.color || '#fef08a';
+      if (!flowerGeosByColor.has(col)) flowerGeosByColor.set(col, []);
+      const bloomBucket = flowerGeosByColor.get(col);
       for (let f = 0; f < 2; f += 1) {
         const ox = f === 0 ? -0.05 : 0.06;
         const oz = f === 0 ? 0.03 : -0.04;
-        const stem = new THREE.Mesh(stemGeo, stemMat);
-        stem.position.set(ox * sc, 0.08 * sc, oz * sc);
-        stem.scale.setScalar(sc);
-        cluster.add(stem);
+        childObj.position.set(ox * sc, 0.08 * sc, oz * sc);
+        childObj.rotation.set(0, 0, 0);
+        childObj.scale.setScalar(sc);
+        pushTransformed(stemGeos, stemGeo);
 
-        const bloom = new THREE.Mesh(petalGeo, flowerMat);
-        bloom.position.set(ox * sc, 0.17 * sc, oz * sc);
-        bloom.scale.set(sc * 1.15, sc * 0.65, sc * 1.15);
-        cluster.add(bloom);
+        childObj.position.set(ox * sc, 0.17 * sc, oz * sc);
+        childObj.rotation.set(0, 0, 0);
+        childObj.scale.set(sc * 1.15, sc * 0.65, sc * 1.15);
+        pushTransformed(bloomBucket, petalGeo);
       }
-      group.add(cluster);
     } else if (prop.kind === 'pebble') {
-      const pebble = new THREE.Mesh(pebbleGeo, pebbleMat);
       const sc = Math.min(0.14, prop.scale || 0.12);
-      pebble.position.set(prop.x, sc * 0.38, prop.z);
-      pebble.scale.set(sc * 1.25, sc * 0.55, sc);
-      pebble.rotation.y = prop.rot || 0;
-      group.add(pebble);
+      parentObj.position.set(prop.x, sc * 0.38, prop.z);
+      parentObj.rotation.set(0, prop.rot || 0, 0);
+      parentObj.scale.set(sc * 1.25, sc * 0.55, sc);
+      childObj.position.set(0, 0, 0);
+      childObj.rotation.set(0, 0, 0);
+      childObj.scale.set(1, 1, 1);
+      pushTransformed(pebbleGeos, pebbleGeo);
     }
   }
+
+  const addMerged = (geos, mat) => {
+    if (geos.length === 0) return;
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (merged) {
+      group.add(new THREE.Mesh(merged, mat));
+    }
+  };
+
+  addMerged(grassGeosA, grassMatA);
+  addMerged(grassGeosB, grassMatB);
+  addMerged(stemGeos, stemMat);
+  for (const [col, geos] of flowerGeosByColor.entries()) {
+    addMerged(geos, makeToonMaterial(col));
+  }
+  addMerged(pebbleGeos, pebbleMat);
+
+  grassBladeGeo.dispose();
+  stemGeo.dispose();
+  petalGeo.dispose();
+  pebbleGeo.dispose();
 
   return group;
 }
@@ -1166,13 +1210,37 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   camera.position.copy(baseCamPos);
   camera.lookAt(baseCamTarget);
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  let maxPixelRatio = 1.5;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
   renderer.setSize(initialW, initialH, false);
 
-  addArenaLights(scene);
+  const arenaLights = addArenaLights(scene);
   const skyDome = buildSkyDome();
   const environment = buildClearingEnvironment();
   scene.add(skyDome, environment);
+
+  const perfMeter = createPerfMeter({
+    label: 'battle',
+    windowSec: 10,
+    lowFpsThreshold: 50,
+    onReport(report) {
+      const calls = renderer.info?.render?.calls ?? 0;
+      const pr = renderer.getPixelRatio();
+      console.log(
+        `perf ${report.label}: avgFps=${report.avgFps.toFixed(1)} window=${report.windowSec}s drawCalls=${calls} pixelRatio=${pr.toFixed(2)}`,
+      );
+    },
+    onLowFps(report) {
+      maxPixelRatio = 1.0;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+      if (arenaLights.fill) {
+        arenaLights.fill.visible = false;
+      }
+      console.log(
+        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> pixelRatio<=1.0, fillLight=off`,
+      );
+    },
+  });
 
   // Hero anchor on the left facing right
   const heroAnchor = new THREE.Group();
@@ -1342,6 +1410,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   function setMonster(monsterId) {
     if (disposed) return;
     clearActiveMonster();
+    perfMeter.reset(`battle(${monsterId})`);
     monsterAnimCtrl.setMonsterId(monsterId);
     const built = buildMonsterVisual(monsterId);
     activeMonster = { id: monsterId, ...built };
@@ -1843,7 +1912,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
       camera.lookAt(baseCamTarget);
     }
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(w, h, false);
   }
 
@@ -1905,6 +1974,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
     }
 
     renderer.render(scene, camera);
+    perfMeter.sample(rawDelta);
   }
 
   // Render first frame synchronously so stage never flashes empty
