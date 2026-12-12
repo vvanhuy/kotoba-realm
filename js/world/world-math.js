@@ -1,4 +1,4 @@
-// Pure math helpers for the 3D Starting Village (camera follow/zoom, ambient wildlife, NPC patrol).
+﻿// Pure math helpers for the 3D Starting Village (camera follow/zoom, ambient wildlife, NPC patrol).
 // Zero DOM or Three.js imports so Node tests run directly.
 
 const DEG2RAD = Math.PI / 180;
@@ -122,8 +122,8 @@ export const DAILY_GATE_CONFIG = Object.freeze({
   scale: 0.6,
   rotY: 0.22,
   bloomScale: 1.65,
-  labelOffsetY: 2.55,
-  labelScale: Object.freeze({ x: 2.2, y: 0.46 }),
+  labelOffsetY: 3.4, // above the gate and clear of the Guild Counter nameplate on screen
+  labelScale: Object.freeze({ x: 2.8, y: 0.62 }), // same readable size as the other nameplates
 });
 
 export function sampleFountainSplash(index = 0, total = 18, elapsedSec = 0) {
@@ -404,4 +404,39 @@ export function estimateVillageDrawCalls({
     budget: DRAW_CALL_BUDGET,
     withinBudget: totalDrawCalls < DRAW_CALL_BUDGET,
   };
+}
+
+/**
+ * Project a camera-facing label (billboard) into normalised screen space for a given hero position.
+ * Returns { cx, cy, hw, hh } in NDC (x/y in [-1,1]); used to keep world labels from overlapping.
+ */
+export function projectBillboardRect(center, size, heroPos, { aspect = 16 / 9, zoom = 1 } = {}) {
+  const pose = computeVillageCameraPose({ playerPos: heroPos, zoom, aspect });
+  const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const cross = (a, b) => ({
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  });
+  const norm = (a) => {
+    const l = Math.hypot(a.x, a.y, a.z) || 1;
+    return { x: a.x / l, y: a.y / l, z: a.z / l };
+  };
+  const f = norm(sub(pose.lookAt, pose.position));
+  const right = norm(cross(f, { x: 0, y: 1, z: 0 }));
+  const up = cross(right, f);
+  const v = sub(center, pose.position);
+  const zc = Math.max(0.05, dot(v, f));
+  const tanH = Math.tan((pose.fov * 0.5) * DEG2RAD);
+  return {
+    cx: dot(v, right) / (zc * tanH * aspect),
+    cy: dot(v, up) / (zc * tanH),
+    hw: size.x / 2 / (zc * tanH * aspect),
+    hh: size.y / 2 / (zc * tanH),
+  };
+}
+
+export function labelRectsOverlap(a, b, pad = 0) {
+  return Math.abs(a.cx - b.cx) < a.hw + b.hw + pad && Math.abs(a.cy - b.cy) < a.hh + b.hh + pad;
 }

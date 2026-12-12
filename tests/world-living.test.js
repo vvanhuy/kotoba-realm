@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAILY_GATE_CONFIG,
@@ -6,6 +6,8 @@ import {
   sampleButterflyOrbit,
   sampleFountainSplash,
   sampleVillageSlimeHop,
+  labelRectsOverlap,
+  projectBillboardRect,
 } from '../js/world/world-math.js';
 
 test('sampleFountainSplash produces parabolic water droplets rising from spout and landing in basin', () => {
@@ -62,6 +64,33 @@ test('DAILY_GATE_CONFIG shrinks gate to ~60% and places it at rear plaza edge be
   const distBoss = Math.hypot(DAILY_GATE_CONFIG.position.x - 0, DAILY_GATE_CONFIG.position.z - -13.2);
   assert.ok(distGuild >= 3.5, `Daily Gate too close to Guild Hall (${distGuild.toFixed(2)}m)`);
   assert.ok(distBoss >= 4.0, `Daily Gate too close to Boss Gate (${distBoss.toFixed(2)}m)`);
-  // Compact nameplate keeps plaza uncluttered
-  assert.ok(DAILY_GATE_CONFIG.labelScale.x <= 2.5 && DAILY_GATE_CONFIG.labelOffsetY <= 3.0);
+  // Readable nameplate (same width as the other plates), still reasonably close to the gate
+  assert.ok(DAILY_GATE_CONFIG.labelScale.x >= 2.6 && DAILY_GATE_CONFIG.labelOffsetY <= 3.6);
+});
+
+test('Daily Dungeon label never overlaps the Guild Counter label on screen (landscape + portrait)', () => {
+  const recv = { x: -3.6, y: 2.18, z: -4.4 };
+  const recvSize = { x: 2.8, y: 0.62 };
+  const gate = {
+    x: DAILY_GATE_CONFIG.position.x,
+    y: DAILY_GATE_CONFIG.labelOffsetY,
+    z: DAILY_GATE_CONFIG.position.z,
+  };
+  for (let x = -10; x <= 10; x += 2) {
+    for (let z = -8; z <= 9; z += 1) {
+      for (const aspect of [1.6, 375 / 812]) {
+        const hero = { x, y: 0, z };
+        const a = projectBillboardRect(recv, recvSize, hero, { aspect });
+        const b = projectBillboardRect(gate, DAILY_GATE_CONFIG.labelScale, hero, { aspect });
+        assert.equal(labelRectsOverlap(a, b, 0.04), false, `overlap with hero at (${x},${z}) aspect ${aspect}`);
+      }
+    }
+  }
+});
+
+test('village slime labels stay inside the landscape frame at spawn', () => {
+  for (const p of [{ x: -4.4, z: 1.6 }, { x: 4.4, z: 2.0 }]) {
+    const r = projectBillboardRect({ x: p.x, y: 1.2, z: p.z }, { x: 2.8, y: 0.62 }, { x: 0, y: 0, z: 3.6 }, { aspect: 1.6 });
+    assert.ok(Math.abs(r.cx) + r.hw <= 0.95, `label edge ${Math.abs(r.cx) + r.hw}`);
+  }
 });

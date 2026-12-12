@@ -1392,7 +1392,7 @@ export function createMonsterSpawns() {
       monsterId: 'slime',
       color: '#2ec4b6',
       letter: 'A',
-      position: new THREE.Vector3(-4.8, 0, 1.6),
+      position: new THREE.Vector3(-4.4, 0, 1.6),
       minRank: 'F',
     },
     {
@@ -1400,7 +1400,7 @@ export function createMonsterSpawns() {
       monsterId: 'slime',
       color: '#2ec4b6',
       letter: 'E',
-      position: new THREE.Vector3(4.6, 0, 2.0),
+      position: new THREE.Vector3(4.4, 0, 2.0),
       minRank: 'F',
     },
     {
