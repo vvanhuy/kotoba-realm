@@ -50,8 +50,8 @@
 .kr-dq-panel::after {
   content: '';
   position: absolute;
-  inset: -1.5px;
-  border-radius: var(--panel-radius);
+  inset: 0;
+  border-radius: calc(var(--panel-radius) - 1px);
   pointer-events: none;
   z-index: 1;
   background:

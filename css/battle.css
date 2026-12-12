@@ -2166,8 +2166,7 @@
   bottom: 16px;
   width: clamp(300px, 42%, 520px);
   max-width: calc(100% - 332px);
-  max-height: calc(100% - 96px);
-  overflow-y: auto;
+  overflow: visible;
   z-index: 13;
 }
 
@@ -2367,7 +2366,7 @@
     width: auto;
     min-width: 0;
     max-width: none;
-    max-height: 54vh;
+    overflow: visible;
     padding: 10px 10px 8px;
   }
 
