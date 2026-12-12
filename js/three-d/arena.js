@@ -433,7 +433,7 @@ function makeBladeRuneTexture() {
   return tex;
 }
 
-function buildHeroWeapon(jobInput, forwardSign = 1) {
+export function buildHeroWeapon(jobInput, forwardSign = 1) {
   const job = resolveJobId(jobInput);
   const grip = getWeaponGrip(job, forwardSign);
   const group = new THREE.Group();

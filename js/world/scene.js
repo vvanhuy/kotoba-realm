@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { t } from '../core/i18n.js';
 import { rankOf } from '../core/progression.js';
 import { toast } from '../core/ui.js';
+import { buildHeroWeapon, getPreloadedHeroVrm, preloadHeroVrm } from '../three-d/arena.js';
 import { createPerfMeter } from '../three-d/arena-math.js';
 import {
   createBossGate,
@@ -348,6 +349,12 @@ function tick(rt, now) {
     }
   }
 
+  // Update procedural VRM idle breathing / walk stride & weapon floating
+  rt.player.update?.(dt, {
+    moving: Boolean(rt.moveTarget),
+    reducedMotion: !rt.ambientEnabled,
+  });
+
   // Camera follow settle check
   const desiredCam = rt.player.group.position.clone().add(CAMERA_OFFSET);
   if (rt.camera.position.distanceTo(desiredCam) > 0.03) {
@@ -497,10 +504,25 @@ export function initWorld(canvas, profile) {
   const env = createVillageEnvironment();
   scene.add(env.group);
 
-  const player = createPlayerActor(profile);
+  const player = createPlayerActor(profile, { buildWeaponFn: buildHeroWeapon });
   player.group.position.set(0, 0, 3.6);
   player.group.rotation.y = Math.PI;
   scene.add(player.group);
+
+  // Mount preloaded hero.vrm immediately if ready, or hot-swap once preload finishes (fallback: chibi stays visible)
+  const cachedHeroVrm = getPreloadedHeroVrm();
+  if (cachedHeroVrm) {
+    player.attachVrm(cachedHeroVrm, profile?.job);
+  } else {
+    preloadHeroVrm().then((loadedVrm) => {
+      if (!loadedVrm || !runtime || runtime.disposed || runtime !== rt) return;
+      if (!rt.paused) {
+        rt.player.attachVrm(loadedVrm, rt.profileJob);
+        rt.renderer.render(rt.scene, rt.camera);
+        if (rt.ambientEnabled) scheduleFrame(rt);
+      }
+    });
+  }
 
   const npcs = createVillageNpcs();
   for (const npc of npcs) {
@@ -539,6 +561,7 @@ export function initWorld(canvas, profile) {
     fpsProbe: reducedMotion ? null : { stage: 'before', frames: 0, elapsed: 0, beforeFps: 0, afterFps: 0 },
     perfMeter: null,
     player,
+    profileJob: profile?.job || 'swordsman',
     npcs,
     monsters,
     bossGate,
@@ -692,6 +715,7 @@ export function resumeWorld() {
   const rt = runtime;
   clearResumeInputTimer(rt);
   rt.paused = false;
+  rt.player.ensureVrmAttached?.(getPreloadedHeroVrm());
   rt.input?.setEnabled(false);
   rt.renderer.render(rt.scene, rt.camera);
   if (rt.ambientEnabled) {
@@ -712,6 +736,7 @@ export function isWorldPaused() {
 
 export function updateWorldProfile(profile) {
   if (!runtime || runtime.disposed) return;
+  if (profile?.job) runtime.profileJob = profile.job;
   runtime.player.updateAppearance(profile);
   applyRankVisibility(runtime, profile);
   if (!runtime.paused) {
@@ -779,6 +804,7 @@ export function disposeWorld() {
   rt.disposed = true;
   clearResumeInputTimer(rt);
   cancelScheduledFrame(rt);
+  rt.player?.detachVrm?.();
   rt.input?.dispose();
   if (rt.onResize) {
     window.removeEventListener('resize', rt.onResize);

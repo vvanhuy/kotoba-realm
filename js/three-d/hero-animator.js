@@ -76,6 +76,18 @@ export const POSE = {
     blinkDurationSec: 0.15,
   },
 
+  // Procedural village walking stride
+  walk: {
+    cycleRadPerSec: 8.4,
+    legSwingX: 0.56,
+    kneeBendX: 0.68,
+    armSwingX: 0.42,
+    hipsBobY: 0.045,
+    spineLeanX: 0.07,
+    chestTwistY: 0.085,
+    blendRate: 9.0,
+  },
+
   // Spell cast: lean forward, right arm thrust forward, lunge +0.6, brief angry
   cast: {
     durationSec: 0.7,
@@ -410,6 +422,38 @@ export function sampleIdlePose(elapsedSec = 0) {
   pose.bones.leftLowerArm.z = -r.lowerArmZ;
   pose.bones.rightLowerArm.y = r.lowerArmY;
   pose.bones.rightLowerArm.z = r.lowerArmZ;
+
+  return pose;
+}
+
+/**
+ * Pure procedural walking pose in VRM 1.0 normalized bone space (+Z forward, +Y up, +X left).
+ */
+export function sampleWalkPose(walkPhaseRad = 0, { speed = 1 } = {}) {
+  const pose = sampleIdlePose(0);
+  const s = clamp01(speed);
+  if (s <= 0) return pose;
+
+  const w = POSE.walk;
+  const sinP = Math.sin(walkPhaseRad);
+  const cosP = Math.cos(walkPhaseRad);
+
+  pose.hipsPos.y = Math.abs(cosP) * w.hipsBobY * s;
+  pose.bones.spine.x = w.spineLeanX * s;
+  pose.bones.chest.y = sinP * w.chestTwistY * s;
+  pose.bones.head.y = -sinP * w.chestTwistY * 0.45 * s;
+
+  // Opposite leg stride (-X lifts thigh forward, +X bends shin backward)
+  pose.bones.leftUpperLeg.x = -sinP * w.legSwingX * s;
+  pose.bones.rightUpperLeg.x = sinP * w.legSwingX * s;
+  pose.bones.leftLowerLeg.x = Math.max(0, sinP) * w.kneeBendX * s;
+  pose.bones.rightLowerLeg.x = Math.max(0, -sinP) * w.kneeBendX * s;
+
+  // Counter-swinging arms while preserving relaxed arm drop
+  pose.bones.leftUpperArm.x = POSE.rest.upperArmX + sinP * w.armSwingX * s;
+  pose.bones.rightUpperArm.x = POSE.rest.upperArmX - sinP * w.armSwingX * s;
+  pose.bones.leftLowerArm.y = -(POSE.rest.lowerArmY + Math.max(0, sinP) * 0.25 * s);
+  pose.bones.rightLowerArm.y = POSE.rest.lowerArmY + Math.max(0, -sinP) * 0.25 * s;
 
   return pose;
 }
@@ -774,6 +818,10 @@ export function createHeroAnimator(vrm, options = {}) {
     : vec3(0, 0, 0);
 
   let idleElapsed = 0;
+  let walkPhase = 0;
+  let moving = false;
+  let moveSpeed = 1;
+  let moveBlend = 0;
   let blinkCountdown = nextBlinkDelay(rng);
   let blinkElapsed = -1;
 
@@ -892,6 +940,11 @@ export function createHeroAnimator(vrm, options = {}) {
     });
   }
 
+  function setMoving(nextMoving, speed = 1) {
+    moving = Boolean(nextMoving);
+    moveSpeed = clamp01(Number.isFinite(speed) ? speed : 1);
+  }
+
   function update(delta) {
     if (!Number.isFinite(delta) || delta < 0) return;
 
@@ -905,8 +958,23 @@ export function createHeroAnimator(vrm, options = {}) {
         applyPose(held.pose, held.expressions, blinkWeight);
         return;
       }
-      lastPose = idlePose;
-      applyPose(idlePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
+
+      const targetBlend = moving ? moveSpeed : 0;
+      const step = Math.min(1, delta * POSE.walk.blendRate);
+      moveBlend = lerp(moveBlend, targetBlend, step);
+      if (moveBlend < 0.004 && !moving) {
+        moveBlend = 0;
+      }
+
+      let basePose = idlePose;
+      if (moveBlend > 0) {
+        walkPhase += delta * POSE.walk.cycleRadPerSec * Math.max(0.5, moveSpeed);
+        const walkPose = sampleWalkPose(walkPhase, { speed: 1 });
+        basePose = lerpPose(idlePose, walkPose, moveBlend);
+      }
+
+      lastPose = basePose;
+      applyPose(basePose, { angry: 0, sad: 0, happy: 0 }, blinkWeight);
       return;
     }
 
@@ -955,6 +1023,10 @@ export function createHeroAnimator(vrm, options = {}) {
   return {
     play,
     update,
+    setMoving,
+    get isMoving() {
+      return moving;
+    },
     get current() {
       if (active) return active.name;
       if (held) return held.name;

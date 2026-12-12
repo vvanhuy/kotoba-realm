@@ -4,6 +4,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { monsterName, t } from '../core/i18n.js';
+import {
+  getHandGripFingerPose,
+  resolveWeaponId,
+  sampleBookPageFlip,
+  sampleFloatingBookOffset,
+} from '../three-d/arena-math.js';
+import { createHeroAnimator } from '../three-d/hero-animator.js';
 import { WORLD_SIGNS } from './world-english.js';
 
 const OUTLINE_COLOR = 0x101626;
@@ -274,13 +281,19 @@ function buildChibiHumanoid({ hairColor, outfitColor, accentColor = '#f5b942', j
   };
 }
 
-export function createPlayerActor(profile) {
+export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
+  const root = new THREE.Group();
   const rig = buildChibiHumanoid({
     hairColor: profile?.hair || '#262b38',
     outfitColor: profile?.outfit || '#254a8a',
     accentColor: '#f5b942',
     job: profile?.job || 'swordsman',
   });
+  root.add(rig.root);
+
+  const vrmHost = new THREE.Group();
+  vrmHost.name = 'kr-village-hero-vrm-host';
+  root.add(vrmHost);
 
   // Ground indicator ring beneath player
   const ring = new THREE.Mesh(
@@ -295,16 +308,188 @@ export function createPlayerActor(profile) {
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   ring.raycast = () => {};
-  rig.root.add(ring);
+  root.add(ring);
+
+  let activeJob = profile?.job || 'swordsman';
+  let activeVrm = null;
+  let vrmAnimator = null;
+  let attachedWeapon = null;
+  let weaponElapsed = 0;
+
+  function disposeVillageWeapon() {
+    if (!attachedWeapon) return;
+    if (attachedWeapon.parentNode && attachedWeapon.group.parent === attachedWeapon.parentNode) {
+      attachedWeapon.parentNode.remove(attachedWeapon.group);
+    }
+    attachedWeapon.group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m?.dispose?.();
+      }
+    });
+    for (const tex of attachedWeapon.extraTextures || []) {
+      tex?.dispose?.();
+    }
+    attachedWeapon = null;
+  }
+
+  function applyFingerGrip() {
+    if (!activeVrm?.humanoid || !attachedWeapon?.fingerPose) return;
+    for (const [boneName, rot] of Object.entries(attachedWeapon.fingerPose)) {
+      const node = activeVrm.humanoid.getNormalizedBoneNode?.(boneName);
+      if (node && node.rotation) {
+        node.rotation.set(rot.x, rot.y, rot.z);
+      }
+    }
+  }
+
+  function mountWeaponForVrm(vrm, job) {
+    disposeVillageWeapon();
+    if (!vrm || typeof buildWeaponFn !== 'function') return;
+    const forwardSign = vrm.meta?.metaVersion === '0' ? -1 : 1;
+    const built = buildWeaponFn(job, forwardSign);
+    const { grip } = built;
+    let parentNode = null;
+    if (grip.attachTarget === 'heroAnchor') {
+      parentNode = vrmHost;
+    } else if (vrm.humanoid) {
+      parentNode =
+        vrm.humanoid.getNormalizedBoneNode?.(grip.attachTarget) ||
+        vrm.humanoid.getRawBoneNode?.(grip.attachTarget) ||
+        null;
+    }
+    if (!parentNode) return;
+    parentNode.add(built.group);
+    const fingerPose = grip.gripHand ? getHandGripFingerPose(grip.gripHand, forwardSign) : null;
+    attachedWeapon = {
+      ...built,
+      parentNode,
+      fingerPose,
+      basePos: { ...grip.position },
+      baseRot: { ...grip.rotation },
+      weaponId: resolveWeaponId(job),
+    };
+  }
+
+  function attachVrm(vrm, jobOverride = null) {
+    if (!vrm || !vrm.scene) {
+      rig.root.visible = true;
+      return false;
+    }
+    if (jobOverride) activeJob = jobOverride;
+    if (vrm.scene.parent && vrm.scene.parent !== vrmHost) {
+      vrm.scene.parent.remove(vrm.scene);
+    }
+    vrm.scene.position.set(0, 0, 0);
+    vrm.scene.rotation.set(0, 0, 0);
+    if (vrm.scene.parent !== vrmHost) {
+      vrmHost.add(vrm.scene);
+    }
+    activeVrm = vrm;
+    vrmAnimator = createHeroAnimator(vrm);
+    mountWeaponForVrm(vrm, activeJob);
+    vrmAnimator.update(0);
+    applyFingerGrip();
+    vrm.update?.(0);
+    rig.root.visible = false;
+    return true;
+  }
+
+  function ensureVrmAttached(vrm) {
+    const candidate = vrm || activeVrm;
+    if (!candidate || !candidate.scene) {
+      rig.root.visible = true;
+      return false;
+    }
+    if (candidate.scene.parent !== vrmHost || !vrmAnimator) {
+      return attachVrm(candidate, activeJob);
+    }
+    if (!attachedWeapon || attachedWeapon.weaponId !== resolveWeaponId(activeJob)) {
+      mountWeaponForVrm(candidate, activeJob);
+    }
+    rig.root.visible = false;
+    return true;
+  }
+
+  function detachVrm() {
+    disposeVillageWeapon();
+    if (activeVrm?.scene && activeVrm.scene.parent === vrmHost) {
+      vrmHost.remove(activeVrm.scene);
+    }
+    activeVrm = null;
+    vrmAnimator = null;
+    rig.root.visible = true;
+  }
 
   return {
-    group: rig.root,
+    group: root,
+    vrmHost,
+    attachVrm,
+    ensureVrmAttached,
+    detachVrm,
+    hasVrm() {
+      return Boolean(activeVrm && activeVrm.scene && activeVrm.scene.parent === vrmHost);
+    },
     updateAppearance(nextProfile) {
       if (nextProfile?.hair) rig.hairMat.color.set(nextProfile.hair);
       if (nextProfile?.outfit) rig.outfitMat.color.set(nextProfile.outfit);
-      if (nextProfile?.job) rig.setJobProp(nextProfile.job);
+      if (nextProfile?.job) {
+        const nextJob = nextProfile.job;
+        rig.setJobProp(nextJob);
+        if (nextJob !== activeJob) {
+          activeJob = nextJob;
+          if (activeVrm && activeVrm.scene?.parent === vrmHost) {
+            mountWeaponForVrm(activeVrm, activeJob);
+          }
+        }
+      }
+    },
+    update(dt, { moving = false, reducedMotion = false } = {}) {
+      if (!activeVrm || !vrmAnimator || activeVrm.scene.parent !== vrmHost) return;
+      vrmAnimator.setMoving(Boolean(moving));
+      vrmAnimator.update(dt);
+      applyFingerGrip();
+      activeVrm.update?.(dt);
+
+      if (attachedWeapon) {
+        weaponElapsed += dt;
+        const wId = attachedWeapon.grip?.weaponId;
+        if (wId === 'book' && attachedWeapon.basePos && attachedWeapon.baseRot) {
+          const off = sampleFloatingBookOffset(weaponElapsed, { reducedMotion });
+          attachedWeapon.group.position.set(
+            attachedWeapon.basePos.x + off.dx,
+            attachedWeapon.basePos.y + off.dy,
+            attachedWeapon.basePos.z + off.dz,
+          );
+          attachedWeapon.group.rotation.set(
+            attachedWeapon.baseRot.x,
+            attachedWeapon.baseRot.y + off.dRotY,
+            attachedWeapon.baseRot.z + off.dRotZ,
+          );
+          if (Array.isArray(attachedWeapon.flipPages)) {
+            attachedWeapon.flipPages.forEach((pivot, idx) => {
+              const ang = sampleBookPageFlip(weaponElapsed + idx * 0.16, {
+                casting: false,
+                reducedMotion,
+              });
+              pivot.rotation.y = -0.35 - Math.abs(ang);
+            });
+          }
+        }
+        if (wId === 'bow' && attachedWeapon.nockedArrow) {
+          attachedWeapon.nockedArrow.visible = false;
+        }
+        if (attachedWeapon.animatedPart && !reducedMotion) {
+          attachedWeapon.animatedPart.rotation.y += dt * 2.2;
+        }
+      }
     },
     animateWalk(phase, moving) {
+      if (vrmAnimator && activeVrm && activeVrm.scene.parent === vrmHost) {
+        vrmAnimator.setMoving(Boolean(moving));
+        return;
+      }
       if (!moving) {
         rig.leftLegPivot.rotation.x = 0;
         rig.rightLegPivot.rotation.x = 0;
