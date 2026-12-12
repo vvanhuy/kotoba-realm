@@ -9,6 +9,12 @@ import {
   buildDailyDungeonPool,
   canClaimDailyReward,
 } from './battle/daily-dungeon.js';
+import {
+  computeAnalyticsSummary,
+  loadAnalytics,
+  recordVisitAndSession,
+  recordVisitDay,
+} from './core/analytics.js';
 import { audio } from './core/audio.js';
 import { loadCards } from './core/data.js';
 import { formatRank, getLang, initLang, setLang, t } from './core/i18n.js';
@@ -21,7 +27,7 @@ import {
   saveProfile,
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
-import { getAttempts, getCardStats } from './core/storage.js';
+import { getAttempts, getCardStats, recordAttempt } from './core/storage.js';
 import { speak } from './core/tts.js';
 import { esc, toast } from './core/ui.js';
 import { getZoneById } from './core/zones.js';
@@ -65,7 +71,23 @@ let unsubscribeSignHover = null;
 let unsubscribeAi = null;
 let activeDialogueTimer = null;
 let signTooltipTimer = null;
+const sessionStartedAt = Date.now();
+let analyticsFlushed = false;
 const battleRenderPause = createRenderPauseState({ pauseWorld, resumeWorld });
+
+function isDebugMode() {
+  try {
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function flushAnalyticsSession() {
+  if (analyticsFlushed) return;
+  analyticsFlushed = true;
+  recordVisitAndSession({ startedAtMs: sessionStartedAt, endedAtMs: Date.now() });
+}
 
 function jobNameOf(jobId) {
   const found = JOBS.find((item) => item.id === jobId || item.name === jobId);
@@ -462,6 +484,7 @@ function openQuickSettings() {
         </div>
 
         <div class="quick-modal-actions">
+          ${isDebugMode() ? `<button type="button" class="btn-secondary" id="kr-quick-analytics">${esc(t('analytics.btn'))}</button>` : ''}
           <button type="button" class="btn-secondary" id="kr-quick-export">${esc(t('settings.exportBtn'))}</button>
           <button type="button" class="btn-ghost" id="kr-quick-title">${esc(t('settings.backToTitle'))}</button>
           <button type="button" class="btn-primary" id="kr-quick-close">${esc(t('common.close'))}</button>
@@ -510,6 +533,10 @@ function openQuickSettings() {
     audio.sfx('click');
   });
 
+  overlayRoot.querySelector('#kr-quick-analytics')?.addEventListener('click', () => {
+    audio.sfx('click');
+    openDebugAnalyticsModal();
+  });
   overlayRoot.querySelector('#kr-quick-export')?.addEventListener('click', () => {
     audio.sfx('click');
     downloadSave(currentProfile);
@@ -523,6 +550,58 @@ function openQuickSettings() {
   overlayRoot.querySelector('#kr-quick-close')?.addEventListener('click', () => {
     audio.sfx('click');
     closeModal();
+  });
+}
+
+function openDebugAnalyticsModal() {
+  if (!overlayRoot) return;
+  pauseWorld();
+  const active = currentProfile || getActive();
+  const attempts = active ? getAttempts(active.id) : [];
+  const summary = computeAnalyticsSummary(loadAnalytics(), attempts);
+  const recentDaysStr = summary.visitDays.slice(-7).join(', ') || '—';
+
+  overlayRoot.hidden = false;
+  overlayRoot.innerHTML = `
+    <div class="quick-modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(t('analytics.title'))}">
+      <section class="card quick-modal-card kr-dq-panel">
+        <h2 class="section-title">📊 ${esc(t('analytics.title'))}</h2>
+        <p class="muted" style="font-size:0.84rem;margin:0 0 12px;">${esc(t('analytics.privacyNote'))}</p>
+        <div class="stats-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;">
+          <div class="card" style="padding:10px;">
+            <div class="muted" style="font-size:0.78rem;">${esc(t('analytics.returnDays'))}</div>
+            <div style="font-size:1.15rem;font-weight:800;">${summary.returnDays}</div>
+          </div>
+          <div class="card" style="padding:10px;">
+            <div class="muted" style="font-size:0.78rem;">${esc(t('analytics.sessions'))}</div>
+            <div style="font-size:1.15rem;font-weight:800;">${summary.totalSessions}</div>
+          </div>
+          <div class="card" style="padding:10px;">
+            <div class="muted" style="font-size:0.78rem;">${esc(t('analytics.avgSession'))}</div>
+            <div style="font-size:1.15rem;font-weight:800;">${summary.avgSessionSec} ${esc(t('analytics.secUnit'))}</div>
+          </div>
+          <div class="card" style="padding:10px;">
+            <div class="muted" style="font-size:0.78rem;">${esc(t('analytics.overallAcc'))}</div>
+            <div style="font-size:1.15rem;font-weight:800;">${summary.overallAccuracy}% (${summary.correctQuestions}/${summary.totalQuestions})</div>
+          </div>
+        </div>
+        <div class="card" style="padding:10px;margin-bottom:12px;">
+          <div class="muted" style="font-size:0.78rem;">${esc(t('analytics.recentAcc'))}</div>
+          <div style="font-size:1.05rem;font-weight:800;">${summary.recentAccuracy}%</div>
+          <div class="muted" style="font-size:0.76rem;margin-top:6px;">${esc(t('analytics.recentDays'))}: ${esc(recentDaysStr)}</div>
+        </div>
+        <div class="quick-modal-actions">
+          <button type="button" class="btn-primary" id="kr-analytics-close">${esc(t('common.close'))}</button>
+        </div>
+      </section>
+    </div>
+  `;
+
+  overlayRoot.querySelector('#kr-analytics-close')?.addEventListener('click', () => {
+    audio.sfx('click');
+    overlayRoot.innerHTML = '';
+    overlayRoot.hidden = true;
+    resumeWorld();
   });
 }
 
@@ -1088,11 +1167,37 @@ function setupDebugHook() {
       }
       return next;
     },
+    unlockSampleRunes() {
+      const active = currentProfile || getActive();
+      if (!active) return null;
+      const cards = loadCards(active.id);
+      const sampleTopics = ['battle', 'town', 'magic', 'adventure', 'nature', 'feelings'];
+      const unlocked = [];
+      for (const topic of sampleTopics) {
+        const card = cards.find((c) => c.topic === topic);
+        if (card) {
+          recordAttempt(active.id, { cardId: card.id, type: 'fireball', correct: true, ms: 1800 });
+          unlocked.push(card.id);
+        }
+      }
+      return unlocked;
+    },
+    openAnalytics() {
+      openDebugAnalyticsModal();
+      return true;
+    },
+    getAnalytics() {
+      const active = currentProfile || getActive();
+      return computeAnalyticsSummary(loadAnalytics(), active ? getAttempts(active.id) : []);
+    },
   };
 }
 
 if (screenRoot) {
   initLang({ profileLang: getActive()?.lang || null });
+  recordVisitDay(sessionStartedAt);
+  window.addEventListener('pagehide', flushAnalyticsSession);
+  window.addEventListener('beforeunload', flushAnalyticsSession);
   setupDebugHook();
   showTitle();
 }

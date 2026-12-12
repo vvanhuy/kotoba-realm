@@ -103,3 +103,13 @@
   - Rê chuột trên desktop (`pointermove` chỉ raycast 4 biển hiệu nhẹ với throttle ~60ms) không ảnh hưởng FPS làng; trên di động chạm vào biển hiệu sẽ hiện thẻ dịch + tự ẩn sau vài giây hoặc khi đóng.
 - **Kết quả**: 129 / 129 PASS (+2 test mới ở `tests/world-english.test.js`), 63 / 63 file `.js` qua `node --check`.
 
+
+### TASK 8 — Chuẩn dự án thực tế (Thống kê cục bộ, `docs/DEPLOY.md`, `README.md` song ngữ)
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/analytics.test.js`: kiểm ghi nhận ngày quay lại không trùng (`visitDays`), tính độ dài phiên trung bình/tổng, giới hạn phiên treo tab, tính tỉ lệ đúng tổng & 20 câu gần nhất từ `attempts`, lưu cục bộ `kr.v1.analytics` (không gửi đi đâu).
+  2. Tạo `js/core/analytics.js` và nối ghi nhận phiên + nút xem bảng thống kê (chỉ hiện khi `?debug=1` trong Cài đặt nhanh + `window.__kr.openAnalytics()` / `window.__kr.getAnalytics()`) vào `js/main.js`.
+  3. Soạn `docs/DEPLOY.md` (hướng dẫn đưa lên GitHub Pages, kiểm tra 100% đường dẫn tương đối `./`, xác nhận game chạy bình thường không cần `.gguf`).
+  4. Cập nhật `README.md` bản song ngữ đầy đủ **Tiếng Việt + 繁體中文** (giới thiệu, cách chơi, song ngữ, cấu trúc, lệnh test, deploy, credits).
+- **Lựa chọn an toàn**:
+  - Đã rà soát toàn bộ codebase (`index.html`, `arena-check.html`, `js/`, `css/`): 0 đường dẫn tuyệt đối `/assets/...`, mọi đường dẫn đều tương đối `./`, và game khởi động mặc định ở chế độ cơ bản (không đòi hỏi `.gguf`).
+- **Kết quả**: 130 / 130 PASS (+1 test mới ở `tests/analytics.test.js`), 65 / 65 file `.js` qua `node --check`.

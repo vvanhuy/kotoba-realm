@@ -475,4 +475,16 @@ export const ZH_TW = {
   'guild.hintDefault': '艾莉絲微笑提醒：「再看一次關鍵字：register（登記）與 quest（任務）喔！」',
   'guild.successLine': '「Great! You are registered!」太棒了！你用自然的英文完成了任務登記，送你 1 張提示卷，快去廣場或每日地城大展身手吧！',
   'guild.alreadyDoneLine': '「Welcome back, adventurer!」你已經完成公會登記囉！隨時可透過地圖前往新區域，或挑戰西側的每日複習地城。',
+
+  // Debug Local Analytics
+  'analytics.btn': '📊 本機學習統計（Debug）',
+  'analytics.title': '本機學習統計（僅存於此瀏覽器）',
+  'analytics.privacyNote': '所有資料僅保存於本機 localStorage，不會傳送至任何伺服器。',
+  'analytics.returnDays': '回訪天數',
+  'analytics.sessions': '遊玩工作階段數',
+  'analytics.avgSession': '平均單次時長',
+  'analytics.overallAcc': '總體正確率',
+  'analytics.recentAcc': '近 20 題正確率（自適應視窗）',
+  'analytics.recentDays': '近期造訪日期',
+  'analytics.secUnit': '秒',
 };

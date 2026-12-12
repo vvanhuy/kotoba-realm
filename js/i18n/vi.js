@@ -476,4 +476,16 @@ export const VI = {
   'guild.hintDefault': 'Iris mỉm cười gợi ý: “Để ý từ khóa ‘register’ (đăng ký) và ‘quest’ (nhiệm vụ) nhé!”',
   'guild.successLine': '“Great! You are registered!” Tuyệt vời! Bạn đã đăng ký nhiệm vụ bằng tiếng Anh rất tự nhiên — tặng bạn +1 cuộn gợi ý, chúc chuyến phiêu lưu thuận lợi!',
   'guild.alreadyDoneLine': '“Welcome back, adventurer!” Bạn đã đăng ký Công Hội rồi! Hãy mở Bản Đồ để khám phá vùng mới hoặc thử Hầm Ngục Mỗi Ngày ở phía tây nhé.',
+
+  // Debug Local Analytics
+  'analytics.btn': '📊 Thống kê cục bộ (Debug)',
+  'analytics.title': 'Thống kê học tập cục bộ (chỉ lưu trên trình duyệt này)',
+  'analytics.privacyNote': 'Toàn bộ số liệu chỉ lưu trong localStorage cục bộ, không gửi ra bên ngoài.',
+  'analytics.returnDays': 'Số ngày quay lại',
+  'analytics.sessions': 'Tổng số phiên chơi',
+  'analytics.avgSession': 'Thời lượng phiên trung bình',
+  'analytics.overallAcc': 'Tỉ lệ đúng tổng thể',
+  'analytics.recentAcc': 'Tỉ lệ đúng 20 câu gần nhất (thích ứng)',
+  'analytics.recentDays': 'Các ngày đã ghé thăm',
+  'analytics.secUnit': 'giây',
 };
