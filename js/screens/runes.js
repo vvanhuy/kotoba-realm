@@ -2,6 +2,7 @@
 // DQ-styled overlay with 4 equip slots (click or drag-and-drop), level 1-5 colored borders,
 // localized meanings, topic badges, TTS playback, and cosmetic Rune Dust display upgrade.
 
+import { spendRuneDustVisualUpgrade } from '../battle/daily-dungeon.js';
 import {
   MAX_EQUIPPED_RUNES,
   RUNE_BONUS_PER_LEVEL,
@@ -94,21 +95,9 @@ export function openRunes(profile, options = {}) {
   }
 
   function boostRuneVisual(cardId, cardStats, cardById) {
-    if (workingProfile.runeDust <= 0) return;
-    const st = cardStats[cardId];
-    if (!st || (Number(st.seen) || 0) <= 0) return;
-    const baseLv = Math.min(5, Math.max(1, Math.floor(Number(st.box) || 1)));
-    const curBoost = Math.max(0, Math.floor(Number(workingProfile.runeVisualBoosts[cardId]) || 0));
-    if (baseLv + curBoost >= 5) return;
-
-    workingProfile = {
-      ...workingProfile,
-      runeDust: workingProfile.runeDust - 1,
-      runeVisualBoosts: {
-        ...workingProfile.runeVisualBoosts,
-        [cardId]: curBoost + 1,
-      },
-    };
+    const res = spendRuneDustVisualUpgrade(workingProfile, cardId, cardStats);
+    if (!res.upgraded) return;
+    workingProfile = res.profile;
     persistProfile();
     audio.sfx('levelup');
     const card = cardById.get(cardId);

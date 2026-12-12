@@ -456,4 +456,15 @@ export const VI = {
   'map.battleBtn': 'Chiến đấu',
   'map.bossBtn': 'Đấu Boss',
   'map.topicsLabel': 'Chủ đề vùng',
+
+  // Daily Review Dungeon
+  'daily.gatePlate': 'Hầm Ngục Mỗi Ngày · 3 Trận',
+  'daily.speaker': 'Cổng Thử Thách Mỗi Ngày',
+  'daily.intro1': 'Chào mừng đến Hầm Ngục Ôn Tập Mỗi Ngày (~5 phút, 3 trận liên tiếp)! Chỉ dùng các từ ĐẾN HẠN ôn (thiếu sẽ tự bù từ yếu nhất).',
+  'daily.introAvailable': 'Từ đến hạn hiện có: {due} từ. Hoàn thành hôm nay nhận “+1 Bụi Rune” (nâng cấp hiển thị Rune — bỏ ngày hoàn toàn KHÔNG bị phạt)!',
+  'daily.introClaimed': 'Hôm nay bạn đã nhận Bụi Rune rồi! Bạn vẫn có thể vào luyện tập thêm (phần thưởng làm mới vào ngày mai).',
+  'daily.enterBtn': 'Vào Hầm Ngục (3 trận)',
+  'daily.stageToast': 'Hầm Ngục Mỗi Ngày: Trận {stage} / 3!',
+  'daily.clearRewardToast': '🎉 Hoàn thành Hầm Ngục Mỗi Ngày! Nhận ✨ +1 Bụi Rune (Tổng: {dust})!',
+  'daily.clearPracticeToast': '✨ Hoàn thành luyện tập Hầm Ngục Mỗi Ngày!',
 };

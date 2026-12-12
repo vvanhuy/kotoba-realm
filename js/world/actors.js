@@ -602,6 +602,71 @@ export function createBossGate() {
   };
 }
 
+export function createDailyGate() {
+  const position = new THREE.Vector3(-9.6, 0, -2.2);
+  const group = new THREE.Group();
+  group.position.copy(position);
+  group.rotation.y = Math.PI * 0.36;
+  group.userData.interact = { kind: 'dailyGate', id: 'daily_dungeon' };
+
+  const pillarGeo = new THREE.BoxGeometry(0.65, 3.3, 0.65);
+  const leftPillar = makeToonMesh(pillarGeo, '#1e3a5f');
+  leftPillar.position.set(-1.45, 1.65, 0);
+  const rightPillar = makeToonMesh(pillarGeo, '#1e3a5f');
+  rightPillar.position.set(1.45, 1.65, 0);
+
+  const arch = makeToonMesh(new THREE.BoxGeometry(3.8, 0.65, 0.85), '#0f2942');
+  arch.position.set(0, 3.45, 0);
+
+  const ring = makeToonMesh(new THREE.TorusGeometry(1.12, 0.11, 10, 22), '#2ec4b6', {
+    emissive: '#0d9488',
+    emissiveIntensity: 0.45,
+  });
+  ring.position.set(0, 1.68, 0);
+
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(1.06, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x2ec4b6,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+    }),
+  );
+  disc.position.set(0, 1.68, 0);
+
+  const hitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(3.8, 3.6, 1.4),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hitbox.position.set(0, 1.8, 0);
+
+  group.add(leftPillar, rightPillar, arch, ring, disc, hitbox);
+
+  let nameplateSprite = null;
+  let nameplateTex = null;
+  const refreshLabel = () => {
+    if (nameplateSprite) {
+      group.remove(nameplateSprite);
+      nameplateTex?.dispose();
+    }
+    const built = createNameplate(t('daily.gatePlate'), '#2ec4b6');
+    nameplateSprite = built.sprite;
+    nameplateTex = built.texture;
+    nameplateSprite.scale.set(3.4, 0.7, 1);
+    nameplateSprite.position.set(0, 4.45, 0);
+    group.add(nameplateSprite);
+  };
+  refreshLabel();
+
+  return {
+    id: 'daily_dungeon',
+    group,
+    position,
+    refreshLabel,
+  };
+}
+
 function buildHouse({ x, z, width, height, depth, wallColor, roofColor, rotY = 0 }) {
   const house = new THREE.Group();
   house.position.set(x, 0, z);

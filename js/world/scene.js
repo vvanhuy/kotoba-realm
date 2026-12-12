@@ -8,6 +8,7 @@ import { toast } from '../core/ui.js';
 import { createPerfMeter } from '../three-d/arena-math.js';
 import {
   createBossGate,
+  createDailyGate,
   createMonsterSpawns,
   createPlayerActor,
   createVillageEnvironment,
@@ -512,6 +513,9 @@ export function initWorld(canvas, profile) {
   const bossGate = createBossGate();
   scene.add(bossGate.group);
 
+  const dailyGate = createDailyGate();
+  scene.add(dailyGate.group);
+
   const rt = {
     canvas,
     renderer,
@@ -531,6 +535,7 @@ export function initWorld(canvas, profile) {
     npcs,
     monsters,
     bossGate,
+    dailyGate,
     moveTarget: null,
     pendingInteract: null,
     walkPhase: 0,
@@ -555,6 +560,7 @@ export function initWorld(canvas, profile) {
       ...npcs.map((n) => n.group),
       ...monsters.map((m) => m.group),
       bossGate.group,
+      dailyGate.group,
     ],
     onGroundTap(point) {
       if (rt.paused) return;
@@ -699,6 +705,7 @@ export function refreshWorldLabels() {
     m.refreshLabel?.();
   }
   runtime.bossGate?.refreshLabel?.();
+  runtime.dailyGate?.refreshLabel?.();
   if (!runtime.paused) {
     runtime.renderer.render(runtime.scene, runtime.camera);
   }

@@ -455,4 +455,15 @@ export const ZH_TW = {
   'map.battleBtn': '挑戰',
   'map.bossBtn': '挑戰 Boss',
   'map.topicsLabel': '區域主題',
+
+  // Daily Review Dungeon
+  'daily.gatePlate': '每日複習地城 · 3 連戰',
+  'daily.speaker': '每日試煉之門',
+  'daily.intro1': '歡迎來到每日複習地城（約 5 分鐘，3 場連戰）！本試煉僅抽取「到期複習單字」（不足時自動補上最弱單字）。',
+  'daily.introAvailable': '目前到期單字：{due} 個。今天通關可獲得「符文塵 +1」（可用來提升符文顯示等級，跳過天數絕不懲罰）！',
+  'daily.introClaimed': '你今天已經領取過符文塵獎勵了！仍可自由練習複習單字（今日不再重複發放獎勵）。',
+  'daily.enterBtn': '開始每日 3 連戰',
+  'daily.stageToast': '每日地城：第 {stage} / 3 戰！',
+  'daily.clearRewardToast': '🎉 每日複習地城通關！獲得 ✨ 符文塵 +1（總計 {dust}）！',
+  'daily.clearPracticeToast': '✨ 每日地城練習完成！複習記憶更加穩固了！',
 };

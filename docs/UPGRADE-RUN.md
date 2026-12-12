@@ -81,3 +81,14 @@
   - Giữ nguyên 3 quái gốc (`slime`, `golem`, `boss1`) và cấu hình vùng `village` mặc định để mọi bài kiểm `arena-check.html` và save cũ không thay đổi hành vi.
 - **Kết quả**: 124 / 124 PASS (+2 test mới ở `tests/zones.test.js`), 59 / 59 file `.js` qua `node --check`.
 
+
+### TASK 6 — Hầm ngục mỗi ngày (~5 phút) + Bụi Rune
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/daily-dungeon.test.js`: kiểm 3 trận liên tiếp, lọc từ ĐẾN HẠN ôn và tự bù từ yếu nhất khi thiếu, thưởng +1 bụi rune đúng 1 lần/ngày (giờ Đài Bắc), bỏ nhiều ngày hoàn toàn KHÔNG phạt gì, và `spendRuneDustVisualUpgrade` chỉ tăng `runeVisualBoosts` (không sửa hộp Leitner thật `cardStats[id].box`).
+  2. Tạo module thuần `js/battle/daily-dungeon.js`.
+  3. Thêm cổng Hầm Ngục Mỗi Ngày 3D (`createDailyGate`) vào `js/world/actors.js` & `js/world/scene.js` (phía tây quảng trường làng, cổng phát sáng màu teal).
+  4. Nối chuỗi 3 trận liên tiếp (`startDailyDungeonFlow`) vào `js/main.js`, cập nhật `js/screens/runes.js` dùng `spendRuneDustVisualUpgrade`, bổ sung key `zh-TW`/`vi` và lệnh debug `window.__kr.startDailyDungeon()` / `window.__kr.grantRuneDust()`.
+- **Lựa chọn an toàn**:
+  - Người chơi đã hoàn thành hôm nay vẫn có thể vào luyện tập lại nếu muốn nhưng không nhận trùng thưởng; bỏ qua nhiều ngày không hề mất điểm hay chuỗi.
+- **Kết quả**: 127 / 127 PASS (+3 test mới ở `tests/daily-dungeon.test.js`), 61 / 61 file `.js` qua `node --check`.
+

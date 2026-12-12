@@ -3,7 +3,14 @@
 
 import { getStatus as getAiStatus, onStatusChange as onAiStatusChange } from './ai/ai-client.js';
 import { openBattle } from './battle/battle-ui.js';
+import {
+  DAILY_DUNGEON_STAGES,
+  applyDailyDungeonClear,
+  buildDailyDungeonPool,
+  canClaimDailyReward,
+} from './battle/daily-dungeon.js';
 import { audio } from './core/audio.js';
+import { loadCards } from './core/data.js';
 import { formatRank, getLang, initLang, setLang, t } from './core/i18n.js';
 import {
   JOBS,
@@ -14,6 +21,7 @@ import {
   saveProfile,
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
+import { getAttempts, getCardStats } from './core/storage.js';
 import { esc, toast } from './core/ui.js';
 import { getZoneById } from './core/zones.js';
 import { openBestiary } from './screens/bestiary.js';
@@ -508,13 +516,14 @@ function openQuickSettings() {
   });
 }
 
-function startBattleFlow(monsterId) {
+function startBattleFlow(monsterId, battleOpts = {}) {
   if (!currentProfile) return;
   battleRenderPause.enterBattle();
   const handle = openBattle(monsterId, currentProfile, {
     container: overlayRoot,
     heroVrm: getPreloadedHeroVrm(),
     heroVrmPromise: preloadHeroVrm(),
+    ...battleOpts,
     onResultScreen() {
       battleRenderPause.enterResult();
     },
@@ -526,6 +535,10 @@ function startBattleFlow(monsterId) {
       renderHud();
       updateWorldProfile(currentProfile);
       battleRenderPause.exitBattle();
+      if (typeof battleOpts.onFlowComplete === 'function') {
+        battleOpts.onFlowComplete(result);
+        return;
+      }
       if (result?.rematch) {
         startBattleFlow(result.monsterId || monsterId);
         return;
@@ -538,6 +551,45 @@ function startBattleFlow(monsterId) {
   }
 }
 
+function startDailyDungeonFlow(stageIndex = 0, lockedPool = null) {
+  if (!currentProfile) return;
+  const poolObj =
+    lockedPool ||
+    buildDailyDungeonPool(
+      loadCards(currentProfile.id),
+      getCardStats(currentProfile.id),
+      getAttempts(currentProfile.id),
+      { minSize: 8 },
+    );
+
+  const stageMonster = DAILY_DUNGEON_STAGES[stageIndex] || 'slime';
+  toast(t('daily.stageToast', { stage: stageIndex + 1 }));
+
+  startBattleFlow(stageMonster, {
+    customPool: poolObj.pool,
+    dueOnly: true,
+    skipTutorial: true,
+    onFlowComplete(result) {
+      if (result?.outcome === 'win') {
+        if (stageIndex + 1 < DAILY_DUNGEON_STAGES.length) {
+          startDailyDungeonFlow(stageIndex + 1, poolObj);
+          return;
+        }
+        const clearRes = applyDailyDungeonClear(currentProfile);
+        currentProfile = clearRes.profile;
+        saveProfile(currentProfile);
+        renderHud();
+        if (clearRes.rewardClaimed) {
+          toast(t('daily.clearRewardToast', { dust: currentProfile.runeDust }));
+        } else {
+          toast(t('daily.clearPracticeToast'));
+        }
+      }
+      audio.bgm('village');
+    },
+  });
+}
+
 function handleWorldInteract(event) {
   if (!currentProfile || !event) return;
   audio.sfx('click');
@@ -547,6 +599,29 @@ function handleWorldInteract(event) {
 
   if (event.kind === 'monster') {
     startBattleFlow(event.id);
+    return;
+  }
+
+  if (event.kind === 'dailyGate') {
+    const poolInfo = buildDailyDungeonPool(
+      loadCards(currentProfile.id),
+      getCardStats(currentProfile.id),
+      getAttempts(currentProfile.id),
+      { minSize: 8 },
+    );
+    const eligible = canClaimDailyReward(currentProfile);
+    openVisualNovelDialogue({
+      speaker: t('daily.speaker'),
+      icon: '🌀',
+      lines: [
+        t('daily.intro1'),
+        eligible
+          ? t('daily.introAvailable', { due: poolInfo.dueCount })
+          : t('daily.introClaimed'),
+      ],
+      confirmLabel: t('daily.enterBtn'),
+      onConfirm: () => startDailyDungeonFlow(0, poolInfo),
+    });
     return;
   }
 
@@ -754,6 +829,28 @@ function setupDebugHook() {
         currentProfile = next;
         renderHud();
         updateWorldProfile(next);
+      }
+      return next;
+    },
+    startDailyDungeon() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      startDailyDungeonFlow(0);
+      return true;
+    },
+    grantRuneDust(amount = 2) {
+      const active = currentProfile || getActive();
+      if (!active) return null;
+      const next = {
+        ...active,
+        runeDust: Math.max(0, (active.runeDust || 0) + Math.floor(Number(amount) || 1)),
+      };
+      saveProfile(next);
+      if (currentProfile && currentProfile.id === next.id) {
+        currentProfile = next;
       }
       return next;
     },
