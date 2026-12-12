@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createHeroAnimator,
@@ -33,8 +33,8 @@ function createMockVrm() {
 }
 
 test('sampleWalkPose swings opposite legs and arms, bends knees cleanly, and bounces hips', () => {
-  const pQuarter = sampleWalkPose(Math.PI / 2, { speed: 1 });
-  const pThreeQuarter = sampleWalkPose((3 * Math.PI) / 2, { speed: 1 });
+  const pQuarter = sampleWalkPose(Math.PI / 2, { speed: 2.6 });
+  const pThreeQuarter = sampleWalkPose((3 * Math.PI) / 2, { speed: 2.6 });
 
   // Opposite leg swing between left and right
   assert.ok(pQuarter.bones.leftUpperLeg.x < -0.2);
@@ -47,7 +47,9 @@ test('sampleWalkPose swings opposite legs and arms, bends knees cleanly, and bou
 
   // Knees bend backward (+X >= 0), never hyperextend negative
   assert.ok(pQuarter.bones.leftLowerLeg.x >= 0 && pQuarter.bones.rightLowerLeg.x >= 0);
-  assert.ok(pQuarter.bones.leftLowerLeg.x > 0.2 || pQuarter.bones.rightLowerLeg.x > 0.2);
+  // Knee folds mid-swing (leg passing under the body), i.e. at phase 0 / PI
+  const pSwing = sampleWalkPose(0, { speed: 2.6 });
+  assert.ok(pSwing.bones.leftLowerLeg.x > 0.2 || pSwing.bones.rightLowerLeg.x > 0.2);
 
   // Arms swing opposite to legs while keeping relaxed lowered Z angle
   assert.ok(pQuarter.bones.leftUpperArm.x > 0.1);

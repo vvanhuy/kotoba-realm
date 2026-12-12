@@ -587,9 +587,9 @@ export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
         }
       }
     },
-    update(dt, { moving = false, reducedMotion = false } = {}) {
+    update(dt, { moving = false, reducedMotion = false, speed, turnRate = 0 } = {}) {
       if (!activeVrm || !vrmAnimator || activeVrm.scene.parent !== vrmHost) return;
-      vrmAnimator.setMoving(Boolean(moving));
+      vrmAnimator.setLocomotion({ moving: Boolean(moving), speed, turnRate });
       vrmAnimator.update(dt);
       applyFingerGrip();
       activeVrm.update?.(dt);
@@ -629,8 +629,7 @@ export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
     },
     animateWalk(phase, moving) {
       if (vrmAnimator && activeVrm && activeVrm.scene.parent === vrmHost) {
-        vrmAnimator.setMoving(Boolean(moving));
-        return;
+        return; // VRM gait is driven by update() with real ground speed
       }
       if (!moving) {
         rig.leftLegPivot.rotation.x = 0;

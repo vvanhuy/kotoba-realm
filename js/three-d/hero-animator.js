@@ -2,6 +2,18 @@
 // All poses are authored in VRM 1.0 normalized bone space (+Z forward, +Y up, +X left)
 // and mirrored automatically around Y for VRM 0.x models.
 
+import {
+  GAIT,
+  FIDGET_DURATION_SEC,
+  advanceGaitPhase,
+  blendTowards,
+  nextFidgetDelay,
+  pickFidget,
+  sampleFidgetOffsets,
+  sampleGaitParams,
+  turnLeanAngle,
+} from './gait.js';
+
 export const ANIMATION_NAMES = Object.freeze([
   'idle',
   'cast',
@@ -429,32 +441,63 @@ export function sampleIdlePose(elapsedSec = 0) {
 /**
  * Pure procedural walking pose in VRM 1.0 normalized bone space (+Z forward, +Y up, +X left).
  */
-export function sampleWalkPose(walkPhaseRad = 0, { speed = 1 } = {}) {
+export function sampleWalkPose(walkPhaseRad = 0, { speed = GAIT.walkSpeed, turnLean = 0 } = {}) {
   const pose = sampleIdlePose(0);
-  const s = clamp01(speed);
-  if (s <= 0) return pose;
+  const v = Number.isFinite(speed) ? speed : 0;
+  if (v <= 0) return pose;
 
-  const w = POSE.walk;
+  const g = sampleGaitParams(v);
   const sinP = Math.sin(walkPhaseRad);
   const cosP = Math.cos(walkPhaseRad);
+  const b = pose.bones;
 
-  pose.hipsPos.y = Math.abs(cosP) * w.hipsBobY * s;
-  pose.bones.spine.x = w.spineLeanX * s;
-  pose.bones.chest.y = sinP * w.chestTwistY * s;
-  pose.bones.head.y = -sinP * w.chestTwistY * 0.45 * s;
+  // Two vertical bounces per cycle (highest when legs pass under the body) + lateral weight shift
+  pose.hipsPos.y = g.hipsBob * cosP * cosP;
+  pose.hipsPos.x = sinP * g.hipsSway;
 
-  // Opposite leg stride (-X lifts thigh forward, +X bends shin backward)
-  pose.bones.leftUpperLeg.x = -sinP * w.legSwingX * s;
-  pose.bones.rightUpperLeg.x = sinP * w.legSwingX * s;
-  pose.bones.leftLowerLeg.x = Math.max(0, sinP) * w.kneeBendX * s;
-  pose.bones.rightLowerLeg.x = Math.max(0, -sinP) * w.kneeBendX * s;
+  // Pelvis twists against the chest, rolls with each step, whole torso leans forward
+  b.hips.y = -sinP * g.hipsYaw;
+  b.hips.z = sinP * g.hipsRoll - turnLean * 0.15;
+  b.spine.x = g.spineLean * 0.6;
+  b.chest.x = g.spineLean * 0.4;
+  b.chest.y = sinP * g.chestYaw;
 
-  // Counter-swinging arms while preserving relaxed arm drop
-  pose.bones.leftUpperArm.x = POSE.rest.upperArmX + sinP * w.armSwingX * s;
-  pose.bones.rightUpperArm.x = POSE.rest.upperArmX - sinP * w.armSwingX * s;
-  pose.bones.leftLowerArm.y = -(POSE.rest.lowerArmY + Math.max(0, sinP) * 0.25 * s);
-  pose.bones.rightLowerArm.y = POSE.rest.lowerArmY + Math.max(0, -sinP) * 0.25 * s;
+  // Head nods twice per cycle (dips at foot strike), stays level against the lean
+  b.head.x = -g.spineLean * 0.9 - g.headBob * Math.cos(2 * walkPhaseRad);
+  b.head.y = -sinP * g.chestYaw * 0.5;
 
+  // Bank into turns
+  b.spine.z = -turnLean * 0.55;
+  b.chest.z = -turnLean * 0.3;
+  b.head.z = turnLean * 0.5;
+
+  // Opposite leg stride (-X lifts thigh forward); knee folds during swing, heel lifts at toe-off
+  b.leftUpperLeg.x = -sinP * g.legSwing;
+  b.rightUpperLeg.x = sinP * g.legSwing;
+  const swingL = Math.max(0, cosP);
+  const swingR = Math.max(0, -cosP);
+  b.leftLowerLeg.x = g.kneeBend * swingL + g.heelLift * swingL * Math.max(0, -sinP);
+  b.rightLowerLeg.x = g.kneeBend * swingR + g.heelLift * swingR * Math.max(0, sinP);
+
+  // Arms swing opposite to the legs
+  b.leftUpperArm.x = POSE.rest.upperArmX + sinP * g.armSwing;
+  b.rightUpperArm.x = POSE.rest.upperArmX - sinP * g.armSwing;
+  b.leftLowerArm.y = -(POSE.rest.lowerArmY + Math.max(0, sinP) * g.elbowBend);
+  b.rightLowerArm.y = POSE.rest.lowerArmY + Math.max(0, -sinP) * g.elbowBend;
+
+  return pose;
+}
+
+/** Add bone offsets (from sampleFidgetOffsets) onto a pose, scaled by weight. */
+export function addPoseOffsets(pose, offsets, weight = 1) {
+  for (const name of Object.keys(offsets || {})) {
+    const bone = pose.bones[name];
+    const o = offsets[name];
+    if (!bone || !o) continue;
+    bone.x += (o.x || 0) * weight;
+    bone.y += (o.y || 0) * weight;
+    bone.z += (o.z || 0) * weight;
+  }
   return pose;
 }
 
@@ -820,8 +863,13 @@ export function createHeroAnimator(vrm, options = {}) {
   let idleElapsed = 0;
   let walkPhase = 0;
   let moving = false;
-  let moveSpeed = 1;
-  let moveBlend = 0;
+  let requestedSpeed = GAIT.walkSpeed;
+  let locoSpeed = 0; // smoothed speed (m/s)
+  let turnRate = 0;
+  let turnLean = 0;
+  let fidgetCountdown = nextFidgetDelay(rng);
+  let fidget = null; // { kind, elapsed, duration }
+  let lastFidgetKind = null;
   let blinkCountdown = nextBlinkDelay(rng);
   let blinkElapsed = -1;
 
@@ -908,6 +956,7 @@ export function createHeroAnimator(vrm, options = {}) {
       prev.resolve({ name: prev.name, interrupted: true });
     }
     held = null;
+    fidget = null;
 
     if (name === 'idle') {
       notifyState('idle');
@@ -940,9 +989,17 @@ export function createHeroAnimator(vrm, options = {}) {
     });
   }
 
+  /** Legacy API: speed is a 0..1 fraction of walk speed. */
   function setMoving(nextMoving, speed = 1) {
+    const frac = clamp01(Number.isFinite(speed) ? speed : 1);
+    setLocomotion({ moving: nextMoving, speed: GAIT.walkSpeed * Math.max(0.5, frac) });
+  }
+
+  /** speed in world units/s (walk 2.6, run 5.6); turnRate in rad/s (+ = turning left). */
+  function setLocomotion({ moving: nextMoving = false, speed = GAIT.walkSpeed, turnRate: nextTurn = 0 } = {}) {
     moving = Boolean(nextMoving);
-    moveSpeed = clamp01(Number.isFinite(speed) ? speed : 1);
+    requestedSpeed = Number.isFinite(speed) && speed > 0 ? speed : GAIT.walkSpeed;
+    turnRate = Number.isFinite(nextTurn) ? nextTurn : 0;
   }
 
   function update(delta) {
@@ -959,18 +1016,46 @@ export function createHeroAnimator(vrm, options = {}) {
         return;
       }
 
-      const targetBlend = moving ? moveSpeed : 0;
-      const step = Math.min(1, delta * POSE.walk.blendRate);
-      moveBlend = lerp(moveBlend, targetBlend, step);
-      if (moveBlend < 0.004 && !moving) {
-        moveBlend = 0;
-      }
+      // Smooth idle <-> walk <-> run blend (~0.2s), stride phase tied to ground speed
+      locoSpeed = blendTowards(locoSpeed, moving ? requestedSpeed : 0, delta, GAIT.blendSec);
+      if (!moving && locoSpeed < 0.05) locoSpeed = 0;
+      turnLean = blendTowards(
+        turnLean,
+        moving ? turnLeanAngle(turnRate, locoSpeed) : 0,
+        delta,
+        0.2,
+      );
 
       let basePose = idlePose;
-      if (moveBlend > 0) {
-        walkPhase += delta * POSE.walk.cycleRadPerSec * Math.max(0.5, moveSpeed);
-        const walkPose = sampleWalkPose(walkPhase, { speed: 1 });
-        basePose = lerpPose(idlePose, walkPose, moveBlend);
+      let moveWeight = 0;
+      if (locoSpeed > 0) {
+        walkPhase = advanceGaitPhase(walkPhase, locoSpeed, delta);
+        moveWeight = clamp01(locoSpeed / (GAIT.walkSpeed * 0.6));
+        const walkPose = sampleWalkPose(walkPhase, { speed: locoSpeed, turnLean });
+        basePose = lerpPose(idlePose, walkPose, moveWeight);
+      }
+
+      // Random idle fidget every 6-10s (look around / adjust cloak / roll shoulder)
+      if (!fidget && locoSpeed === 0) {
+        fidgetCountdown -= delta;
+        if (fidgetCountdown <= 0) {
+          const kind = pickFidget(rng, lastFidgetKind);
+          lastFidgetKind = kind;
+          fidget = { kind, elapsed: 0, duration: FIDGET_DURATION_SEC[kind] };
+        }
+      }
+      if (fidget) {
+        fidget.elapsed += delta;
+        if (fidget.elapsed >= fidget.duration) {
+          fidget = null;
+          fidgetCountdown = nextFidgetDelay(rng);
+        } else {
+          basePose = addPoseOffsets(
+            clonePose(basePose),
+            sampleFidgetOffsets(fidget.kind, fidget.elapsed / fidget.duration),
+            1 - moveWeight,
+          );
+        }
       }
 
       lastPose = basePose;
@@ -1024,8 +1109,18 @@ export function createHeroAnimator(vrm, options = {}) {
     play,
     update,
     setMoving,
+    setLocomotion,
     get isMoving() {
       return moving;
+    },
+    get locomotionSpeed() {
+      return locoSpeed;
+    },
+    get gaitPhase() {
+      return walkPhase;
+    },
+    get fidget() {
+      return fidget ? fidget.kind : null;
     },
     get current() {
       if (active) return active.name;

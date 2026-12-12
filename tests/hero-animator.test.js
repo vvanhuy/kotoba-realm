@@ -516,3 +516,68 @@ test('createHeroAnimator plays class attacks and respects reducedMotion=true (0.
     assert.equal(animator.current, 'idle');
   }
 });
+
+// --- Lively locomotion (gait) ---
+
+import { GAIT as GAIT_CFG } from '../js/three-d/gait.js';
+import { sampleWalkPose } from '../js/three-d/hero-animator.js';
+
+test('sampleWalkPose: arms swing against legs, hips twist against chest, torso leans more when running', () => {
+  const walk = sampleWalkPose(Math.PI / 2, { speed: GAIT_CFG.walkSpeed });
+  const run = sampleWalkPose(Math.PI / 2, { speed: GAIT_CFG.runSpeed });
+  // at sinP = 1 the left leg is forward (negative x) while left arm swings back (positive delta)
+  assert.ok(walk.bones.leftUpperLeg.x < 0 && walk.bones.rightUpperLeg.x > 0);
+  assert.ok(walk.bones.leftUpperArm.x > POSE.rest.upperArmX && walk.bones.rightUpperArm.x < POSE.rest.upperArmX);
+  assert.ok(Math.sign(walk.bones.hips.y) === -Math.sign(walk.bones.chest.y));
+  assert.ok(run.bones.spine.x > walk.bones.spine.x * 2);
+  assert.ok(run.bones.leftUpperLeg.x < walk.bones.leftUpperLeg.x);
+});
+
+test('sampleWalkPose: knee folds while swinging, head nods twice per cycle, turns bank the torso', () => {
+  const swing = sampleWalkPose(0, { speed: GAIT_CFG.walkSpeed }); // left leg mid-swing under body
+  assert.ok(swing.bones.leftLowerLeg.x > swing.bones.rightLowerLeg.x);
+  assert.ok(swing.bones.leftLowerLeg.x > 0.5);
+  const h0 = sampleWalkPose(0).bones.head.x;
+  const h1 = sampleWalkPose(Math.PI).bones.head.x; // half a cycle later = same (2 nods per cycle)
+  const hq = sampleWalkPose(Math.PI / 2).bones.head.x;
+  assert.ok(Math.abs(h0 - h1) < 1e-9);
+  assert.ok(Math.abs(h0 - hq) > 0.02);
+  const left = sampleWalkPose(1, { speed: 4, turnLean: 0.2 });
+  const right = sampleWalkPose(1, { speed: 4, turnLean: -0.2 });
+  assert.ok(left.bones.spine.z < 0 && right.bones.spine.z > 0);
+});
+
+test('createHeroAnimator blends idle -> walk -> run -> idle smoothly with ground-matched stride', () => {
+  const vrm = createMockVrm();
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+  animator.setLocomotion({ moving: true, speed: GAIT_CFG.walkSpeed });
+  for (let i = 0; i < 12; i += 1) animator.update(0.2 / 12);
+  assert.ok(animator.locomotionSpeed > GAIT_CFG.walkSpeed * 0.9, 'walk reached within 0.2s');
+  animator.setLocomotion({ moving: true, speed: GAIT_CFG.runSpeed });
+  for (let i = 0; i < 12; i += 1) animator.update(0.2 / 12);
+  assert.ok(animator.locomotionSpeed > GAIT_CFG.runSpeed * 0.93, 'run reached within 0.2s');
+  const lean = vrm._bones.spine.rotation.x;
+  assert.ok(lean > 0.08, `running lean ${lean}`);
+  animator.setLocomotion({ moving: false });
+  for (let i = 0; i < 40; i += 1) animator.update(0.02);
+  assert.equal(animator.locomotionSpeed, 0);
+});
+
+test('idle fidget fires every 6-10s only while standing still, then ends', () => {
+  const vrm = createMockVrm();
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+  let sawFidget = false;
+  let t = 0;
+  while (t < 10.2) {
+    animator.update(0.05);
+    t += 0.05;
+    if (animator.fidget) sawFidget = true;
+  }
+  assert.ok(sawFidget, 'a fidget starts within 10s');
+  for (let i = 0; i < 100; i += 1) animator.update(0.05); // finishes
+  // moving cancels fidget start
+  const a2 = createHeroAnimator(createMockVrm(), { rng: () => 0 });
+  a2.setLocomotion({ moving: true, speed: GAIT_CFG.walkSpeed });
+  for (let i = 0; i < 400; i += 1) a2.update(0.05);
+  assert.equal(a2.fidget, null);
+});

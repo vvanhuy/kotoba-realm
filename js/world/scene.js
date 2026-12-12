@@ -9,6 +9,7 @@ import { toast } from '../core/ui.js';
 import { buildHeroWeapon, getPreloadedHeroVrm, preloadHeroVrm } from '../three-d/arena.js';
 import { createPerfMeter } from '../three-d/arena-math.js';
 import { slimeVariantForZone } from '../three-d/slime-math.js';
+import { GAIT, blendTowards, chooseLocomotionSpeed, smoothAngle, wrapAngle } from '../three-d/gait.js';
 import {
   createBossGate,
   createDailyGate,
@@ -35,7 +36,7 @@ import {
 
 const RANK_ORDER = { F: 0, E: 1, D: 2, C: 3, B: 4 };
 const WORLD_BOUNDS = { minX: -14.8, maxX: 14.8, minZ: -14.8, maxZ: 10.6 };
-const PLAYER_SPEED = 6.2; // units per second
+const PLAYER_SPEED = GAIT.runSpeed; // fastest ground speed (units per second)
 const PLAYER_RADIUS = 0.55;
 const VILLAGE_MOTE_COUNT = 84; // Subtle daytime soft-dot motes (<= 300 cap)
 const VILLAGE_CLOUD_SPAN = 96;
@@ -415,11 +416,17 @@ function tick(rt, now) {
   let stillActive = false;
 
   // Player movement
+  let turnRate = 0;
   if (rt.moveTarget) {
     const pos = rt.player.group.position;
     const dx = rt.moveTarget.x - pos.x;
     const dz = rt.moveTarget.z - pos.z;
     const dist = Math.hypot(dx, dz);
+    if (rt.speedTargetRef !== rt.moveTarget) {
+      // New destination: walk when close, run when farther than 4 m
+      rt.speedTargetRef = rt.moveTarget;
+      rt.locoTargetSpeed = chooseLocomotionSpeed(dist);
+    }
     const stopRadius = rt.pendingInteract
       ? rt.pendingInteract.kind === 'gate'
         ? 3.1
@@ -447,7 +454,8 @@ function tick(rt, now) {
     } else {
       const prevX = pos.x;
       const prevZ = pos.z;
-      const step = Math.min(dist, PLAYER_SPEED * dt);
+      rt.moveSpeedCur = blendTowards(rt.moveSpeedCur || 0, rt.locoTargetSpeed || GAIT.walkSpeed, dt, GAIT.blendSec);
+      const step = Math.min(dist, Math.max(0.4, rt.moveSpeedCur) * dt);
       pos.x += (dx / dist) * step;
       pos.z += (dz / dist) * step;
       clampToWorld(pos, rt.env.colliders);
@@ -472,15 +480,23 @@ function tick(rt, now) {
         stillActive = true;
       }
 
-      rt.player.group.rotation.y = Math.atan2(dx, dz);
+      const prevYaw = rt.player.group.rotation.y;
+      rt.player.group.rotation.y = smoothAngle(prevYaw, Math.atan2(dx, dz), dt, 16);
+      turnRate = wrapAngle(rt.player.group.rotation.y - prevYaw) / Math.max(dt, 0.001);
       rt.walkPhase += dt * 11;
       rt.player.animateWalk(rt.walkPhase, Boolean(rt.moveTarget));
     }
   }
 
   // Update procedural VRM idle breathing / walk stride & weapon floating
+  if (!rt.moveTarget) {
+    rt.moveSpeedCur = 0;
+    rt.speedTargetRef = null;
+  }
   rt.player.update?.(dt, {
     moving: Boolean(rt.moveTarget),
+    speed: rt.locoTargetSpeed || GAIT.walkSpeed,
+    turnRate,
     reducedMotion: !rt.ambientEnabled,
   });
 
