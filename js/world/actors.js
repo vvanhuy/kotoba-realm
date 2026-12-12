@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { monsterName, t } from '../core/i18n.js';
+import { WORLD_SIGNS } from './world-english.js';
 
 const OUTLINE_COLOR = 0x101626;
 
@@ -665,6 +666,88 @@ export function createDailyGate() {
     position,
     refreshLabel,
   };
+}
+
+function createWoodenSignTexture(englishText) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 176;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Warm carved wood plank board
+    ctx.fillStyle = '#5c3a21';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle wood grain stripes
+    ctx.fillStyle = 'rgba(30, 16, 8, 0.2)';
+    for (let y = 18; y < canvas.height; y += 26) {
+      ctx.fillRect(0, y, canvas.width, 6);
+    }
+
+    // Gold DQ-style double trim border
+    ctx.strokeStyle = '#e5c07b';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+    ctx.strokeStyle = 'rgba(244, 241, 234, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(22, 22, canvas.width - 44, canvas.height - 44);
+
+    // Crisp English lettering
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 54px "Georgia", "Segoe UI", "Roboto", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 3;
+    ctx.fillText(englishText, canvas.width / 2, canvas.height / 2 + 2, canvas.width - 68);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createEnglishSignposts() {
+  return WORLD_SIGNS.map((sign) => {
+    const group = new THREE.Group();
+    group.position.set(sign.x, 0, sign.z);
+    group.rotation.y = sign.rotY || 0;
+    group.userData.interact = { kind: 'sign', id: sign.id, sign };
+    group.userData.hoverSign = sign;
+
+    const post = makeToonMesh(new THREE.CylinderGeometry(0.08, 0.1, 1.55, 8), '#4a2e19');
+    post.position.y = 0.78;
+    group.add(post);
+
+    const tex = createWoodenSignTexture(sign.en);
+    const boardMat = new THREE.MeshBasicMaterial({ map: tex });
+    const sideMat = makeToonMaterial('#4a2e19');
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.66, 0.12), [
+      sideMat,
+      sideMat,
+      sideMat,
+      sideMat,
+      boardMat,
+      boardMat,
+    ]);
+    board.position.y = 1.56;
+    group.add(board);
+
+    const hitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 1.9, 0.7),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitbox.position.y = 1.1;
+    group.add(hitbox);
+
+    return {
+      id: sign.id,
+      sign,
+      group,
+      texture: tex,
+    };
+  });
 }
 
 function buildHouse({ x, z, width, height, depth, wallColor, roofColor, rotY = 0 }) {

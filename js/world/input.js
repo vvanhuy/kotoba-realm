@@ -15,9 +15,20 @@ function findInteractable(obj) {
   return null;
 }
 
+function findHoverSign(obj) {
+  let curr = obj;
+  while (curr) {
+    if (curr.userData && curr.userData.hoverSign) {
+      return curr.userData.hoverSign;
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
 export function attachWorldInput(
   canvas,
-  { camera, ground, getInteractables, onGroundTap, onInteractTap },
+  { camera, ground, getInteractables, getHoverables, onGroundTap, onInteractTap, onHoverSign },
 ) {
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -25,6 +36,40 @@ export function attachWorldInput(
   let enabled = true;
   let downPos = null;
   let activePointerId = null;
+  let lastHoverCheck = 0;
+  let lastHoverId = null;
+
+  function handlePointerMove(ev) {
+    if (!enabled || ev.pointerType !== 'mouse' || typeof onHoverSign !== 'function') return;
+    const now = performance.now();
+    if (now - lastHoverCheck < 60) return;
+    lastHoverCheck = now;
+
+    const hoverables = (getHoverables?.() || []).filter((obj) => obj && obj.visible);
+    if (hoverables.length === 0) return;
+
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+
+    const hits = raycaster.intersectObjects(hoverables, true);
+    const sign = hits.length > 0 ? findHoverSign(hits[0].object) : null;
+    const nextId = sign ? sign.id : null;
+    if (nextId !== lastHoverId || sign) {
+      lastHoverId = nextId;
+      onHoverSign(sign, ev.clientX, ev.clientY);
+    }
+  }
+
+  function handlePointerLeave() {
+    if (lastHoverId !== null) {
+      lastHoverId = null;
+      onHoverSign?.(null, 0, 0);
+    }
+  }
 
   function handlePointerDown(ev) {
     if (!enabled) return;
@@ -86,6 +131,8 @@ export function attachWorldInput(
   canvas.addEventListener('pointerdown', handlePointerDown);
   canvas.addEventListener('pointerup', handlePointerUp);
   canvas.addEventListener('pointercancel', handlePointerCancel);
+  canvas.addEventListener('pointermove', handlePointerMove);
+  canvas.addEventListener('pointerleave', handlePointerLeave);
 
   return {
     setEnabled(nextEnabled) {
@@ -93,12 +140,15 @@ export function attachWorldInput(
       if (!enabled) {
         downPos = null;
         activePointerId = null;
+        handlePointerLeave();
       }
     },
     dispose() {
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointerup', handlePointerUp);
       canvas.removeEventListener('pointercancel', handlePointerCancel);
+      canvas.removeEventListener('pointermove', handlePointerMove);
+      canvas.removeEventListener('pointerleave', handlePointerLeave);
     },
   };
 }

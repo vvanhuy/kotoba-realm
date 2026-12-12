@@ -92,3 +92,14 @@
   - Người chơi đã hoàn thành hôm nay vẫn có thể vào luyện tập lại nếu muốn nhưng không nhận trùng thưởng; bỏ qua nhiều ngày không hề mất điểm hay chuỗi.
 - **Kết quả**: 127 / 127 PASS (+3 test mới ở `tests/daily-dungeon.test.js`), 61 / 61 file `.js` qua `node --check`.
 
+
+### TASK 7 — Tiếng Anh trong thế giới (Biển hiệu Canvas + Hội thoại Công Hội)
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/world-english.test.js`: kiểm dữ liệu biển hiệu tiếng Anh (`WORLD_SIGNS`) đủ cả `en`/`zh`/`vi`, dịch theo ngôn ngữ `getSignTranslation`, và kiểm đánh giá câu chọn tiếng Anh tại Công Hội (`evaluateGuildChoice` — đúng mở nhiệm vụ, sai trả gợi ý nhẹ và 0 phạt).
+  2. Tạo module thuần `js/world/world-english.js`.
+  3. Vẽ biển hiệu gỗ tiếng Anh bằng Canvas 2D texture (`createEnglishSignposts`) trong `js/world/actors.js`, thêm raycast hover chuột (`pointermove`) trong `js/world/input.js` + `js/world/scene.js`.
+  4. Hiện tooltip dịch nghĩa khi rê chuột/chạm biển hiệu (kèm nút/tự phát âm TTS khi chạm) và thêm lựa chọn câu tiếng Anh đúng ngữ cảnh ở hội thoại NPC 公會櫃檯 (`js/main.js`, `css/hud.css`), thêm key `zh-TW`/`vi` và lệnh `window.__kr.openGuildDialogue()`.
+- **Lựa chọn an toàn**:
+  - Rê chuột trên desktop (`pointermove` chỉ raycast 4 biển hiệu nhẹ với throttle ~60ms) không ảnh hưởng FPS làng; trên di động chạm vào biển hiệu sẽ hiện thẻ dịch + tự ẩn sau vài giây hoặc khi đóng.
+- **Kết quả**: 129 / 129 PASS (+2 test mới ở `tests/world-english.test.js`), 63 / 63 file `.js` qua `node --check`.
+

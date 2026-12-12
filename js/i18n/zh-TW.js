@@ -466,4 +466,13 @@ export const ZH_TW = {
   'daily.stageToast': '每日地城：第 {stage} / 3 戰！',
   'daily.clearRewardToast': '🎉 每日複習地城通關！獲得 ✨ 符文塵 +1（總計 {dust}）！',
   'daily.clearPracticeToast': '✨ 每日地城練習完成！複習記憶更加穩固了！',
+
+  // World English Signs & Guild Choice
+  'world.signSpeakBtn': '發音',
+  'guild.promptLine': '「Welcome to the Guild! How can I help you today?」試著選出最符合情境的英文回應，開啟公會任務吧：',
+  'guild.hintWeather': '艾莉絲微笑提醒：「這句是在聊今天的天氣喔！想『登記（register）』接任務的話，再試試別的句子吧！」',
+  'guild.hintApples': '艾莉絲微笑提醒：「這句是在問哪裡買蘋果喔！試著找含有『register（登記）』和『quest（任務）』的句子！」',
+  'guild.hintDefault': '艾莉絲微笑提醒：「再看一次關鍵字：register（登記）與 quest（任務）喔！」',
+  'guild.successLine': '「Great! You are registered!」太棒了！你用自然的英文完成了任務登記，送你 1 張提示卷，快去廣場或每日地城大展身手吧！',
+  'guild.alreadyDoneLine': '「Welcome back, adventurer!」你已經完成公會登記囉！隨時可透過地圖前往新區域，或挑戰西側的每日複習地城。',
 };

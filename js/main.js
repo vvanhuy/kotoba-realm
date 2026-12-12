@@ -22,6 +22,7 @@ import {
 } from './core/profile.js';
 import { levelOf, rankOf, xpForLevel } from './core/progression.js';
 import { getAttempts, getCardStats } from './core/storage.js';
+import { speak } from './core/tts.js';
 import { esc, toast } from './core/ui.js';
 import { getZoneById } from './core/zones.js';
 import { openBestiary } from './screens/bestiary.js';
@@ -37,12 +38,18 @@ import {
   initWorld,
   isWorldPaused,
   onInteract,
+  onSignHover,
   pauseWorld,
   refreshWorldLabels,
   resumeWorld,
   setWorldZoneTheme,
   updateWorldProfile,
 } from './world/scene.js';
+import {
+  GUILD_QUEST_OPTIONS,
+  evaluateGuildChoice,
+  getSignTranslation,
+} from './world/world-english.js';
 
 const RANK_ORDER = { F: 0, E: 1, D: 2, C: 3, B: 4 };
 
@@ -54,8 +61,10 @@ const overlayRoot = document.getElementById('overlay-root');
 let currentProfile = null;
 let worldInitialized = false;
 let unsubscribeInteract = null;
+let unsubscribeSignHover = null;
 let unsubscribeAi = null;
 let activeDialogueTimer = null;
+let signTooltipTimer = null;
 const battleRenderPause = createRenderPauseState({ pauseWorld, resumeWorld });
 
 function jobNameOf(jobId) {
@@ -171,6 +180,7 @@ function renderHud() {
       </div>
     </div>
 
+    <div class="hud-sign-tooltip kr-dq-panel" id="kr-sign-tooltip" hidden></div>
     <div class="hud-bottom-tip">${esc(t('hud.worldTip'))}</div>
   `;
 
@@ -590,12 +600,187 @@ function startDailyDungeonFlow(stageIndex = 0, lockedPool = null) {
   });
 }
 
+function showSignTooltip(sign, { x = null, y = null, autoHideMs = 0, speakWord = false } = {}) {
+  const tip = hudRoot?.querySelector('#kr-sign-tooltip');
+  if (!tip) return;
+  if (signTooltipTimer) {
+    clearTimeout(signTooltipTimer);
+    signTooltipTimer = null;
+  }
+  if (!sign) {
+    tip.hidden = true;
+    tip.textContent = '';
+    return;
+  }
+
+  const trans = getSignTranslation(sign, getLang());
+  tip.textContent = '';
+  const enEl = document.createElement('div');
+  enEl.className = 'hud-sign-en';
+  enEl.textContent = `🪧 ${sign.en}`;
+  const trEl = document.createElement('div');
+  trEl.className = 'hud-sign-tr';
+  trEl.textContent = trans;
+  tip.append(enEl, trEl);
+
+  if (typeof x === 'number' && typeof y === 'number' && x > 0 && y > 0) {
+    const safeX = Math.max(12, Math.min(window.innerWidth - 230, x + 14));
+    const safeY = Math.max(70, Math.min(window.innerHeight - 100, y - 58));
+    tip.style.left = `${Math.round(safeX)}px`;
+    tip.style.top = `${Math.round(safeY)}px`;
+    tip.style.bottom = 'auto';
+    tip.style.transform = 'none';
+  } else {
+    tip.style.left = '50%';
+    tip.style.top = 'auto';
+    tip.style.bottom = '54px';
+    tip.style.transform = 'translateX(-50%)';
+  }
+
+  tip.hidden = false;
+  if (speakWord) {
+    speak(sign.en);
+  }
+  if (autoHideMs > 0) {
+    signTooltipTimer = setTimeout(() => {
+      signTooltipTimer = null;
+      if (tip) tip.hidden = true;
+    }, autoHideMs);
+  }
+}
+
+function openGuildDialogueFlow() {
+  if (!currentProfile || !overlayRoot) return;
+  const rank = rankOf(currentProfile.xp, currentProfile.bossesDefeated);
+  const rankTip =
+    rank === 'F'
+      ? t('world.receptionistTipF')
+      : rank === 'E'
+        ? t('world.receptionistTipE')
+        : t('world.receptionistTipD');
+
+  if (currentProfile.guildRegistered) {
+    openVisualNovelDialogue({
+      speaker: t('world.receptionistSpeaker'),
+      icon: '🏛️',
+      lines: [
+        t('world.receptionistWelcome', {
+          name: currentProfile.name,
+          rank,
+          job: jobNameOf(currentProfile.job),
+        }),
+        rankTip,
+        t('guild.alreadyDoneLine'),
+      ],
+    });
+    return;
+  }
+
+  pauseWorld();
+  clearDialogueTimer();
+  let feedbackHint = '';
+  let resolvedOk = false;
+
+  const closeGuild = () => {
+    overlayRoot.innerHTML = '';
+    overlayRoot.hidden = true;
+    resumeWorld();
+  };
+
+  function drawGuildChoice() {
+    overlayRoot.hidden = false;
+    overlayRoot.innerHTML = `
+      <div class="vn-backdrop" role="dialog" aria-modal="true" aria-label="${esc(t('world.receptionistSpeaker'))}">
+        <section class="card vn-box kr-dq-panel">
+          <div class="vn-header">
+            <div class="vn-speaker-wrap">
+              <span class="vn-avatar" aria-hidden="true">🏛️</span>
+              <span class="vn-speaker">${esc(t('world.receptionistSpeaker'))}</span>
+            </div>
+          </div>
+          <p class="vn-text">${esc(resolvedOk ? t('guild.successLine') : t('guild.promptLine'))}</p>
+          ${feedbackHint ? `<div class="vn-guild-hint">${esc(feedbackHint)}</div>` : ''}
+          ${
+            resolvedOk
+              ? `<div class="vn-actions">
+                   <button type="button" class="btn-primary" id="kr-guild-done">${esc(t('world.vnClose'))}</button>
+                 </div>`
+              : `<div class="vn-choice-stack">
+                   ${GUILD_QUEST_OPTIONS.map(
+                     (opt) => `
+                       <button type="button" class="btn-secondary vn-choice-btn" data-guild-opt="${esc(opt.id)}">
+                         💬 ${esc(opt.text)}
+                       </button>
+                     `,
+                   ).join('')}
+                 </div>
+                 <div class="vn-actions">
+                   <button type="button" class="btn-ghost" id="kr-guild-close">${esc(t('world.vnClose'))}</button>
+                 </div>`
+          }
+        </section>
+      </div>
+    `;
+
+    overlayRoot.querySelector('#kr-guild-close')?.addEventListener('click', () => {
+      audio.sfx('click');
+      closeGuild();
+    });
+    overlayRoot.querySelector('#kr-guild-done')?.addEventListener('click', () => {
+      audio.sfx('click');
+      closeGuild();
+    });
+    overlayRoot.querySelectorAll('[data-guild-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.sfx('click');
+        const res = evaluateGuildChoice(btn.dataset.guildOpt);
+        if (res.correct) {
+          audio.sfx('levelup');
+          resolvedOk = true;
+          feedbackHint = '';
+          currentProfile = {
+            ...currentProfile,
+            guildRegistered: true,
+            hintScrolls: (Number(currentProfile.hintScrolls) || 0) + (res.scrollReward || 1),
+          };
+          saveProfile(currentProfile);
+          renderHud();
+          drawGuildChoice();
+        } else {
+          feedbackHint = t(res.hintKey);
+          drawGuildChoice();
+        }
+      });
+    });
+  }
+
+  openVisualNovelDialogue({
+    speaker: t('world.receptionistSpeaker'),
+    icon: '🏛️',
+    lines: [
+      t('world.receptionistWelcome', {
+        name: currentProfile.name,
+        rank,
+        job: jobNameOf(currentProfile.job),
+      }),
+      rankTip,
+    ],
+    confirmLabel: t('common.next'),
+    onConfirm: drawGuildChoice,
+  });
+}
+
 function handleWorldInteract(event) {
   if (!currentProfile || !event) return;
   audio.sfx('click');
 
   const rank = rankOf(currentProfile.xp, currentProfile.bossesDefeated);
   const rankIdx = RANK_ORDER[rank] ?? 0;
+
+  if (event.kind === 'sign' && event.sign) {
+    showSignTooltip(event.sign, { autoHideMs: 4000, speakWord: true });
+    return;
+  }
 
   if (event.kind === 'monster') {
     startBattleFlow(event.id);
@@ -648,26 +833,7 @@ function handleWorldInteract(event) {
   }
 
   if (event.kind === 'npc' && event.id === 'receptionist') {
-    const rankTip =
-      rank === 'F'
-        ? t('world.receptionistTipF')
-        : rank === 'E'
-          ? t('world.receptionistTipE')
-          : t('world.receptionistTipD');
-
-    openVisualNovelDialogue({
-      speaker: t('world.receptionistSpeaker'),
-      icon: '🏛️',
-      lines: [
-        t('world.receptionistWelcome', {
-          name: currentProfile.name,
-          rank,
-          job: jobNameOf(currentProfile.job),
-        }),
-        rankTip,
-        t('world.receptionistLine3'),
-      ],
-    });
+    openGuildDialogueFlow();
     return;
   }
 
@@ -720,6 +886,15 @@ function enterWorld(profile) {
   if (!unsubscribeInteract) {
     unsubscribeInteract = onInteract(handleWorldInteract);
   }
+  if (!unsubscribeSignHover) {
+    unsubscribeSignHover = onSignHover((sign, x, y) => {
+      if (!sign) {
+        if (!signTooltipTimer) showSignTooltip(null);
+      } else {
+        showSignTooltip(sign, { x, y });
+      }
+    });
+  }
   if (!unsubscribeAi) {
     unsubscribeAi = onAiStatusChange((nextStatus) => {
       const dot = document.getElementById('kr-hud-ai-dot');
@@ -746,6 +921,10 @@ function showTitle() {
   if (unsubscribeInteract) {
     unsubscribeInteract();
     unsubscribeInteract = null;
+  }
+  if (unsubscribeSignHover) {
+    unsubscribeSignHover();
+    unsubscribeSignHover = null;
   }
   if (worldCanvas) {
     worldCanvas.hidden = true;
@@ -853,6 +1032,15 @@ function setupDebugHook() {
         currentProfile = next;
       }
       return next;
+    },
+    openGuildDialogue() {
+      if (!currentProfile) {
+        const active = getActive();
+        if (!active) return null;
+        enterWorld(active);
+      }
+      openGuildDialogueFlow();
+      return true;
     },
     grantXp(amount = 50) {
       const active = getActive();

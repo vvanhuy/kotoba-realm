@@ -359,3 +359,50 @@
 .quick-lang-row > button {
   flex: 1 1 0;
 }
+
+/* In-world English signpost floating tooltip & Guild NPC contextual choices */
+.hud-sign-tooltip {
+  position: fixed;
+  z-index: 18;
+  pointer-events: none;
+  padding: 8px 14px;
+  min-width: 170px;
+  max-width: min(86vw, 260px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-sign-en {
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: #fde68a;
+}
+
+.hud-sign-tr {
+  font-size: 0.86rem;
+  color: #e6fffb;
+}
+
+.vn-choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vn-choice-btn {
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px 14px;
+  font-size: 0.94rem;
+}
+
+.vn-guild-hint {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(46, 196, 182, 0.16);
+  border: 1px solid var(--accent);
+  color: #d7fffa;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}

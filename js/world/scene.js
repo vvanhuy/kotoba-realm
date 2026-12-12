@@ -9,6 +9,7 @@ import { createPerfMeter } from '../three-d/arena-math.js';
 import {
   createBossGate,
   createDailyGate,
+  createEnglishSignposts,
   createMonsterSpawns,
   createPlayerActor,
   createVillageEnvironment,
@@ -26,6 +27,7 @@ const VILLAGE_MOTE_COUNT = 84; // Subtle daytime soft-dot motes (<= 300 cap)
 const VILLAGE_CLOUD_SPAN = 96;
 
 const interactListeners = new Set();
+const signHoverListeners = new Set();
 
 let runtime = null;
 
@@ -516,6 +518,11 @@ export function initWorld(canvas, profile) {
   const dailyGate = createDailyGate();
   scene.add(dailyGate.group);
 
+  const signposts = createEnglishSignposts();
+  for (const sp of signposts) {
+    scene.add(sp.group);
+  }
+
   const rt = {
     canvas,
     renderer,
@@ -536,6 +543,7 @@ export function initWorld(canvas, profile) {
     monsters,
     bossGate,
     dailyGate,
+    signposts,
     moveTarget: null,
     pendingInteract: null,
     walkPhase: 0,
@@ -559,9 +567,20 @@ export function initWorld(canvas, profile) {
     getInteractables: () => [
       ...npcs.map((n) => n.group),
       ...monsters.map((m) => m.group),
+      ...signposts.map((s) => s.group),
       bossGate.group,
       dailyGate.group,
     ],
+    getHoverables: () => signposts.map((s) => s.group),
+    onHoverSign(sign, clientX, clientY) {
+      for (const cb of signHoverListeners) {
+        try {
+          cb(sign, clientX, clientY);
+        } catch {
+          // Ignore hover listener errors
+        }
+      }
+    },
     onGroundTap(point) {
       if (rt.paused) return;
       const target = clampToWorld(point.clone(), env.colliders);
@@ -575,6 +594,10 @@ export function initWorld(canvas, profile) {
     },
     onInteractTap(interact, targetPos) {
       if (rt.paused) return;
+      if (interact.kind === 'sign') {
+        emitInteract(interact);
+        return;
+      }
       rt.stuckTime = 0;
       const dist = rt.player.group.position.distanceTo(targetPos);
       const immediateRadius = interact.kind === 'gate' ? 3.2 : 2.25;
@@ -738,6 +761,14 @@ export function onInteract(cb) {
   interactListeners.add(cb);
   return () => {
     interactListeners.delete(cb);
+  };
+}
+
+export function onSignHover(cb) {
+  if (typeof cb !== 'function') return () => {};
+  signHoverListeners.add(cb);
+  return () => {
+    signHoverListeners.delete(cb);
   };
 }
 

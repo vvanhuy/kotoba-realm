@@ -467,4 +467,13 @@ export const VI = {
   'daily.stageToast': 'Hầm Ngục Mỗi Ngày: Trận {stage} / 3!',
   'daily.clearRewardToast': '🎉 Hoàn thành Hầm Ngục Mỗi Ngày! Nhận ✨ +1 Bụi Rune (Tổng: {dust})!',
   'daily.clearPracticeToast': '✨ Hoàn thành luyện tập Hầm Ngục Mỗi Ngày!',
+
+  // World English Signs & Guild Choice
+  'world.signSpeakBtn': 'Phát âm',
+  'guild.promptLine': '“Welcome to the Guild! How can I help you today?” Hãy chọn câu tiếng Anh đúng ngữ cảnh để mở nhiệm vụ công hội nhé:',
+  'guild.hintWeather': 'Iris mỉm cười gợi ý: “Câu này là nói về thời tiết hôm nay đấy! Hãy tìm câu có từ ‘register’ (đăng ký) để nhận nhiệm vụ nhé!”',
+  'guild.hintApples': 'Iris mỉm cười gợi ý: “Câu này là hỏi mua táo ở chợ rồi! Thử tìm câu có ‘register’ (đăng ký) và ‘quest’ (nhiệm vụ) xem sao!”',
+  'guild.hintDefault': 'Iris mỉm cười gợi ý: “Để ý từ khóa ‘register’ (đăng ký) và ‘quest’ (nhiệm vụ) nhé!”',
+  'guild.successLine': '“Great! You are registered!” Tuyệt vời! Bạn đã đăng ký nhiệm vụ bằng tiếng Anh rất tự nhiên — tặng bạn +1 cuộn gợi ý, chúc chuyến phiêu lưu thuận lợi!',
+  'guild.alreadyDoneLine': '“Welcome back, adventurer!” Bạn đã đăng ký Công Hội rồi! Hãy mở Bản Đồ để khám phá vùng mới hoặc thử Hầm Ngục Mỗi Ngày ở phía tây nhé.',
 };
