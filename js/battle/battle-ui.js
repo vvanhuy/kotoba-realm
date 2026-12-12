@@ -5,6 +5,14 @@ import { BOSS_DIALOGUES } from '../../data/dialogues.js';
 import { getMonster } from '../../data/monsters.js';
 import { audio } from '../core/audio.js';
 import { gameCards, loadCards } from '../core/data.js';
+import {
+  cardExampleTranslation,
+  cardMeaning,
+  formatRank,
+  getLang,
+  monsterName,
+  t,
+} from '../core/i18n.js';
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf, xpForLevel } from '../core/progression.js';
 import { getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
@@ -34,129 +42,6 @@ import {
   summarizeReviewedWords,
 } from './questions.js';
 
-const TEXT = {
-  unknownMonster: '找不到對應的魔物資料',
-  questionError: '題庫載入異常，請稍後再試',
-  rankUnit: '級',
-  levelPrefix: 'Lv.',
-  hpLabel: 'HP',
-  mpLabel: 'MP',
-  turnPrefix: '第 ',
-  turnSuffix: ' 回合',
-  comboPrefix: '連擊 ×',
-  retreatBtn: '撤退',
-  retreatConfirm: '確定要撤退回起始之村嗎？',
-  retreatCancel: '取消',
-  retreatOk: '確認撤退',
-  hintBtn: '提示',
-  hintScrollsLeft: '提示卷',
-  noScrolls: '提示卷已用完',
-  maxHintReached: '本題已達最高提示等級',
-  critWindow: '⚡ 暴擊時機',
-  critBanner: '暴擊！',
-  cutInTitle: '言靈 · 暴擊',
-  timeSuffix: ' 秒',
-  meaningInstruction: '選出對應中文意思的英文單字（可按鍵盤 1–4）：',
-  orderInstruction: '依序點擊單字片語，拼出正確英文例句：',
-  orderTrayEmpty: '點擊下方單字片語加入句子',
-  orderClear: '清除重排',
-  orderSubmit: '確認施法',
-  orderProgress: '已選',
-  talkInstruction: '面對使徒的挑釁，選出最合適的英文回應（可按 1–3）：',
-  speakBtn: '朗讀',
-  nextBtn: '下一題',
-  viewResultBtn: '查看戰果',
-  mentorTitle: '導師的建議',
-  timeoutGiven: '逾時未作答',
-  correctBanner: '施法成功！',
-  wrongBanner: '咒語失誤，受到反擊！',
-  dodgeSuccessBanner: '閃避成功！躲過魔物反擊！',
-  dodgeSuccessTag: 'MISS · 0 HP',
-  missFloat: 'MISS',
-  dodgeTitle: '閃避機會！',
-  dodgeInstruction: '魔物正在蓄力反擊！3 秒內判斷詞義是否正確：',
-  dodgeYes: '是',
-  dodgeNo: '否',
-  dodgeYesKey: 'Y / 1',
-  dodgeNoKey: 'N / 2',
-  dodgeAria: '閃避判斷區',
-  cliteTitle: '方向閃避（C-lite）',
-  cliteFromLeft: '⬅️ 魔物從左側揮擊！快按 → 向右閃避！',
-  cliteFromRight: '➡️ 魔物從右側揮擊！快按 ← 向左閃避！',
-  cliteDodgeLeft: '← 向左閃避',
-  cliteDodgeRight: '→ 向右閃避',
-  cliteLeftKey: '← / A',
-  cliteRightKey: '→ / D',
-  critTag: '暴擊 ×2',
-  weakTag: '弱點 ×3',
-  healTag: '補血咒語 +15 HP',
-  phaseBannerPrefix: '進入階段',
-  weaknessLabelPrefix: '弱點：',
-  winTitle: '戰鬥勝利！',
-  loseTitle: '戰敗',
-  loseNote: '別灰心！本次獲得的經驗值已全數保留，回村後會恢復體力。',
-  xpGainedLabel: '獲得經驗值',
-  accuracyLabel: '答對題數',
-  maxStreakLabel: '最高連擊',
-  currentRankLabel: '目前等級／階級',
-  reviewedWordsLabel: '本次複習單字',
-  levelUpBanner: '等級提升！',
-  rankUpBanner: '冒險者階級晉升！',
-  bossRewardPrefix: '獲得稱號',
-  bossScrollReward: '提示卷 +',
-  backToVillage: '回村',
-  rematchBtn: '再戰',
-  resultKeyHint: 'Enter 確認 · Esc 回村 · ←→ 切換按鈕',
-  hintLv1Prefix: '提示 Lv.1：',
-  hintLv2Prefix: '提示 Lv.2（會中斷連擊）：',
-  hintLv3Prefix: '提示 Lv.3（本題 0 XP，並加入複習）：',
-  hintFirstLetter: '首字母為',
-  hintFirstWord: '第一個單字是',
-  hintTalkLead: '正確回應開頭為',
-  hintPosLabel: '詞性',
-  hintExampleLabel: '例句',
-  hintMeaningLabel: '句意',
-  hintEliminated: '已為你排除一個錯誤選項。',
-  boxLabel: '熟練度盒',
-  orderTrayAria: '句子排列區',
-  orderBankAria: '單字片語區',
-  stageAria: '戰鬥舞台',
-  commandAria: '戰鬥指令區',
-  skillFireball: '火球',
-  skillSpellSlash: '拼字斬',
-  skillListen: '聆聽',
-  skillOrder: '重組',
-  skillTalk: '對話',
-  skillMenuTitle: '選擇技能',
-  skillMenuHint: '↑↓←→ 或 1–4 選擇，Enter 確認',
-  skillFireballDesc: '選擇詞義 · 普通',
-  skillSpellSlashDesc: '拼寫單字 · 傷害 ×2',
-  skillListenDesc: '聽音選義 · 朗讀',
-  skillOrderDesc: '重組例句 · 文法',
-  skillSpellTag: '拼字斬 ×2',
-  spellPlaceholder: '輸入英文單字…',
-  spellSubmit: '確認施法',
-  listenHeaderSub: '聽音選義',
-  listenReplay: '重聽發音',
-  listenNoVoiceNotice: '目前瀏覽器無可用英文語音，已顯示單字提示',
-  listenFallbackPrefix: '🔇 無語音提示 · 單字：',
-  orderHeaderSub: '例句咒語',
-  orderKeyHint: '點擊或按 1–9 / ←→ 選字，Backspace 退回，Enter 施法',
-  talkHeaderSub: '破除挑釁',
-  narrCastMid: ' 的',
-  narrCastEnd: '！',
-  narrCastSuffix: ' 的火球！',
-  narrDamageMid: ' 受到 ',
-  narrDamageSuffix: ' 點傷害！',
-  narrCritPrefix: '暴擊！',
-  narrCounterSuffix: ' 發動反擊！',
-  narrDodgeOk: '閃避成功！',
-  narrHeal: '補血咒語！恢復 15 點體力！',
-  narrDefeatEnemySuffix: ' 被擊倒了！',
-  xpProgressLabel: '等級經驗進度',
-  nextLvPrefix: '距離下一級 ',
-};
-
 const SKILL_BY_TYPE = {
   meaning: 'vocab',
   spell: 'vocab',
@@ -165,36 +50,38 @@ const SKILL_BY_TYPE = {
   talk: 'talk',
 };
 
-const BATTLE_SKILLS = [
-  {
-    id: 'fireball',
-    name: TEXT.skillFireball,
-    desc: TEXT.skillFireballDesc,
-    questionType: 'meaning',
-    skillMult: 1,
-  },
-  {
-    id: 'spellslash',
-    name: TEXT.skillSpellSlash,
-    desc: TEXT.skillSpellSlashDesc,
-    questionType: 'spell',
-    skillMult: 2,
-  },
-  {
-    id: 'listen',
-    name: TEXT.skillListen,
-    desc: TEXT.skillListenDesc,
-    questionType: 'listen',
-    skillMult: 1,
-  },
-  {
-    id: 'order',
-    name: TEXT.skillOrder,
-    desc: TEXT.skillOrderDesc,
-    questionType: 'order',
-    skillMult: 1,
-  },
-];
+function getBattleSkills() {
+  return [
+    {
+      id: 'fireball',
+      name: t('battle.skill.fireball'),
+      desc: t('battle.skill.fireball.desc'),
+      questionType: 'meaning',
+      skillMult: 1,
+    },
+    {
+      id: 'spellslash',
+      name: t('battle.skill.spellslash'),
+      desc: t('battle.skill.spellslash.desc'),
+      questionType: 'spell',
+      skillMult: 2,
+    },
+    {
+      id: 'listen',
+      name: t('battle.skill.listen'),
+      desc: t('battle.skill.listen.desc'),
+      questionType: 'listen',
+      skillMult: 1,
+    },
+    {
+      id: 'order',
+      name: t('battle.skill.order'),
+      desc: t('battle.skill.order.desc'),
+      questionType: 'order',
+      skillMult: 1,
+    },
+  ];
+}
 
 // Art asset configuration: only real monster IDs defined in data/monsters.js.
 // Missing images automatically fall back to CSS placeholder cards with the existing SVG art.
@@ -287,33 +174,55 @@ function maskWordInExample(example, word) {
 }
 
 function buildFallbackExplanation({ question, card, givenCard, given }) {
+  const lang = getLang();
   if ((question.type === 'meaning' || question.type === 'spell' || question.type === 'listen') && card) {
     if (givenCard) {
-      return `正確答案是 ${card.word}：${card.zh}。你選的 ${givenCard.word} 是：${givenCard.zh}。`;
+      return t('battle.fallbackWordWithGiven', {
+        word: card.word,
+        meaning: cardMeaning(card, lang),
+        givenWord: givenCard.word,
+        givenMeaning: cardMeaning(givenCard, lang),
+      });
     }
-    return `正確答案是 ${card.word}：${card.zh}。你的答案是 ${given}。`;
+    return t('battle.fallbackWord', {
+      word: card.word,
+      meaning: cardMeaning(card, lang),
+      given,
+    });
   }
   if (question.type === 'order' && card) {
-    const zhPart = card.exampleZh ? `（${card.exampleZh}）` : '';
-    const givenPart = given ? ` 你的排列是：${given}` : '';
-    return `正確語序是：${card.example}${zhPart}${givenPart}`;
+    const trans = cardExampleTranslation(card, lang);
+    const transPart = trans ? ` (${trans})` : '';
+    const givenPart = given ? t('battle.fallbackOrderGiven', { given }) : '';
+    return t('battle.fallbackOrder', {
+      example: card.example,
+      transPart,
+      givenPart,
+    });
   }
   if (question.type === 'talk') {
     const match = BOSS_DIALOGUES.find((d) => d.taunt === question.taunt);
-    const zhPart = match?.tauntZh ? `（使徒的話：${match.tauntZh}）` : '';
-    return `最適合的回應是：「${question.answer}」。${zhPart}`;
+    const tauntTrans = lang === 'vi' ? match?.tauntVi || match?.tauntZh : match?.tauntZh;
+    const tauntPart = tauntTrans ? t('battle.fallbackTalkTaunt', { taunt: tauntTrans }) : '';
+    return t('battle.fallbackTalk', { answer: question.answer, tauntPart });
   }
-  return `正確答案是 ${question.answer}。`;
+  return t('battle.fallbackGeneric', { answer: question.answer });
 }
 
 function currentQuestionConfig(monster, state) {
   if (monster.isBoss && monster.phases?.[state.phase]) {
     const phaseDef = monster.phases[state.phase];
+    const phaseNameKey = `monster.${monster.id}.phase${state.phase}`;
+    const localizedPhaseName =
+      t(phaseNameKey) !== phaseNameKey ? t(phaseNameKey) : phaseDef.name || '';
+    const weakKey = `monster.${monster.id}.weaknessP${state.phase}`;
+    const localizedWeak =
+      phaseDef.weaknessLabel && t(weakKey) !== weakKey ? t(weakKey) : phaseDef.weaknessLabel || '';
     return {
       questionType: phaseDef.questionType,
       timeLimitMs: Number(phaseDef.timeLimitMs) || 0,
-      phaseName: phaseDef.name || '',
-      weaknessLabel: phaseDef.weaknessLabel || '',
+      phaseName: localizedPhaseName,
+      weaknessLabel: localizedWeak,
     };
   }
   return {
@@ -364,13 +273,15 @@ export function openBattle(monsterId, profile, options = {}) {
 
   const monster = getMonster(monsterId);
   if (!monster) {
-    toast(TEXT.unknownMonster);
+    toast(t('battle.unknownMonster'));
     return null;
   }
   if (!container) {
     return null;
   }
 
+  const displayMonsterName = monsterName(monster);
+  const battleSkills = getBattleSkills();
   const artConfig = MONSTER_ART_MAP[monster.id] || DEFAULT_MONSTER_ART;
 
   let workingProfile = {
@@ -406,7 +317,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let selectedOptionIndex = 0;
   let isSkillMenuPhase = false;
   let selectedSkillIndex = 0;
-  let activeSkill = BATTLE_SKILLS[0];
+  let activeSkill = battleSkills[0];
   let isResolved = false;
   let debugForceNextCrit = false;
   let confirmRetreat = false;
@@ -997,6 +908,7 @@ export function openBattle(monsterId, profile, options = {}) {
     retreatArmedAt = 0;
     hintLocked = false;
 
+    const lang = getLang();
     if (questionType === 'meaning') {
       currentCard = pickNonRepeatingCard(allCards, {
         topic: monster.topic,
@@ -1004,7 +916,7 @@ export function openBattle(monsterId, profile, options = {}) {
         rng,
       });
       lastCardId = currentCard.id;
-      currentQuestion = makeMeaningQuestion(currentCard, allCards, rng);
+      currentQuestion = makeMeaningQuestion(currentCard, allCards, rng, lang);
     } else if (questionType === 'spell') {
       currentCard = pickNonRepeatingCard(allCards, {
         topic: monster.topic,
@@ -1012,7 +924,7 @@ export function openBattle(monsterId, profile, options = {}) {
         rng,
       });
       lastCardId = currentCard.id;
-      currentQuestion = makeSpellQuestion(currentCard);
+      currentQuestion = makeSpellQuestion(currentCard, lang);
     } else if (questionType === 'listen') {
       currentCard = pickNonRepeatingCard(allCards, {
         topic: monster.topic,
@@ -1020,7 +932,7 @@ export function openBattle(monsterId, profile, options = {}) {
         rng,
       });
       lastCardId = currentCard.id;
-      currentQuestion = makeListenQuestion(currentCard, allCards, rng);
+      currentQuestion = makeListenQuestion(currentCard, allCards, rng, lang);
     } else if (questionType === 'order') {
       currentCard = pickNonRepeatingCard(officialCards, {
         topic: monster.topic,
@@ -1055,8 +967,8 @@ export function openBattle(monsterId, profile, options = {}) {
       return null;
     }
     const idx = resolveSkillSlot(slotInput);
-    if (idx < 0 || idx >= BATTLE_SKILLS.length) return null;
-    const skillDef = BATTLE_SKILLS[idx];
+    if (idx < 0 || idx >= battleSkills.length) return null;
+    const skillDef = battleSkills[idx];
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
@@ -1127,6 +1039,7 @@ export function openBattle(monsterId, profile, options = {}) {
   function buildHintLines() {
     if (hintLevel <= 0 || !currentQuestion) return [];
     const lines = [];
+    const lang = getLang();
 
     if (
       (currentQuestion.type === 'meaning' ||
@@ -1137,44 +1050,48 @@ export function openBattle(monsterId, profile, options = {}) {
       if (hintLevel >= 1) {
         const firstChar = currentCard.word.slice(0, 1);
         const ipaPart = currentCard.ipa ? ` ${currentCard.ipa}` : '';
-        lines.push(`${TEXT.hintLv1Prefix}${TEXT.hintFirstLetter}「${firstChar}…」${ipaPart}`);
+        lines.push(t('battle.hintLv1Word', { char: firstChar, ipa: ipaPart }));
       }
       if (hintLevel >= 2) {
         const masked = maskWordInExample(currentCard.example, currentCard.word);
-        lines.push(
-          `${TEXT.hintLv2Prefix}${TEXT.hintPosLabel} ${currentCard.pos}｜${TEXT.hintExampleLabel}：${masked}`,
-        );
+        lines.push(t('battle.hintLv2Word', { pos: currentCard.pos, masked }));
       }
       if (hintLevel >= 3) {
         lines.push(
-          `${TEXT.hintLv3Prefix}答案是 ${currentCard.word}（${currentCard.zh}）— ${currentCard.example}`,
+          t('battle.hintLv3Word', {
+            word: currentCard.word,
+            meaning: cardMeaning(currentCard, lang),
+            example: currentCard.example,
+          }),
         );
       }
     } else if (currentQuestion.type === 'order' && currentCard) {
       const answerWords = currentQuestion.answer.split(/\s+/);
       if (hintLevel >= 1) {
-        lines.push(`${TEXT.hintLv1Prefix}${TEXT.hintFirstWord}「${answerWords[0]}」`);
+        lines.push(t('battle.hintLv1Order', { word: answerWords[0] }));
       }
       if (hintLevel >= 2) {
         const leadTwo = answerWords.slice(0, 2).join(' ');
-        const zhPart = currentCard.exampleZh ? `${TEXT.hintMeaningLabel}：${currentCard.exampleZh}｜` : '';
-        lines.push(`${TEXT.hintLv2Prefix}${zhPart}開頭為「${leadTwo}…」`);
+        const exTrans = cardExampleTranslation(currentCard, lang);
+        const meaningPart = exTrans ? `${t('battle.hintMeaningPrefix')}${exTrans} ｜ ` : '';
+        lines.push(t('battle.hintLv2Order', { meaningPart, lead: leadTwo }));
       }
       if (hintLevel >= 3) {
-        lines.push(`${TEXT.hintLv3Prefix}完整句：${currentCard.example}`);
+        lines.push(t('battle.hintLv3Order', { example: currentCard.example }));
       }
     } else if (currentQuestion.type === 'talk') {
       const answerWords = currentQuestion.answer.split(/\s+/);
       if (hintLevel >= 1) {
-        lines.push(`${TEXT.hintLv1Prefix}${TEXT.hintTalkLead}「${answerWords.slice(0, 2).join(' ')}…」`);
+        lines.push(t('battle.hintLv1Talk', { lead: answerWords.slice(0, 2).join(' ') }));
       }
       if (hintLevel >= 2) {
         const match = BOSS_DIALOGUES.find((d) => d.taunt === currentQuestion.taunt);
-        const zhPart = match?.tauntZh ? `${match.tauntZh}｜` : '';
-        lines.push(`${TEXT.hintLv2Prefix}${zhPart}${TEXT.hintEliminated}`);
+        const tauntTrans = lang === 'vi' ? match?.tauntVi || match?.tauntZh : match?.tauntZh;
+        const tauntPart = tauntTrans ? `${tauntTrans} ｜ ` : '';
+        lines.push(t('battle.hintLv2Talk', { tauntPart }));
       }
       if (hintLevel >= 3) {
-        lines.push(`${TEXT.hintLv3Prefix}建議回應：「${currentQuestion.answer}」`);
+        lines.push(t('battle.hintLv3Talk', { answer: currentQuestion.answer }));
       }
     }
 
@@ -1201,7 +1118,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!hintBtn) return;
     const scrolls = workingProfile.hintScrolls || 0;
     const nextLv = Math.min(3, hintLevel + 1);
-    hintBtn.textContent = `📜 ${TEXT.hintBtn} Lv.${nextLv}（${TEXT.hintScrollsLeft} ${scrolls}）`;
+    hintBtn.textContent = `📜 ${t('battle.hintBtn', { level: nextLv, scrolls })}`;
     hintBtn.disabled =
       isSkillMenuPhase || isResolved || isAnimating || hintLocked || hintLevel >= 3 || scrolls <= 0;
   }
@@ -1239,7 +1156,7 @@ export function openBattle(monsterId, profile, options = {}) {
         fillEl.classList.toggle('is-low', pct <= 25);
       }
       if (labelEl) {
-        labelEl.textContent = `${(remain / 1000).toFixed(1)}${TEXT.timeSuffix}`;
+        labelEl.textContent = `${(remain / 1000).toFixed(1)}${t('battle.timeSuffix')}`;
       }
       if (critEl) {
         critEl.hidden = !inCrit;
@@ -1248,7 +1165,7 @@ export function openBattle(monsterId, profile, options = {}) {
       if (remain <= 0) {
         clearInterval(timerInterval);
         timerInterval = null;
-        handleSubmission(false, TEXT.timeoutGiven, elapsed);
+        handleSubmission(false, t('battle.timeoutGiven'), elapsed);
       }
     };
 
@@ -1259,11 +1176,11 @@ export function openBattle(monsterId, profile, options = {}) {
   function triggerUseHint() {
     if (isResolved || isAnimating || !currentQuestion || hintLocked || performance.now() < inputUnlockedAt) return;
     if (hintLevel >= 3) {
-      toast(TEXT.maxHintReached);
+      toast(t('battle.maxHintReached'));
       return;
     }
     if ((workingProfile.hintScrolls || 0) <= 0) {
-      toast(TEXT.noScrolls);
+      toast(t('battle.noScrolls'));
       return;
     }
 
@@ -1326,7 +1243,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const turnComboEl = container.querySelector('#kr-stage-turn-combo');
     if (turnComboEl) {
-      turnComboEl.textContent = `${TEXT.turnPrefix}${turnNumber}${TEXT.turnSuffix} · ${TEXT.comboPrefix}${battleState.streak}`;
+      turnComboEl.textContent = t('battle.turnLabel', { turn: turnNumber, streak: battleState.streak });
       turnComboEl.classList.toggle('has-combo', battleState.streak > 0);
     }
 
@@ -1343,7 +1260,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const weakPill = container.querySelector('#kr-stage-weakness-pill');
     if (weakPill) {
       if (cfg.weaknessLabel) {
-        weakPill.textContent = `${TEXT.weaknessLabelPrefix}${cfg.weaknessLabel}`;
+        weakPill.textContent = `${t('battle.weaknessPrefix')}${cfg.weaknessLabel}`;
         weakPill.hidden = false;
       } else {
         weakPill.hidden = true;
@@ -1352,8 +1269,8 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const playerRankEl = container.querySelector('#kr-battle-player-rank');
     const playerLvEl = container.querySelector('#kr-battle-player-lv');
-    if (playerRankEl) playerRankEl.textContent = `${rank}${TEXT.rankUnit}`;
-    if (playerLvEl) playerLvEl.textContent = `${TEXT.levelPrefix}${level}`;
+    if (playerRankEl) playerRankEl.textContent = formatRank(rank);
+    if (playerLvEl) playerLvEl.textContent = `${t('common.levelPrefix')}${level}`;
 
     const enemyBar = container.querySelector('#kr-enemy-hp-fill');
     const enemyText = container.querySelector('#kr-enemy-hp-text');
@@ -1409,13 +1326,13 @@ export function openBattle(monsterId, profile, options = {}) {
         : 0;
 
       if (isCrit) {
-        setNarration(`「${TEXT.cutInTitle}」`);
+        setNarration(`「${t('battle.cutInTitle')}」`);
         playCritCutIn(reduced);
       }
 
       const startSpellSequence = () => {
-        const castName = activeSkill?.name || TEXT.skillFireball;
-        setNarration(`${workingProfile.name}${TEXT.narrCastMid}${castName}${TEXT.narrCastEnd}`);
+        const castName = activeSkill?.name || t('battle.skill.fireball');
+        setNarration(t('battle.narrCast', { hero: workingProfile.name, skill: castName }));
         triggerAnimClass(playerActor, 'is-lunge', reduced ? 120 : 440);
         schedule(() => {
           spawnSpellProjectile(spellText, isCrit);
@@ -1423,13 +1340,17 @@ export function openBattle(monsterId, profile, options = {}) {
 
         const impactDelay = reduced ? 40 : 250;
         schedule(() => {
-          const prefix = isCrit ? `${TEXT.critTag} ` : '';
+          const prefix = isCrit ? `${t('battle.critTag')} ` : '';
           spawnFloatingText('enemy', `${prefix}-${battleState.lastDamage}`, isCrit ? 'crit' : 'hit');
           setNarration(
-            `${isCrit ? TEXT.narrCritPrefix : ''}${monster.name}${TEXT.narrDamageMid}${battleState.lastDamage}${TEXT.narrDamageSuffix}`,
+            t('battle.narrDamage', {
+              prefix: isCrit ? t('battle.narrCritPrefix') : '',
+              target: displayMonsterName,
+              dmg: battleState.lastDamage,
+            }),
           );
           if (events.includes('weak')) {
-            schedule(() => spawnFloatingText('enemy', TEXT.weakTag, 'weak'), reduced ? 40 : 120);
+            schedule(() => spawnFloatingText('enemy', t('battle.weakTag'), 'weak'), reduced ? 40 : 120);
           }
           triggerAnimClass(enemyActor, 'is-hit', reduced ? 160 : 440);
 
@@ -1442,8 +1363,8 @@ export function openBattle(monsterId, profile, options = {}) {
         if (events.includes('heal')) {
           schedule(() => {
             triggerAnimClass(playerActor, 'is-heal', reduced ? 160 : 560);
-            spawnFloatingText('player', TEXT.healTag, 'heal');
-            setNarration(TEXT.narrHeal);
+            spawnFloatingText('player', t('battle.healTag'), 'heal');
+            setNarration(t('battle.narrHeal'));
           }, reduced ? 60 : 300);
         }
 
@@ -1454,7 +1375,7 @@ export function openBattle(monsterId, profile, options = {}) {
           const resultDelay = reduced ? 420 : 1280;
           schedule(() => {
             enemyActor?.classList.add('is-defeated');
-            setNarration(`${monster.name}${TEXT.narrDefeatEnemySuffix}`);
+            setNarration(t('battle.narrDefeatEnemy', { monster: displayMonsterName }));
           }, dissolveStart);
           schedule(() => {
             transitionToResultScreen();
@@ -1470,13 +1391,13 @@ export function openBattle(monsterId, profile, options = {}) {
     }
 
     if (events.includes('counter')) {
-      setNarration(`${monster.name}${TEXT.narrCounterSuffix}`);
+      setNarration(t('battle.narrCounter', { monster: displayMonsterName }));
       triggerAnimClass(enemyActor, 'is-lunge', reduced ? 120 : 440);
       if (events.includes('dodge')) {
         schedule(() => {
-          spawnFloatingText('player', TEXT.missFloat, 'dodge');
+          spawnFloatingText('player', t('battle.missFloat'), 'dodge');
           triggerAnimClass(playerActor, 'is-dodge', reduced ? 140 : 420);
-          setNarration(TEXT.narrDodgeOk);
+          setNarration(t('battle.narrDodgeOk'));
         }, reduced ? 20 : 180);
       } else {
         schedule(() => {
@@ -1484,7 +1405,11 @@ export function openBattle(monsterId, profile, options = {}) {
           triggerAnimClass(playerActor, 'is-hit', reduced ? 160 : 420);
           triggerAnimClass(arenaEl, 'is-danger-shake', reduced ? 200 : 480);
           setNarration(
-            `${workingProfile.name}${TEXT.narrDamageMid}${monster.counterDamage}${TEXT.narrDamageSuffix}`,
+            t('battle.narrDamage', {
+              prefix: '',
+              target: workingProfile.name,
+              dmg: monster.counterDamage,
+            }),
           );
         }, reduced ? 20 : 180);
       }
@@ -1505,12 +1430,12 @@ export function openBattle(monsterId, profile, options = {}) {
       if (steps.includes('heroCast')) {
         const isCrit = steps.includes('projectileCrit');
         if (steps.includes('cutIn')) {
-          setNarration(`「${TEXT.cutInTitle}」`);
+          setNarration(`「${t('battle.cutInTitle')}」`);
           await playCritCutIn(reduced);
           if (closed || !arenaHandle) return;
         }
-        const castName = activeSkill?.name || TEXT.skillFireball;
-        setNarration(`${workingProfile.name}${TEXT.narrCastMid}${castName}${TEXT.narrCastEnd}`);
+        const castName = activeSkill?.name || t('battle.skill.fireball');
+        setNarration(t('battle.narrCast', { hero: workingProfile.name, skill: castName }));
         const castPromise = arenaHandle.animator.play('cast');
 
         await waitMs(
@@ -1529,7 +1454,7 @@ export function openBattle(monsterId, profile, options = {}) {
           arenaHandle.shakeCamera();
         }
         if (steps.includes('critBanner') && critBanner) {
-          critBanner.textContent = TEXT.critBanner;
+          critBanner.textContent = t('battle.critBanner');
           triggerAnimClass(critBanner, 'is-active', reduced ? 320 : ARENA_FX_CONFIG.critBannerMs);
         }
 
@@ -1540,10 +1465,14 @@ export function openBattle(monsterId, profile, options = {}) {
         });
 
         setNarration(
-          `${isCrit ? TEXT.narrCritPrefix : ''}${monster.name}${TEXT.narrDamageMid}${battleState.lastDamage}${TEXT.narrDamageSuffix}`,
+          t('battle.narrDamage', {
+            prefix: isCrit ? t('battle.narrCritPrefix') : '',
+            target: displayMonsterName,
+            dmg: battleState.lastDamage,
+          }),
         );
 
-        const dmgPrefix = isCrit ? `${TEXT.critTag} ` : '';
+        const dmgPrefix = isCrit ? `${t('battle.critTag')} ` : '';
         spawn3dFloatingText(
           'monsterHead',
           `${dmgPrefix}-${battleState.lastDamage}`,
@@ -1551,7 +1480,7 @@ export function openBattle(monsterId, profile, options = {}) {
           0,
         );
         if (steps.includes('weakText')) {
-          spawn3dFloatingText('monsterHead', TEXT.weakTag, 'weak', -26);
+          spawn3dFloatingText('monsterHead', t('battle.weakTag'), 'weak', -26);
         }
 
         const parallelTasks = [castPromise];
@@ -1560,8 +1489,8 @@ export function openBattle(monsterId, profile, options = {}) {
         }
         if (hasHeal) {
           parallelTasks.push(arenaHandle.spawnHealParticles({ reducedMotion: reduced }));
-          spawn3dFloatingText('heroHead', TEXT.healTag, 'heal', 0);
-          setNarration(TEXT.narrHeal);
+          spawn3dFloatingText('heroHead', t('battle.healTag'), 'heal', 0);
+          setNarration(t('battle.narrHeal'));
           syncStageHud();
         }
 
@@ -1569,12 +1498,12 @@ export function openBattle(monsterId, profile, options = {}) {
         if (closed || !arenaHandle) return;
 
         if (steps.includes('monsterDie') || steps.includes('heroVictory')) {
-          setNarration(`${monster.name}${TEXT.narrDefeatEnemySuffix}`);
+          setNarration(t('battle.narrDefeatEnemy', { monster: displayMonsterName }));
           await transitionToResultScreen();
           return;
         }
       } else if (steps.includes('monsterAttack')) {
-        setNarration(`${monster.name}${TEXT.narrCounterSuffix}`);
+        setNarration(t('battle.narrCounter', { monster: displayMonsterName }));
         const atkPromise = arenaHandle.monsterAnim('attack');
 
         await waitMs(
@@ -1588,9 +1517,9 @@ export function openBattle(monsterId, profile, options = {}) {
           const dir = dodgeDir === -1 || dodgeDir === 1 ? dodgeDir : rng() < 0.5 ? -1 : 1;
           const dodgePromise = arenaHandle.animator.play('dodge', { dir });
           syncStageHud();
-          setNarration(TEXT.narrDodgeOk);
+          setNarration(t('battle.narrDodgeOk'));
           if (steps.includes('missText')) {
-            spawn3dFloatingText('heroHead', TEXT.missFloat, 'dodge', 0);
+            spawn3dFloatingText('heroHead', t('battle.missFloat'), 'dodge', 0);
           }
           await Promise.all([atkPromise, dodgePromise]);
           return;
@@ -1603,7 +1532,11 @@ export function openBattle(monsterId, profile, options = {}) {
         }
         syncStageHud();
         setNarration(
-          `${workingProfile.name}${TEXT.narrDamageMid}${monster.counterDamage}${TEXT.narrDamageSuffix}`,
+          t('battle.narrDamage', {
+            prefix: '',
+            target: workingProfile.name,
+            dmg: monster.counterDamage,
+          }),
         );
         spawn3dFloatingText('heroHead', `-${monster.counterDamage}`, 'counter', 0);
 
@@ -1669,11 +1602,12 @@ export function openBattle(monsterId, profile, options = {}) {
       return (Number(stat.seen) || 0) >= 1 && box >= 1;
     });
 
+    const lang = getLang();
     const primaryPool = learnedPool.length > 0 ? learnedPool : battlePool;
-    let picked = pickDodgeQuestion(primaryPool, fullExcluded, rng, battlePool);
+    let picked = pickDodgeQuestion(primaryPool, fullExcluded, rng, battlePool, lang);
     if (!picked && lastDodgeCardId) {
       // Last-resort fallback for tiny pools: relax only lastDodgeCardId while still excluding current/wrong card
-      picked = pickDodgeQuestion(battlePool, baseExcluded, rng, battlePool);
+      picked = pickDodgeQuestion(battlePool, baseExcluded, rng, battlePool, lang);
     }
     if (picked) {
       lastDodgeCardId = picked.cardId;
@@ -1769,11 +1703,11 @@ export function openBattle(monsterId, profile, options = {}) {
     panel.id = 'kr-dodge-panel';
 
     const header = el('div', 'battle-dodge-header');
-    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${TEXT.cliteTitle}`));
+    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${t('battle.cliteTitle')}`));
     const timerLabel = el(
       'span',
       'battle-dodge-timer-label',
-      `${(session.telegraphMs / 1000).toFixed(2)}${TEXT.timeSuffix}`,
+      `${(session.telegraphMs / 1000).toFixed(2)}${t('battle.timeSuffix')}`,
     );
     timerLabel.id = 'kr-dodge-timer-label';
     header.appendChild(timerLabel);
@@ -1790,7 +1724,7 @@ export function openBattle(monsterId, profile, options = {}) {
       el(
         'div',
         'battle-dodge-prompt',
-        session.attackDir === 'left' ? TEXT.cliteFromLeft : TEXT.cliteFromRight,
+        session.attackDir === 'left' ? t('battle.cliteFromLeft') : t('battle.cliteFromRight'),
       ),
     );
 
@@ -1798,14 +1732,14 @@ export function openBattle(monsterId, profile, options = {}) {
     const leftBtn = el('button', 'battle-dodge-btn is-yes');
     leftBtn.type = 'button';
     leftBtn.id = 'kr-clite-left';
-    leftBtn.appendChild(el('span', 'dodge-btn-main', TEXT.cliteDodgeLeft));
-    leftBtn.appendChild(el('span', 'dodge-btn-key', TEXT.cliteLeftKey));
+    leftBtn.appendChild(el('span', 'dodge-btn-main', t('battle.cliteDodgeLeft')));
+    leftBtn.appendChild(el('span', 'dodge-btn-key', t('battle.cliteLeftKey')));
 
     const rightBtn = el('button', 'battle-dodge-btn is-no');
     rightBtn.type = 'button';
     rightBtn.id = 'kr-clite-right';
-    rightBtn.appendChild(el('span', 'dodge-btn-main', TEXT.cliteDodgeRight));
-    rightBtn.appendChild(el('span', 'dodge-btn-key', TEXT.cliteRightKey));
+    rightBtn.appendChild(el('span', 'dodge-btn-main', t('battle.cliteDodgeRight')));
+    rightBtn.appendChild(el('span', 'dodge-btn-key', t('battle.cliteRightKey')));
 
     actions.append(leftBtn, rightBtn);
     panel.appendChild(actions);
@@ -1870,7 +1804,7 @@ export function openBattle(monsterId, profile, options = {}) {
       const remain = Math.max(0, session.telegraphMs - elapsed);
       const pct = Math.max(0, Math.min(100, (remain / session.telegraphMs) * 100));
       fill.style.width = `${pct}%`;
-      timerLabel.textContent = `${(remain / 1000).toFixed(2)}${TEXT.timeSuffix}`;
+      timerLabel.textContent = `${(remain / 1000).toFixed(2)}${t('battle.timeSuffix')}`;
       if (remain <= 0) {
         resolveClite(null);
       }
@@ -1898,11 +1832,11 @@ export function openBattle(monsterId, profile, options = {}) {
     panel.id = 'kr-dodge-panel';
 
     const header = el('div', 'battle-dodge-header');
-    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${TEXT.dodgeTitle}`));
+    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${t('battle.dodgeTitle')}`));
     const timerLabel = el(
       'span',
       'battle-dodge-timer-label',
-      `${(DODGE_LIMIT_MS / 1000).toFixed(1)}${TEXT.timeSuffix}`,
+      `${(DODGE_LIMIT_MS / 1000).toFixed(1)}${t('battle.timeSuffix')}`,
     );
     timerLabel.id = 'kr-dodge-timer-label';
     header.appendChild(timerLabel);
@@ -1915,9 +1849,9 @@ export function openBattle(monsterId, profile, options = {}) {
     track.appendChild(fill);
     panel.appendChild(track);
 
-    panel.appendChild(el('div', 'battle-dodge-instruction', TEXT.dodgeInstruction));
+    panel.appendChild(el('div', 'battle-dodge-instruction', t('battle.dodgeInstruction')));
     panel.appendChild(
-      el('div', 'battle-dodge-prompt', `「${dodgeQ.word} = ${dodgeQ.shownZh}？」`),
+      el('div', 'battle-dodge-prompt', `「${dodgeQ.prompt}」`),
     );
 
     const actions = el('div', 'battle-dodge-actions');
@@ -1926,15 +1860,15 @@ export function openBattle(monsterId, profile, options = {}) {
     yesBtn.type = 'button';
     yesBtn.id = 'kr-dodge-yes';
     yesBtn.dataset.dodgeChoice = 'true';
-    yesBtn.appendChild(el('span', 'dodge-btn-main', `⭕ ${TEXT.dodgeYes}`));
-    yesBtn.appendChild(el('span', 'dodge-btn-key', TEXT.dodgeYesKey));
+    yesBtn.appendChild(el('span', 'dodge-btn-main', `⭕ ${t('battle.dodgeYes')}`));
+    yesBtn.appendChild(el('span', 'dodge-btn-key', t('battle.dodgeYesKey')));
 
     const noBtn = el('button', 'battle-dodge-btn is-no');
     noBtn.type = 'button';
     noBtn.id = 'kr-dodge-no';
     noBtn.dataset.dodgeChoice = 'false';
-    noBtn.appendChild(el('span', 'dodge-btn-main', `✖️ ${TEXT.dodgeNo}`));
-    noBtn.appendChild(el('span', 'dodge-btn-key', TEXT.dodgeNoKey));
+    noBtn.appendChild(el('span', 'dodge-btn-main', `✖️ ${t('battle.dodgeNo')}`));
+    noBtn.appendChild(el('span', 'dodge-btn-key', t('battle.dodgeNoKey')));
 
     actions.appendChild(yesBtn);
     actions.appendChild(noBtn);
@@ -2001,7 +1935,7 @@ export function openBattle(monsterId, profile, options = {}) {
       const pct = Math.max(0, Math.min(100, (remain / DODGE_LIMIT_MS) * 100));
 
       fill.style.width = `${pct}%`;
-      timerLabel.textContent = `${(remain / 1000).toFixed(1)}${TEXT.timeSuffix}`;
+      timerLabel.textContent = `${(remain / 1000).toFixed(1)}${t('battle.timeSuffix')}`;
 
       if (remain <= 0) {
         resolveDodge(null);
@@ -2062,7 +1996,7 @@ export function openBattle(monsterId, profile, options = {}) {
       reviewedWordEntries.push({
         id: currentCard.id,
         word: currentCard.word,
-        zh: currentCard.zh,
+        zh: cardMeaning(currentCard),
         correct,
       });
     }
@@ -2213,22 +2147,22 @@ export function openBattle(monsterId, profile, options = {}) {
     if (hintBox) hintBox.hidden = true;
 
     const battleFinished = battleState.status === 'win' || battleState.status === 'lose';
-    const nextLabel = battleFinished ? TEXT.viewResultBtn : TEXT.nextBtn;
+    const nextLabel = battleFinished ? t('battle.viewResultBtn') : t('battle.nextBtn');
     const speakTarget = currentCard?.example || currentCard?.word || currentQuestion.answer || '';
 
     const cardEl = el('div', `battle-feedback-card ${correct ? 'is-correct' : 'is-wrong'}`);
     const topRow = el('div', 'battle-feedback-top');
 
     if (correct) {
-      topRow.appendChild(el('strong', 'battle-feedback-title', `✨ ${TEXT.correctBanner}`));
+      topRow.appendChild(el('strong', 'battle-feedback-title', `✨ ${t('battle.correctBanner')}`));
 
       const tags = [];
       if (battleState.lastDamage > 0) tags.push(`-${battleState.lastDamage} HP`);
       if (gainedXp > 0) tags.push(`+${gainedXp} XP`);
-      if ((activeSkill?.skillMult || 1) > 1) tags.push(TEXT.skillSpellTag);
-      if (events.includes('crit')) tags.push(TEXT.critTag);
-      if (events.includes('weak')) tags.push(TEXT.weakTag);
-      if (events.includes('heal')) tags.push(TEXT.healTag);
+      if ((activeSkill?.skillMult || 1) > 1) tags.push(t('battle.skillSpellTag'));
+      if (events.includes('crit')) tags.push(t('battle.critTag'));
+      if (events.includes('weak')) tags.push(t('battle.weakTag'));
+      if (events.includes('heal')) tags.push(t('battle.healTag'));
 
       const tagsWrap = el('div', 'battle-feedback-tags');
       for (const tag of tags) {
@@ -2240,13 +2174,13 @@ export function openBattle(monsterId, profile, options = {}) {
       const cfg = currentQuestionConfig(monster, battleState);
       if (events.includes('phase') && cfg.phaseName) {
         const weakText = cfg.weaknessLabel
-          ? `（${TEXT.weaknessLabelPrefix}${cfg.weaknessLabel}）`
+          ? ` (${t('battle.weaknessPrefix')}${cfg.weaknessLabel})`
           : '';
         cardEl.appendChild(
           el(
             'div',
             'battle-phase-alert',
-            `⚡ ${TEXT.phaseBannerPrefix} ${battleState.phase} · ${cfg.phaseName}${weakText}`,
+            t('battle.phaseBanner', { phase: battleState.phase, name: cfg.phaseName, weak: weakText }),
           ),
         );
       }
@@ -2257,15 +2191,15 @@ export function openBattle(monsterId, profile, options = {}) {
         if (currentCard.ipa) {
           recap.appendChild(el('span', 'recap-ipa', currentCard.ipa));
         }
-        recap.appendChild(el('span', 'recap-zh', currentCard.zh));
+        recap.appendChild(el('span', 'recap-zh', cardMeaning(currentCard)));
         cardEl.appendChild(recap);
       }
     } else {
       if (dodged) {
-        topRow.appendChild(el('strong', 'battle-feedback-title', `⚡ ${TEXT.dodgeSuccessBanner}`));
-        topRow.appendChild(el('span', 'battle-tag is-dodge', TEXT.dodgeSuccessTag));
+        topRow.appendChild(el('strong', 'battle-feedback-title', `⚡ ${t('battle.dodgeSuccessBanner')}`));
+        topRow.appendChild(el('span', 'battle-tag is-dodge', t('battle.dodgeSuccessTag')));
       } else {
-        topRow.appendChild(el('strong', 'battle-feedback-title', `💥 ${TEXT.wrongBanner}`));
+        topRow.appendChild(el('strong', 'battle-feedback-title', `💥 ${t('battle.wrongBanner')}`));
         topRow.appendChild(el('span', 'battle-tag is-danger', `-${monster.counterDamage} HP`));
       }
       cardEl.appendChild(topRow);
@@ -2285,9 +2219,9 @@ export function openBattle(monsterId, profile, options = {}) {
 
       const mentorBox = el('div', 'battle-mentor-box');
       const mentorHeader = el('div', 'battle-mentor-header');
-      mentorHeader.appendChild(el('span', '', `🧙 ${TEXT.mentorTitle}`));
+      mentorHeader.appendChild(el('span', '', `🧙 ${t('battle.mentorTitle')}`));
       if (speakTarget) {
-        const speakMiniBtn = el('button', 'btn-ghost battle-speak-mini', `🔊 ${TEXT.speakBtn}`);
+        const speakMiniBtn = el('button', 'btn-ghost battle-speak-mini', `🔊 ${t('battle.speakBtn')}`);
         speakMiniBtn.type = 'button';
         speakMiniBtn.id = 'kr-feedback-speak';
         mentorHeader.appendChild(speakMiniBtn);
@@ -2301,8 +2235,9 @@ export function openBattle(monsterId, profile, options = {}) {
       if (currentCard?.example) {
         const exampleWrap = el('div', 'battle-mentor-example');
         exampleWrap.appendChild(el('div', '', currentCard.example));
-        if (currentCard.exampleZh) {
-          exampleWrap.appendChild(el('div', 'battle-mentor-example-zh', currentCard.exampleZh));
+        const exTrans = cardExampleTranslation(currentCard);
+        if (exTrans) {
+          exampleWrap.appendChild(el('div', 'battle-mentor-example-zh', exTrans));
         }
         mentorBox.appendChild(exampleWrap);
       }
@@ -2325,7 +2260,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const actions = el('div', 'battle-feedback-actions');
     if (correct && speakTarget) {
-      const speakBtn = el('button', 'btn-secondary battle-speak-btn', `🔊 ${TEXT.speakBtn}`);
+      const speakBtn = el('button', 'btn-secondary battle-speak-btn', `🔊 ${t('battle.speakBtn')}`);
       speakBtn.type = 'button';
       speakBtn.id = 'kr-feedback-speak';
       actions.appendChild(speakBtn);
@@ -2356,7 +2291,7 @@ export function openBattle(monsterId, profile, options = {}) {
           startNextTurn();
         }
       } catch (err) {
-        toast(err?.message || TEXT.questionError);
+        toast(err?.message || t('battle.questionError'));
         closeOverlay('error');
       }
     };
@@ -2386,7 +2321,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     trayEl.textContent = '';
     if (placedOrderIndices.length === 0) {
-      trayEl.appendChild(el('span', 'order-tray-placeholder', TEXT.orderTrayEmpty));
+      trayEl.appendChild(el('span', 'order-tray-placeholder', t('battle.orderTrayEmpty')));
     } else {
       placedOrderIndices.forEach((tokIdx, pos) => {
         const chip = el('button', 'order-chip is-placed', currentQuestion.tokens[tokIdx]);
@@ -2437,7 +2372,10 @@ export function openBattle(monsterId, profile, options = {}) {
     });
 
     if (progressEl) {
-      progressEl.textContent = `${TEXT.orderProgress} ${placedOrderIndices.length} / ${currentQuestion.tokens.length}`;
+      progressEl.textContent = t('battle.orderProgress', {
+        picked: placedOrderIndices.length,
+        total: currentQuestion.tokens.length,
+      });
     }
     if (submitBtn) {
       submitBtn.disabled = isResolved || placedOrderIndices.length !== currentQuestion.tokens.length;
@@ -2492,14 +2430,14 @@ export function openBattle(monsterId, profile, options = {}) {
     overlay.id = 'kr-battle-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', monster.name);
+    overlay.setAttribute('aria-label', displayMonsterName);
 
     const shell = el('div', 'battle-shell');
 
     // === 16:9 JRPG Stage ===
     const arena = el('section', `battle-arena is-theme-${artConfig.theme}`);
     arena.id = 'kr-battle-arena';
-    arena.setAttribute('aria-label', TEXT.stageAria);
+    arena.setAttribute('aria-label', t('battle.stageAria'));
 
     // 3D canvas host (shown when WebGL + hero VRM succeed; hidden/empty in 2D fallback)
     const arenaCanvasHost = el('div', 'arena-canvas-host');
@@ -2600,7 +2538,7 @@ export function openBattle(monsterId, profile, options = {}) {
     // Player HP bar
     const playerHpWrap = el('div', 'stage-bar-group');
     const playerHpLabels = el('div', 'stage-bar-labels');
-    playerHpLabels.appendChild(el('span', '', TEXT.hpLabel));
+    playerHpLabels.appendChild(el('span', '', t('common.hp')));
     const playerHpText = el('span', '');
     playerHpText.id = 'kr-player-hp-text';
     playerHpLabels.appendChild(playerHpText);
@@ -2615,7 +2553,7 @@ export function openBattle(monsterId, profile, options = {}) {
     // Player MP 4-step segmented bar
     const playerMpWrap = el('div', 'stage-bar-group is-mp');
     const playerMpLabels = el('div', 'stage-bar-labels');
-    playerMpLabels.appendChild(el('span', '', TEXT.mpLabel));
+    playerMpLabels.appendChild(el('span', '', t('common.mp')));
     const playerMpText = el('span', '');
     playerMpText.id = 'kr-player-mp-text';
     playerMpLabels.appendChild(playerMpText);
@@ -2658,13 +2596,13 @@ export function openBattle(monsterId, profile, options = {}) {
     const enemyHead = el('div', 'stage-head-hud is-enemy kr-dq-panel');
     enemyHead.id = 'kr-enemy-hud';
     const enemyNameLine = el('div', 'stage-name-row');
-    enemyNameLine.appendChild(el('span', 'stage-actor-name kr-dq-title', monster.name));
+    enemyNameLine.appendChild(el('span', 'stage-actor-name kr-dq-title', displayMonsterName));
     enemyNameLine.appendChild(el('span', 'stage-actor-sub', monster.nameEn));
     enemyHead.appendChild(enemyNameLine);
 
     const enemyHpWrap = el('div', 'stage-bar-group');
     const enemyHpLabels = el('div', 'stage-bar-labels');
-    enemyHpLabels.appendChild(el('span', '', TEXT.hpLabel));
+    enemyHpLabels.appendChild(el('span', '', t('common.hp')));
     const enemyHpText = el('span', '');
     enemyHpText.id = 'kr-enemy-hp-text';
     enemyHpLabels.appendChild(enemyHpText);
@@ -2687,7 +2625,7 @@ export function openBattle(monsterId, profile, options = {}) {
         src: artConfig.sprite,
         facingClass: 'is-facing-left',
         svgHtml: renderMonsterSvg(monster.id),
-        fallbackName: monster.name,
+        fallbackName: displayMonsterName,
       }),
     );
 
@@ -2705,7 +2643,7 @@ export function openBattle(monsterId, profile, options = {}) {
     flashLayer.setAttribute('aria-hidden', 'true');
     arena.appendChild(flashLayer);
 
-    const critBanner = el('div', 'stage-crit-banner', TEXT.critBanner);
+    const critBanner = el('div', 'stage-crit-banner', t('battle.critBanner'));
     critBanner.id = 'kr-stage-crit-banner';
     critBanner.setAttribute('aria-hidden', 'true');
     arena.appendChild(critBanner);
@@ -2729,7 +2667,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const cutInLabelWrap = el('div', 'cutin-label-wrap');
     cutInLabelWrap.appendChild(el('span', 'cutin-kicker', 'CRITICAL SPELL'));
-    cutInLabelWrap.appendChild(el('div', 'cutin-title kr-dq-title', `「${TEXT.cutInTitle}」`));
+    cutInLabelWrap.appendChild(el('div', 'cutin-title kr-dq-title', `「${t('battle.cutInTitle')}」`));
 
     cutInBand.appendChild(cutInArtWrap);
     cutInBand.appendChild(cutInLabelWrap);
@@ -2753,7 +2691,7 @@ export function openBattle(monsterId, profile, options = {}) {
     // === DQ-inspired Command Box (overlays bottom-left in 3D mode; sits below stage in 2D mode) ===
     const commandBox = el('section', 'battle-command-box kr-dq-panel');
     commandBox.id = 'kr-battle-command-box';
-    commandBox.setAttribute('aria-label', TEXT.commandAria);
+    commandBox.setAttribute('aria-label', t('battle.commandAria'));
 
     const hintsBox = el('div', 'battle-hints-box');
     hintsBox.id = 'kr-battle-hints';
@@ -2766,7 +2704,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const dodgeArea = el('div', 'battle-dodge-area');
     dodgeArea.id = 'kr-battle-dodge-area';
-    dodgeArea.setAttribute('aria-label', TEXT.dodgeAria);
+    dodgeArea.setAttribute('aria-label', t('battle.dodgeAria'));
     dodgeArea.hidden = true;
     commandBox.appendChild(dodgeArea);
 
@@ -2778,12 +2716,12 @@ export function openBattle(monsterId, profile, options = {}) {
     const retreatBar = el('div', 'battle-retreat-confirm');
     retreatBar.id = 'kr-retreat-confirm';
     retreatBar.hidden = true;
-    retreatBar.appendChild(el('span', 'battle-retreat-confirm-text', TEXT.retreatConfirm));
+    retreatBar.appendChild(el('span', 'battle-retreat-confirm-text', t('battle.retreatConfirm')));
     const retreatActions = el('div', 'battle-retreat-confirm-actions');
-    const retreatCancel = el('button', 'btn-ghost', TEXT.retreatCancel);
+    const retreatCancel = el('button', 'btn-ghost', t('battle.retreatCancel'));
     retreatCancel.type = 'button';
     retreatCancel.id = 'kr-retreat-cancel';
-    const retreatOk = el('button', 'btn-danger', TEXT.retreatOk);
+    const retreatOk = el('button', 'btn-danger', t('battle.retreatOk'));
     retreatOk.type = 'button';
     retreatOk.id = 'kr-retreat-ok';
     retreatOk.disabled = true;
@@ -2796,7 +2734,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const hintBtn = el('button', 'battle-util-btn battle-hint-btn');
     hintBtn.type = 'button';
     hintBtn.id = 'kr-hint-btn';
-    const retreatBtn = el('button', 'battle-util-btn battle-retreat-btn', TEXT.retreatBtn);
+    const retreatBtn = el('button', 'battle-util-btn battle-retreat-btn', t('battle.retreatBtn'));
     retreatBtn.type = 'button';
     retreatBtn.id = 'kr-retreat-btn';
     toolbar.appendChild(hintBtn);
@@ -2886,8 +2824,8 @@ export function openBattle(monsterId, profile, options = {}) {
     questionArea.textContent = '';
 
     const header = el('div', 'dq-panel-header');
-    header.appendChild(el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillMenuTitle}」`));
-    header.appendChild(el('span', 'dq-panel-box', TEXT.skillMenuHint));
+    header.appendChild(el('div', 'dq-panel-title kr-dq-title', `「${t('battle.skillMenuTitle')}」`));
+    header.appendChild(el('span', 'dq-panel-box', t('battle.skillMenuHint')));
     questionArea.appendChild(header);
 
     const grid = el('div', 'battle-skill-grid');
@@ -2898,7 +2836,7 @@ export function openBattle(monsterId, profile, options = {}) {
       ? monster.phases?.[battleState.phase]?.weakTo || null
       : monster.weakTo || null;
 
-    BATTLE_SKILLS.forEach((skillDef, idx) => {
+    battleSkills.forEach((skillDef, idx) => {
       const isWeakMatch = Boolean(activeWeakType && activeWeakType === skillDef.questionType);
       const btn = el(
         'button',
@@ -2917,7 +2855,7 @@ export function openBattle(monsterId, profile, options = {}) {
       const nameRow = el('span', 'skill-btn-name-row');
       nameRow.appendChild(el('span', 'skill-btn-name', skillDef.name));
       if (isWeakMatch) {
-        nameRow.appendChild(el('span', 'skill-weak-badge', '弱點'));
+        nameRow.appendChild(el('span', 'skill-weak-badge', t('battle.weakBadge')));
       }
       textCol.appendChild(nameRow);
       textCol.appendChild(el('span', 'skill-btn-desc', skillDef.desc));
@@ -2939,7 +2877,7 @@ export function openBattle(monsterId, profile, options = {}) {
           buildNextQuestion(skillDef.questionType);
           renderTurnContent();
         } catch (err) {
-          toast(err?.message || TEXT.questionError);
+          toast(err?.message || t('battle.questionError'));
           closeOverlay('error');
         }
       });
@@ -2970,7 +2908,7 @@ export function openBattle(monsterId, profile, options = {}) {
       isSkillMenuPhase = false;
       activeSkill = {
         id: 'talk',
-        name: TEXT.skillTalk,
+        name: t('battle.skill.talk'),
         questionType: 'talk',
         skillMult: 1,
       };
@@ -3022,21 +2960,21 @@ export function openBattle(monsterId, profile, options = {}) {
         el(
           'div',
           'dq-panel-title kr-dq-title',
-          `「${TEXT.skillFireball} · ${currentQuestion.prompt}」`,
+          `「${t('battle.skill.fireball')} · ${currentQuestion.prompt}」`,
         ),
       );
       if (cardBox) {
-        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+        titleWrap.appendChild(el('span', 'dq-panel-box', t('battle.boxLabel', { box: cardBox })));
       }
       panelHeader.appendChild(titleWrap);
 
       const timerRight = el('span', 'battle-timer-right');
-      const critBadge = el('span', 'battle-crit-badge', TEXT.critWindow);
+      const critBadge = el('span', 'battle-crit-badge', t('battle.critWindow'));
       critBadge.id = 'kr-timer-crit';
       const timerLabel = el(
         'span',
         'battle-timer-label',
-        `${(currentTimeLimitMs / 1000).toFixed(1)}${TEXT.timeSuffix}`,
+        `${(currentTimeLimitMs / 1000).toFixed(1)}${t('battle.timeSuffix')}`,
       );
       timerLabel.id = 'kr-timer-label';
       timerRight.appendChild(critBadge);
@@ -3087,14 +3025,14 @@ export function openBattle(monsterId, profile, options = {}) {
         el(
           'div',
           'dq-panel-title kr-dq-title',
-          `「${TEXT.skillSpellSlash} · ${currentQuestion.prompt}」`,
+          `「${t('battle.skill.spellslash')} · ${currentQuestion.prompt}」`,
         ),
       );
       if (cardBox) {
-        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+        titleWrap.appendChild(el('span', 'dq-panel-box', t('battle.boxLabel', { box: cardBox })));
       }
       panelHeader.appendChild(titleWrap);
-      panelHeader.appendChild(el('span', 'battle-crit-badge', TEXT.skillSpellTag));
+      panelHeader.appendChild(el('span', 'battle-crit-badge', t('battle.skillSpellTag')));
       questionArea.appendChild(panelHeader);
 
       const spellForm = el('form', 'battle-spell-form');
@@ -3104,10 +3042,10 @@ export function openBattle(monsterId, profile, options = {}) {
       spellInput.autocomplete = 'off';
       spellInput.autocapitalize = 'none';
       spellInput.spellcheck = false;
-      spellInput.placeholder = TEXT.spellPlaceholder;
-      spellInput.setAttribute('aria-label', TEXT.spellPlaceholder);
+      spellInput.placeholder = t('battle.spellPlaceholder');
+      spellInput.setAttribute('aria-label', t('battle.spellPlaceholder'));
 
-      const spellSubmit = el('button', 'btn-primary battle-spell-submit', TEXT.spellSubmit);
+      const spellSubmit = el('button', 'btn-primary battle-spell-submit', t('battle.spellSubmit'));
       spellSubmit.type = 'submit';
       spellSubmit.id = 'kr-spell-submit';
 
@@ -3136,21 +3074,21 @@ export function openBattle(monsterId, profile, options = {}) {
         el(
           'div',
           'dq-panel-title kr-dq-title',
-          `「${TEXT.skillListen} · ${TEXT.listenHeaderSub}」`,
+          `「${t('battle.skill.listen')} · ${t('battle.listenHeaderSub')}」`,
         ),
       );
       if (cardBox) {
-        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+        titleWrap.appendChild(el('span', 'dq-panel-box', t('battle.boxLabel', { box: cardBox })));
       }
       panelHeader.appendChild(titleWrap);
 
       const timerRight = el('span', 'battle-timer-right');
-      const critBadge = el('span', 'battle-crit-badge', TEXT.critWindow);
+      const critBadge = el('span', 'battle-crit-badge', t('battle.critWindow'));
       critBadge.id = 'kr-timer-crit';
       const timerLabel = el(
         'span',
         'battle-timer-label',
-        `${(currentTimeLimitMs / 1000).toFixed(1)}${TEXT.timeSuffix}`,
+        `${(currentTimeLimitMs / 1000).toFixed(1)}${t('battle.timeSuffix')}`,
       );
       timerLabel.id = 'kr-timer-label';
       timerRight.appendChild(critBadge);
@@ -3166,7 +3104,7 @@ export function openBattle(monsterId, profile, options = {}) {
       questionArea.appendChild(timerTrack);
 
       const listenBar = el('div', 'battle-listen-bar');
-      const replayBtn = el('button', 'btn-secondary battle-listen-replay', `🔊 ${TEXT.listenReplay}`);
+      const replayBtn = el('button', 'btn-secondary battle-listen-replay', `🔊 ${t('battle.listenReplay')}`);
       replayBtn.type = 'button';
       replayBtn.id = 'kr-listen-replay';
       listenBar.appendChild(replayBtn);
@@ -3176,7 +3114,7 @@ export function openBattle(monsterId, profile, options = {}) {
       listenFallback.id = 'kr-listen-fallback';
       listenFallback.hidden = true;
       listenFallback.appendChild(
-        el('span', 'listen-fallback-word', `${TEXT.listenFallbackPrefix}${currentQuestion.prompt}`),
+        el('span', 'listen-fallback-word', `${t('battle.listenFallbackPrefix')}${currentQuestion.prompt}`),
       );
       questionArea.appendChild(listenFallback);
 
@@ -3186,7 +3124,7 @@ export function openBattle(monsterId, profile, options = {}) {
         listenFallback.hidden = false;
         if (!fallbackShown) {
           fallbackShown = true;
-          toast(TEXT.listenNoVoiceNotice);
+          toast(t('battle.listenNoVoiceNotice'));
         }
       };
 
@@ -3236,10 +3174,10 @@ export function openBattle(monsterId, profile, options = {}) {
       const orderHeader = el('div', 'dq-panel-header battle-order-header');
       const titleWrap = el('div', 'dq-panel-title-wrap');
       titleWrap.appendChild(
-        el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillOrder} · ${TEXT.orderHeaderSub}」`),
+        el('div', 'dq-panel-title kr-dq-title', `「${t('battle.skill.order')} · ${t('battle.orderHeaderSub')}」`),
       );
       if (cardBox) {
-        titleWrap.appendChild(el('span', 'dq-panel-box', `${TEXT.boxLabel} ${cardBox}`));
+        titleWrap.appendChild(el('span', 'dq-panel-box', t('battle.boxLabel', { box: cardBox })));
       }
       orderHeader.appendChild(titleWrap);
       const progressEl = el('span', 'battle-order-progress');
@@ -3247,26 +3185,27 @@ export function openBattle(monsterId, profile, options = {}) {
       orderHeader.appendChild(progressEl);
       questionArea.appendChild(orderHeader);
 
-      if (currentCard?.exampleZh) {
-        questionArea.appendChild(el('div', 'order-zh-line', currentCard.exampleZh));
+      const orderExTrans = currentCard ? cardExampleTranslation(currentCard) : '';
+      if (orderExTrans) {
+        questionArea.appendChild(el('div', 'order-zh-line', orderExTrans));
       }
 
       const tray = el('div', 'order-answer-tray');
       tray.id = 'kr-order-tray';
-      tray.setAttribute('aria-label', TEXT.orderTrayAria);
+      tray.setAttribute('aria-label', t('battle.orderTrayAria'));
       questionArea.appendChild(tray);
 
       const bank = el('div', 'order-bank');
       bank.id = 'kr-order-bank';
-      bank.setAttribute('aria-label', TEXT.orderBankAria);
+      bank.setAttribute('aria-label', t('battle.orderBankAria'));
       questionArea.appendChild(bank);
 
       const orderActions = el('div', 'battle-order-actions');
-      const clearBtn = el('button', 'btn-ghost', TEXT.orderClear);
+      const clearBtn = el('button', 'btn-ghost', t('battle.orderClear'));
       clearBtn.type = 'button';
       clearBtn.id = 'kr-order-clear';
-      clearBtn.title = TEXT.orderKeyHint;
-      const submitBtn = el('button', 'btn-primary', TEXT.orderSubmit);
+      clearBtn.title = t('battle.orderKeyHint');
+      const submitBtn = el('button', 'btn-primary', t('battle.orderSubmit'));
       submitBtn.type = 'button';
       submitBtn.id = 'kr-order-submit';
       submitBtn.disabled = true;
@@ -3296,13 +3235,13 @@ export function openBattle(monsterId, profile, options = {}) {
       }
       const talkHeader = el('div', 'dq-panel-header');
       talkHeader.appendChild(
-        el('div', 'dq-panel-title kr-dq-title', `「${TEXT.skillTalk} · ${TEXT.talkHeaderSub}」`),
+        el('div', 'dq-panel-title kr-dq-title', `「${t('battle.skill.talk')} · ${t('battle.talkHeaderSub')}」`),
       );
       questionArea.appendChild(talkHeader);
 
       const tauntBox = el('div', 'battle-prompt-box is-taunt');
       tauntBox.appendChild(el('div', 'battle-taunt-text', `「${currentQuestion.taunt}」`));
-      const speakBtn = el('button', 'btn-ghost battle-speak-mini', `🔊 ${TEXT.speakBtn}`);
+      const speakBtn = el('button', 'btn-ghost battle-speak-mini', `🔊 ${t('battle.speakBtn')}`);
       speakBtn.type = 'button';
       speakBtn.id = 'kr-taunt-speak';
       speakBtn.addEventListener('click', () => {
@@ -3366,7 +3305,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const overlay = el('div', 'battle-overlay is-result-screen');
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', isWin ? TEXT.winTitle : TEXT.loseTitle);
+    overlay.setAttribute('aria-label', isWin ? t('battle.winTitle') : t('battle.loseTitle'));
 
     const cardEl = el('div', `battle-result-card kr-dq-panel ${isWin ? 'is-win' : 'is-lose'}`);
 
@@ -3396,12 +3335,12 @@ export function openBattle(monsterId, profile, options = {}) {
     }
 
     cardEl.appendChild(
-      el('h2', 'battle-result-title kr-dq-title', isWin ? TEXT.winTitle : TEXT.loseTitle),
+      el('h2', 'battle-result-title kr-dq-title', isWin ? t('battle.winTitle') : t('battle.loseTitle')),
     );
-    cardEl.appendChild(el('p', 'battle-result-sub', `${monster.name}（${monster.nameEn}）`));
+    cardEl.appendChild(el('p', 'battle-result-sub', `${displayMonsterName} (${monster.nameEn})`));
 
     if (!isWin) {
-      cardEl.appendChild(el('p', 'battle-result-note', TEXT.loseNote));
+      cardEl.appendChild(el('p', 'battle-result-note', t('battle.loseNote')));
     }
 
     // Animated XP progress bar within current level
@@ -3418,7 +3357,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const xpWrap = el('div', 'battle-result-xp-wrap');
     const xpLabels = el('div', 'battle-result-xp-labels');
     xpLabels.appendChild(
-      el('span', '', `${TEXT.levelPrefix}${endLevel} ${TEXT.xpProgressLabel}`),
+      el('span', '', `${t('common.levelPrefix')}${endLevel} ${t('battle.xpProgressLabel')}`),
     );
     xpLabels.appendChild(
       el('span', 'battle-result-xp-gain', `+${totalGainedXp} XP`),
@@ -3429,7 +3368,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const reduced = prefersReducedMotion();
     xpFill.style.width = `${reduced ? endPct : startPct}%`;
     xpTrack.appendChild(xpFill);
-    const xpSub = el('div', 'battle-result-xp-sub', `${TEXT.nextLvPrefix}${remainToNext} XP`);
+    const xpSub = el('div', 'battle-result-xp-sub', t('battle.nextLvPrefix', { xp: remainToNext }));
     xpWrap.appendChild(xpLabels);
     xpWrap.appendChild(xpTrack);
     xpWrap.appendChild(xpSub);
@@ -3446,7 +3385,7 @@ export function openBattle(monsterId, profile, options = {}) {
         el(
           'div',
           'battle-milestone is-level',
-          `🎉 ${TEXT.levelUpBanner} ${TEXT.levelPrefix}${startLevel} → ${TEXT.levelPrefix}${endLevel}`,
+          `🎉 ${t('battle.levelUpBanner')} ${t('common.levelPrefix')}${startLevel} → ${t('common.levelPrefix')}${endLevel}`,
         ),
       );
     }
@@ -3455,28 +3394,30 @@ export function openBattle(monsterId, profile, options = {}) {
         el(
           'div',
           'battle-milestone is-rank',
-          `🌟 ${TEXT.rankUpBanner} ${startRank}${TEXT.rankUnit} → ${endRank}${TEXT.rankUnit}`,
+          `🌟 ${t('battle.rankUpBanner')} ${formatRank(startRank)} → ${formatRank(endRank)}`,
         ),
       );
     }
     if (bossClearReward) {
+      const bossTitleKey = `monster.${monster.id}.title`;
+      const locTitle = t(bossTitleKey) !== bossTitleKey ? t(bossTitleKey) : bossClearReward.title;
       cardEl.appendChild(
         el(
           'div',
           'battle-milestone is-boss',
-          `👑 ${TEXT.bossRewardPrefix}「${bossClearReward.title}」｜${TEXT.bossScrollReward}${bossClearReward.hintScrollsGained}`,
+          t('battle.bossReward', { title: locTitle, scrolls: bossClearReward.hintScrollsGained }),
         ),
       );
     }
 
     const statGrid = el('div', 'battle-result-grid');
     const statItems = [
-      { label: TEXT.xpGainedLabel, val: `+${totalGainedXp} XP`, gold: true },
-      { label: TEXT.accuracyLabel, val: `${battleState.correctCount} / ${totalAnswered}`, gold: false },
-      { label: TEXT.maxStreakLabel, val: String(battleState.maxStreak), gold: false },
+      { label: t('battle.xpGainedLabel'), val: `+${totalGainedXp} XP`, gold: true },
+      { label: t('battle.accuracyLabel'), val: `${battleState.correctCount} / ${totalAnswered}`, gold: false },
+      { label: t('battle.maxStreakLabel'), val: String(battleState.maxStreak), gold: false },
       {
-        label: TEXT.currentRankLabel,
-        val: `${TEXT.levelPrefix}${endLevel} · ${endRank}${TEXT.rankUnit}`,
+        label: t('battle.currentRankLabel'),
+        val: `${t('common.levelPrefix')}${endLevel} · ${formatRank(endRank)}`,
         gold: false,
       },
     ];
@@ -3493,7 +3434,7 @@ export function openBattle(monsterId, profile, options = {}) {
     if (reviewed.length > 0) {
       const reviewedWrap = el('div', 'battle-result-reviewed');
       reviewedWrap.appendChild(
-        el('div', 'battle-result-reviewed-title', `${TEXT.reviewedWordsLabel}（${reviewed.length}）`),
+        el('div', 'battle-result-reviewed-title', `${t('battle.reviewedWordsLabel')} (${reviewed.length})`),
       );
       const chipsWrap = el('div', 'battle-reviewed-chips');
       // Prioritize words missed at least once so learner sees key review targets first
@@ -3517,11 +3458,11 @@ export function openBattle(monsterId, profile, options = {}) {
     }
 
     const actionsRow = el('div', 'battle-result-actions');
-    const rematchBtn = el('button', 'btn-secondary battle-result-btn', TEXT.rematchBtn);
+    const rematchBtn = el('button', 'btn-secondary battle-result-btn', t('battle.rematchBtn'));
     rematchBtn.type = 'button';
     rematchBtn.id = 'kr-battle-rematch';
 
-    const doneBtn = el('button', 'btn-primary battle-result-btn', TEXT.backToVillage);
+    const doneBtn = el('button', 'btn-primary battle-result-btn', t('battle.backToVillage'));
     doneBtn.type = 'button';
     doneBtn.id = 'kr-battle-done';
 
@@ -3540,7 +3481,7 @@ export function openBattle(monsterId, profile, options = {}) {
     actionsRow.appendChild(rematchBtn);
     actionsRow.appendChild(doneBtn);
     cardEl.appendChild(actionsRow);
-    cardEl.appendChild(el('div', 'battle-result-keyhint', TEXT.resultKeyHint));
+    cardEl.appendChild(el('div', 'battle-result-keyhint', t('battle.resultKeyHint')));
 
     overlay.appendChild(cardEl);
     container.appendChild(overlay);
@@ -3615,7 +3556,7 @@ export function openBattle(monsterId, profile, options = {}) {
     attachKeyListener();
     startNextTurn();
   } catch (err) {
-    toast(err?.message || TEXT.questionError);
+    toast(err?.message || t('battle.questionError'));
     closeOverlay('error');
     return null;
   }

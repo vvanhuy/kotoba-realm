@@ -2,13 +2,14 @@
 
 import { WORDS } from '../../data/words.js';
 import { ALLOWED_POS } from './config.js';
+import { cardMeaning, t } from './i18n.js';
 import { load, profileKey, save } from './storage.js';
 import { shuffle } from './ui.js';
 
 export const TEXT = {
-  emptyWord: '請輸入英文單字',
-  emptyZh: '請輸入中文意思',
-  duplicateWord: '此咒語已存在',
+  get emptyWord() { return t('data.emptyWord'); },
+  get emptyZh() { return t('data.emptyZh'); },
+  get duplicateWord() { return t('data.duplicateWord'); },
 };
 
 let userCardSeq = 0;
@@ -94,13 +95,13 @@ export function gameCards(cards) {
   return cards.filter((card) => card && card.pos !== 'phrase');
 }
 
-export function pickDistractors(card, n, pool, rng = Math.random) {
+export function pickDistractors(card, n, pool, rng = Math.random, lang = 'zh-TW') {
   if (!card || n <= 0) return [];
 
   const playable = gameCards(pool);
   const usedIds = new Set([card.id]);
   const usedWords = new Set([norm(card.word)]);
-  const usedZhs = new Set([norm(card.zh)]);
+  const usedMeanings = new Set([norm(cardMeaning(card, lang))]);
 
   const sameTopic = [];
   const samePos = [];
@@ -125,13 +126,13 @@ export function pickDistractors(card, n, pool, rng = Math.random) {
     for (const candidate of shuffle(tier, rng)) {
       if (picked.length >= n) break;
       const wordKey = norm(candidate.word);
-      const zhKey = norm(candidate.zh);
-      if (usedIds.has(candidate.id) || usedWords.has(wordKey) || usedZhs.has(zhKey)) {
+      const meaningKey = norm(cardMeaning(candidate, lang));
+      if (usedIds.has(candidate.id) || usedWords.has(wordKey) || usedMeanings.has(meaningKey)) {
         continue;
       }
       usedIds.add(candidate.id);
       usedWords.add(wordKey);
-      usedZhs.add(zhKey);
+      usedMeanings.add(meaningKey);
       picked.push(candidate);
     }
   }

@@ -3,37 +3,12 @@
 // Uses a same-origin self-iframe (?embed=1) sized to exact w x h so media queries and vh/vw are 100% real.
 
 import { openBattle } from '../battle/battle-ui.js';
+import { getLang, normalizeLang, setLang, t } from '../core/i18n.js';
 import { preloadHeroVrm, preloadMonsterGlb } from '../three-d/arena.js';
 import { analyzeLayoutOcclusion, evaluateArenaCheck } from '../three-d/arena-math.js';
 
-const TEXT = {
-  title: '戰鬥佈局檢驗（arena-check）',
-  loading: '模型載入中…',
-  pass: '✅ 通過（0.5–1.4× 身高・遮擋 < 5%）',
-  fail: '❌ 未達標（請檢查高度比例或 UI 遮擋）',
-  refreshBtn: '重新量測',
-  exportBtn: '匯出 JSON 到 Console',
-  exportedMsg: '已輸出 JSON 到 Console（同時寫入 window.__arenaCheckReport）',
-  toggleBoxes: '顯示投影框',
-  actorCol: '角色',
-  realHeightCol: '真實高度 (m)',
-  screenHeightCol: '畫面高度 (px)',
-  rectCol: '螢幕投影矩形 (px)',
-  overlapCol: 'UI 遮擋總計',
-  heroLabel: '主角（Hero）',
-  monsterLabel: '魔物',
-  noOverlap: '無任何 UI 面板重疊（0%）',
-  overlapTitle: '重疊 UI 面板明細（名稱 + 遮擋面積 %）',
-  ratioLabel: '身高比例（魔物 / 主角）',
-  overflowLabel: '水平捲動檢查',
-  overflowOk: '正常（無水平溢出）',
-  overflowBad: '警告：偵測到水平溢出',
-  stateMenu: '技能選單',
-  stateFireball: '火球題目',
-  stateReorder: '重組題目',
-};
-
 const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
+const VALID_LANGS = ['zh-TW', 'vi'];
 const PANEL_TARGETS = [
   { selector: '.stage-topbar', name: '回合／連擊列 (.stage-topbar)' },
   { selector: '#kr-enemy-hud', name: '魔物 HP 面板 (#kr-enemy-hud)' },
@@ -64,7 +39,8 @@ function parseParams() {
   const embed = params.get('embed') === '1';
   const rawMode = String(params.get('mode') || 'menu').trim().toLowerCase();
   const mode = rawMode === 'question' || rawMode === 'reorder' ? rawMode : 'menu';
-  return { monster, w, h, embed, mode };
+  const lang = normalizeLang(params.get('lang')) || 'zh-TW';
+  return { monster, w, h, embed, mode, lang };
 }
 
 function el(tag, className = '', text = null) {
@@ -104,7 +80,8 @@ function collectUiPanelsRelativeTo(originRect) {
   return panels;
 }
 
-async function runEmbedMode({ monster, mode }) {
+async function runEmbedMode({ monster, mode, lang }) {
+  setLang(lang, { persist: false });
   document.body.classList.add('is-embed-mode');
   const overlayRoot = document.getElementById('overlay-root');
   if (!overlayRoot) return;
@@ -117,7 +94,7 @@ async function runEmbedMode({ monster, mode }) {
     monster === 'boss1' || monster === 'slime' ? preloadMonsterGlb(monster) : Promise.resolve(null),
   ]);
 
-  openBattle(monster, { ...DEMO_PROFILE }, {
+  openBattle(monster, { ...DEMO_PROFILE, lang: getLang() }, {
     container: overlayRoot,
     heroVrm: vrm,
     onEnd() {},
@@ -171,6 +148,7 @@ async function runEmbedMode({ monster, mode }) {
 
     return {
       monster,
+      lang: getLang(),
       viewport: {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
@@ -197,12 +175,13 @@ async function runEmbedMode({ monster, mode }) {
   };
 }
 
-function buildUrl({ monster, w, h, mode }) {
+function buildUrl({ monster, w, h, mode, lang }) {
   const qs = new URLSearchParams({
     monster,
     w: String(w),
     h: String(h),
     mode,
+    lang: lang || 'zh-TW',
   });
   return `./arena-check.html?${qs.toString()}`;
 }
@@ -213,6 +192,7 @@ function formatRect(rect) {
 }
 
 function renderHostMode(cfg) {
+  setLang(cfg.lang, { persist: false });
   const root = document.getElementById('ac-root');
   if (!root) return;
   root.hidden = false;
@@ -223,7 +203,7 @@ function renderHostMode(cfg) {
 
   const toolbar = el('header', 'ac-toolbar');
   const leftGroup = el('div', 'ac-toolbar-group');
-  leftGroup.appendChild(el('span', 'ac-title', TEXT.title));
+  leftGroup.appendChild(el('span', 'ac-title', t('arenaCheck.title')));
 
   for (const mId of VALID_MONSTERS) {
     const link = el('a', `ac-btn${cfg.monster === mId ? ' is-active' : ''}`, mId);
@@ -242,21 +222,27 @@ function renderHostMode(cfg) {
   }
 
   for (const [mKey, label] of [
-    ['menu', TEXT.stateMenu],
-    ['question', TEXT.stateFireball],
-    ['reorder', TEXT.stateReorder],
+    ['menu', t('arenaCheck.stateMenu')],
+    ['question', t('arenaCheck.stateFireball')],
+    ['reorder', t('arenaCheck.stateReorder')],
   ]) {
     const link = el('a', `ac-btn${cfg.mode === mKey ? ' is-active' : ''}`, label);
     link.href = buildUrl({ ...cfg, mode: mKey });
     leftGroup.appendChild(link);
   }
 
+  for (const lCode of VALID_LANGS) {
+    const link = el('a', `ac-btn${cfg.lang === lCode ? ' is-active' : ''}`, lCode);
+    link.href = buildUrl({ ...cfg, lang: lCode });
+    leftGroup.appendChild(link);
+  }
+
   const rightGroup = el('div', 'ac-toolbar-group');
-  const toggleBtn = el('button', 'ac-btn is-active', TEXT.toggleBoxes);
+  const toggleBtn = el('button', 'ac-btn is-active', t('arenaCheck.toggleBoxes'));
   toggleBtn.type = 'button';
-  const refreshBtn = el('button', 'ac-btn', TEXT.refreshBtn);
+  const refreshBtn = el('button', 'ac-btn', t('arenaCheck.refreshBtn'));
   refreshBtn.type = 'button';
-  const exportBtn = el('button', 'ac-btn is-primary', TEXT.exportBtn);
+  const exportBtn = el('button', 'ac-btn is-primary', t('arenaCheck.exportBtn'));
   exportBtn.type = 'button';
   rightGroup.append(toggleBtn, refreshBtn, exportBtn);
 
@@ -268,15 +254,21 @@ function renderHostMode(cfg) {
   // Inspector summary panel
   const panel = el('section', 'ac-panel');
   const statusRow = el('div', 'ac-status-row');
-  const statusInfo = el('div', 'ac-meta-note', `目標：${cfg.monster} ｜ 視窗：${cfg.w}×${cfg.h}`);
-  const verdictBadge = el('span', 'ac-verdict is-loading', TEXT.loading);
+  const statusInfo = el('div', 'ac-meta-note', `${cfg.monster} ｜ ${cfg.w}×${cfg.h} ｜ ${cfg.lang}`);
+  const verdictBadge = el('span', 'ac-verdict is-loading', t('arenaCheck.loading'));
   statusRow.append(statusInfo, verdictBadge);
   panel.appendChild(statusRow);
 
   const table = el('table', 'ac-table');
   const thead = el('thead');
   const headRow = el('tr');
-  for (const hText of [TEXT.actorCol, TEXT.realHeightCol, TEXT.screenHeightCol, TEXT.rectCol, TEXT.overlapCol]) {
+  for (const hText of [
+    t('arenaCheck.actorCol'),
+    t('arenaCheck.realHeightCol'),
+    t('arenaCheck.screenHeightCol'),
+    t('arenaCheck.rectCol'),
+    t('arenaCheck.overlapCol'),
+  ]) {
     headRow.appendChild(el('th', '', hText));
   }
   thead.appendChild(headRow);
@@ -284,9 +276,9 @@ function renderHostMode(cfg) {
   table.append(thead, tbody);
   panel.appendChild(table);
 
-  const ratioNote = el('div', 'ac-meta-note', `${TEXT.ratioLabel}：—`);
-  const overflowNote = el('div', 'ac-meta-note', `${TEXT.overflowLabel}：—`);
-  const overlapHeader = el('div', 'ac-meta-note', TEXT.overlapTitle);
+  const ratioNote = el('div', 'ac-meta-note', `${t('arenaCheck.ratioLabel')}：—`);
+  const overflowNote = el('div', 'ac-meta-note', `${t('arenaCheck.overflowLabel')}：—`);
+  const overlapHeader = el('div', 'ac-meta-note', t('arenaCheck.overlapTitle'));
   const overlapList = el('ul', 'ac-overlaps-list');
   const exportNotice = el('div', 'ac-meta-note', '');
 
@@ -302,13 +294,14 @@ function renderHostMode(cfg) {
   const iframe = el('iframe', 'ac-iframe');
   iframe.width = String(cfg.w);
   iframe.height = String(cfg.h);
-  iframe.title = `${cfg.monster} ${cfg.w}x${cfg.h}`;
+  iframe.title = `${cfg.monster} ${cfg.w}x${cfg.h} (${cfg.lang})`;
   const embedQs = new URLSearchParams({
     embed: '1',
     monster: cfg.monster,
     w: String(cfg.w),
     h: String(cfg.h),
     mode: cfg.mode,
+    lang: cfg.lang,
   });
   iframe.src = `./arena-check.html?${embedQs.toString()}`;
 
@@ -354,19 +347,19 @@ function renderHostMode(cfg) {
     window.__arenaCheckReport = report;
 
     verdictBadge.className = `ac-verdict ${report.verdict.pass ? 'is-pass' : 'is-fail'}`;
-    verdictBadge.textContent = report.verdict.pass ? TEXT.pass : TEXT.fail;
+    verdictBadge.textContent = report.verdict.pass ? t('arenaCheck.pass') : t('arenaCheck.fail');
 
     tbody.textContent = '';
     const rows = [
       {
-        actor: TEXT.heroLabel,
+        actor: t('arenaCheck.heroLabel'),
         realH: `${report.hero.heightM} m`,
         screenH: `${report.hero.screenHeightPx} px`,
         rect: formatRect(report.hero.screenRect),
         overlap: `${report.hero.occlusion.totalOverlapPct}%`,
       },
       {
-        actor: `${TEXT.monsterLabel} (${report.monster}${report.monsterMetrics.isGlb ? ' · GLB' : ' · 程式建模'})`,
+        actor: `${t('arenaCheck.monsterLabel')} (${report.monster}${report.monsterMetrics.isGlb ? ' · GLB' : ' · 3D'})`,
         realH: `${report.monsterMetrics.heightM} m`,
         screenH: `${report.monsterMetrics.screenHeightPx} px`,
         rect: formatRect(report.monsterMetrics.screenRect),
@@ -385,19 +378,19 @@ function renderHostMode(cfg) {
       tbody.appendChild(tr);
     }
 
-    ratioNote.textContent = `${TEXT.ratioLabel}：${report.verdict.heightRatio}×（達標區間 0.50–1.40×：${report.verdict.heightOk ? 'OK' : '超出'}）`;
-    overflowNote.textContent = `${TEXT.overflowLabel}：scrollWidth=${report.viewport.scrollWidth} / innerWidth=${report.viewport.innerWidth} — ${report.viewport.horizontalOverflow ? TEXT.overflowBad : TEXT.overflowOk}`;
+    ratioNote.textContent = `${t('arenaCheck.ratioLabel')}: ${report.verdict.heightRatio}× (0.50–1.40×: ${report.verdict.heightOk ? 'OK' : 'OUT'})`;
+    overflowNote.textContent = `${t('arenaCheck.overflowLabel')}: scrollWidth=${report.viewport.scrollWidth} / innerWidth=${report.viewport.innerWidth} — ${report.viewport.horizontalOverflow ? t('arenaCheck.overflowBad') : t('arenaCheck.overflowOk')}`;
 
     overlapList.textContent = '';
     const items = [];
     for (const ov of report.hero.occlusion.overlaps) {
-      items.push(`[主角] ${ov.name}：遮擋 ${ov.overlapPct}% (${ov.overlapPx} px²)`);
+      items.push(`[Hero] ${ov.name}: ${ov.overlapPct}% (${ov.overlapPx} px²)`);
     }
     for (const ov of report.monsterMetrics.occlusion.overlaps) {
-      items.push(`[魔物] ${ov.name}：遮擋 ${ov.overlapPct}% (${ov.overlapPx} px²)`);
+      items.push(`[Monster] ${ov.name}: ${ov.overlapPct}% (${ov.overlapPx} px²)`);
     }
     if (items.length === 0) {
-      overlapList.appendChild(el('li', '', TEXT.noOverlap));
+      overlapList.appendChild(el('li', '', t('arenaCheck.noOverlap')));
     } else {
       for (const line of items) {
         overlapList.appendChild(el('li', '', line));
@@ -434,7 +427,7 @@ function renderHostMode(cfg) {
     measureNow();
     if (!lastReport) return;
     console.log('[arena-check]', JSON.stringify(lastReport, null, 2));
-    exportNotice.textContent = TEXT.exportedMsg;
+    exportNotice.textContent = t('arenaCheck.exportedMsg');
   });
 
   let pollAttempts = 0;

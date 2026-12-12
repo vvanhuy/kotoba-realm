@@ -2,13 +2,16 @@
 
 import { LIMITS, STORAGE_PREFIX } from './config.js';
 import { isValidUserCard } from './data.js';
+import { DEFAULT_LANG, getLang, normalizeLang, t } from './i18n.js';
 import { load, profileKey, save } from './storage.js';
 
+export const PROFILE_SCHEMA_VERSION = 2;
+
 export const TEXT = {
-  emptyName: '請輸入角色名稱',
-  nameTooLong: '名稱最多 12 個字',
-  invalidSave: '存檔格式錯誤',
-  profileNotFound: '找不到角色存檔',
+  get emptyName() { return t('profile.emptyName'); },
+  get nameTooLong() { return t('profile.nameTooLong'); },
+  get invalidSave() { return t('profile.invalidSave'); },
+  get profileNotFound() { return t('profile.notFound'); },
 };
 
 const PROFILES_KEY = `${STORAGE_PREFIX}profiles`;
@@ -72,7 +75,113 @@ function getStorage() {
 
 function loadProfilesMap() {
   const raw = load(PROFILES_KEY, {});
-  return isPlainObject(raw) ? { ...raw } : {};
+  if (!isPlainObject(raw)) return {};
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    out[key] = isPlainObject(value) ? migrateProfile(value) : value;
+  }
+  return out;
+}
+
+function normalizeBestiary(raw) {
+  if (!isPlainObject(raw)) return {};
+  const out = {};
+  for (const [monsterId, entry] of Object.entries(raw)) {
+    if (!monsterId || !isPlainObject(entry)) continue;
+    out[monsterId] = {
+      seen: isNonNegativeFinite(entry.seen) ? Math.floor(entry.seen) : 0,
+      wins: isNonNegativeFinite(entry.wins) ? Math.floor(entry.wins) : 0,
+      ...(typeof entry.firstSeenAt === 'string' ? { firstSeenAt: entry.firstSeenAt } : {}),
+    };
+  }
+  return out;
+}
+
+function normalizeRuneBoosts(raw) {
+  if (!isPlainObject(raw)) return {};
+  const out = {};
+  for (const [cardId, val] of Object.entries(raw)) {
+    if (typeof cardId === 'string' && cardId && isNonNegativeFinite(val) && Math.floor(val) > 0) {
+      out[cardId] = Math.min(4, Math.floor(val));
+    }
+  }
+  return out;
+}
+
+function normalizeEquippedRunes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of raw) {
+    if (typeof id === 'string' && id.trim() && !seen.has(id.trim())) {
+      seen.add(id.trim());
+      out.push(id.trim());
+      if (out.length >= 4) break;
+    }
+  }
+  return out;
+}
+
+function normalizeDailyDungeon(raw) {
+  if (!isPlainObject(raw)) {
+    return { lastClearedDate: null, totalClears: 0 };
+  }
+  return {
+    lastClearedDate: typeof raw.lastClearedDate === 'string' ? raw.lastClearedDate : null,
+    totalClears: isNonNegativeFinite(raw.totalClears) ? Math.floor(raw.totalClears) : 0,
+  };
+}
+
+/**
+ * Pure versioned migration from legacy profile objects (v1 / unversioned) to PROFILE_SCHEMA_VERSION.
+ * Never mutates input; preserves XP, stats, bossesDefeated, hintScrolls, and appearance verbatim.
+ */
+export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG } = {}) {
+  if (!isPlainObject(rawProfile)) return rawProfile;
+  const now = new Date().toISOString();
+  const stats = isPlainObject(rawProfile.stats) ? rawProfile.stats : {};
+  const lang = normalizeLang(rawProfile.lang) || normalizeLang(defaultLang) || DEFAULT_LANG;
+
+  return {
+    ...rawProfile,
+    schemaVersion: PROFILE_SCHEMA_VERSION,
+    xp: isNonNegativeFinite(rawProfile.xp) ? rawProfile.xp : 0,
+    hintScrolls: isNonNegativeFinite(rawProfile.hintScrolls)
+      ? rawProfile.hintScrolls
+      : DEFAULT_HINT_SCROLLS,
+    stats: {
+      vocab: isNonNegativeFinite(stats.vocab) ? stats.vocab : 0,
+      grammar: isNonNegativeFinite(stats.grammar) ? stats.grammar : 0,
+      listening: isNonNegativeFinite(stats.listening) ? stats.listening : 0,
+      talk: isNonNegativeFinite(stats.talk) ? stats.talk : 0,
+    },
+    bossesDefeated: Array.isArray(rawProfile.bossesDefeated)
+      ? rawProfile.bossesDefeated.filter((b) => typeof b === 'string')
+      : [],
+    dailyQuest: isPlainObject(rawProfile.dailyQuest)
+      ? {
+          date: rawProfile.dailyQuest.date ?? null,
+          questId: rawProfile.dailyQuest.questId ?? null,
+          progress: Number.isFinite(rawProfile.dailyQuest.progress) ? rawProfile.dailyQuest.progress : 0,
+          done: Boolean(rawProfile.dailyQuest.done),
+        }
+      : { date: null, questId: null, progress: 0, done: false },
+    createdAt: typeof rawProfile.createdAt === 'string' ? rawProfile.createdAt : now,
+    lastPlayed: typeof rawProfile.lastPlayed === 'string' ? rawProfile.lastPlayed : now,
+    introSeen: Boolean(rawProfile.introSeen),
+    lang,
+    equippedRunes: normalizeEquippedRunes(rawProfile.equippedRunes),
+    runeVisualBoosts: normalizeRuneBoosts(rawProfile.runeVisualBoosts),
+    runeDust: isNonNegativeFinite(rawProfile.runeDust) ? Math.floor(rawProfile.runeDust) : 0,
+    bestiary: normalizeBestiary(rawProfile.bestiary),
+    tutorialSeen: Boolean(rawProfile.tutorialSeen),
+    currentZone:
+      typeof rawProfile.currentZone === 'string' && rawProfile.currentZone.trim()
+        ? rawProfile.currentZone.trim()
+        : 'village',
+    dailyDungeon: normalizeDailyDungeon(rawProfile.dailyDungeon),
+    guildRegistered: Boolean(rawProfile.guildRegistered),
+  };
 }
 
 function makeProfileId() {
@@ -137,7 +246,8 @@ function validateImportedProfile(profile) {
   }
 
   const now = new Date().toISOString();
-  return {
+  return migrateProfile({
+    ...profile,
     id: trimmedId,
     name: trimmedName,
     hair: profile.hair,
@@ -158,28 +268,32 @@ function validateImportedProfile(profile) {
         }
       : { date: null, questId: null, progress: 0, done: false },
     introSeen: Boolean(profile.introSeen),
-  };
+  });
 }
 
-export function createProfile({ name, hair, outfit, job } = {}) {
+export function createProfile({ name, hair, outfit, job, lang } = {}) {
   const cleanName = validateName(name);
   const now = new Date().toISOString();
 
-  const profile = {
-    id: makeProfileId(),
-    name: cleanName,
-    hair: typeof hair === 'string' && hair.trim() ? hair.trim() : HAIR_COLORS[0].hex,
-    outfit: typeof outfit === 'string' && outfit.trim() ? outfit.trim() : OUTFIT_COLORS[0].hex,
-    job: typeof job === 'string' && job.trim() ? job.trim() : JOBS[0].id,
-    xp: 0,
-    createdAt: now,
-    lastPlayed: now,
-    stats: { vocab: 0, grammar: 0, listening: 0, talk: 0 },
-    hintScrolls: DEFAULT_HINT_SCROLLS,
-    bossesDefeated: [],
-    dailyQuest: { date: null, questId: null, progress: 0, done: false },
-    introSeen: false,
-  };
+  const profile = migrateProfile(
+    {
+      id: makeProfileId(),
+      name: cleanName,
+      hair: typeof hair === 'string' && hair.trim() ? hair.trim() : HAIR_COLORS[0].hex,
+      outfit: typeof outfit === 'string' && outfit.trim() ? outfit.trim() : OUTFIT_COLORS[0].hex,
+      job: typeof job === 'string' && job.trim() ? job.trim() : JOBS[0].id,
+      xp: 0,
+      createdAt: now,
+      lastPlayed: now,
+      stats: { vocab: 0, grammar: 0, listening: 0, talk: 0 },
+      hintScrolls: DEFAULT_HINT_SCROLLS,
+      bossesDefeated: [],
+      dailyQuest: { date: null, questId: null, progress: 0, done: false },
+      introSeen: false,
+      lang: normalizeLang(lang) || getLang(),
+    },
+    { defaultLang: getLang() },
+  );
 
   const profiles = loadProfilesMap();
   profiles[profile.id] = profile;
@@ -220,10 +334,10 @@ export function saveProfile(profile) {
     return false;
   }
   const profiles = loadProfilesMap();
-  profiles[profile.id] = {
+  profiles[profile.id] = migrateProfile({
     ...profile,
     lastPlayed: profile.lastPlayed || new Date().toISOString(),
-  };
+  });
   return save(PROFILES_KEY, profiles);
 }
 

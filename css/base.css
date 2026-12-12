@@ -22,7 +22,7 @@
   --radius-md: 14px;
   --radius-lg: 20px;
   --shadow-card: 0 12px 32px rgba(3, 7, 18, 0.45);
-  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  --font-sans: "Segoe UI", "Roboto", "Noto Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
 }
 
 *,

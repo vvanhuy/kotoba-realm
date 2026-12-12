@@ -3,16 +3,9 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { monsterName, t } from '../core/i18n.js';
 
 const OUTLINE_COLOR = 0x101626;
-const TEXT = {
-  npcReceptionist: '公會櫃檯',
-  npcMentor: '言靈導師',
-  slimeName: '詞彙史萊姆',
-  golemName: '亂序石像',
-  gateUnlocked: '語序之塔 1F · Boss',
-  gateLocked: '語序之塔 1F（需 D 級）',
-};
 
 let sharedGradientMap = null;
 let sharedOutlineMat = null;
@@ -108,10 +101,10 @@ export function createNameplate(label, accent = '#38bdf8') {
     ctx.stroke();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 34px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    ctx.font = 'bold 32px "Segoe UI", "Roboto", "Noto Sans", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 2);
+    ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 2, w - 28);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -333,7 +326,7 @@ export function createVillageNpcs() {
   const specs = [
     {
       id: 'receptionist',
-      label: TEXT.npcReceptionist,
+      labelKey: 'world.npcReceptionist',
       hairColor: '#e5b84b',
       outfitColor: '#9f2c38',
       accentColor: '#f5b942',
@@ -344,7 +337,7 @@ export function createVillageNpcs() {
     },
     {
       id: 'mentor',
-      label: TEXT.npcMentor,
+      labelKey: 'world.npcMentor',
       hairColor: '#e2e8f0',
       outfitColor: '#4c2d85',
       accentColor: '#38bdf8',
@@ -366,9 +359,20 @@ export function createVillageNpcs() {
     rig.root.rotation.y = spec.facingY;
     rig.root.userData.interact = { kind: 'npc', id: spec.id };
 
-    const { sprite } = createNameplate(spec.label, spec.badgeColor);
-    sprite.position.set(0, spec.hasWizardHat ? 2.65 : 2.25, 0);
-    rig.root.add(sprite);
+    let nameplateSprite = null;
+    let nameplateTex = null;
+    const setLabel = () => {
+      if (nameplateSprite) {
+        rig.root.remove(nameplateSprite);
+        nameplateTex?.dispose();
+      }
+      const built = createNameplate(t(spec.labelKey), spec.badgeColor);
+      nameplateSprite = built.sprite;
+      nameplateTex = built.texture;
+      nameplateSprite.position.set(0, spec.hasWizardHat ? 2.65 : 2.25, 0);
+      rig.root.add(nameplateSprite);
+    };
+    setLabel();
 
     // Invisible tap hitbox cylinder so mobile taps are forgiving
     const hitbox = new THREE.Mesh(
@@ -382,6 +386,7 @@ export function createVillageNpcs() {
       id: spec.id,
       group: rig.root,
       position: spec.position,
+      refreshLabel: setLabel,
     };
   });
 }
@@ -449,7 +454,6 @@ export function createMonsterSpawns() {
     {
       spawnId: 'slime_west',
       monsterId: 'slime',
-      label: TEXT.slimeName,
       color: '#38bdf8',
       position: new THREE.Vector3(-7.4, 0, 2.4),
       minRank: 'F',
@@ -457,7 +461,6 @@ export function createMonsterSpawns() {
     {
       spawnId: 'slime_east',
       monsterId: 'slime',
-      label: TEXT.slimeName,
       color: '#2dd4bf',
       position: new THREE.Vector3(6.8, 0, 2.8),
       minRank: 'F',
@@ -465,7 +468,6 @@ export function createMonsterSpawns() {
     {
       spawnId: 'golem_forest',
       monsterId: 'golem',
-      label: TEXT.golemName,
       color: '#64748b',
       position: new THREE.Vector3(8.2, 0, -6.2),
       minRank: 'E',
@@ -481,9 +483,23 @@ export function createMonsterSpawns() {
       spawnId: spec.spawnId,
     };
 
-    const { sprite } = createNameplate(spec.label, spec.monsterId === 'golem' ? '#f59e0b' : '#38bdf8');
-    sprite.position.set(0, spec.monsterId === 'golem' ? 2.75 : 1.95, 0);
-    group.add(sprite);
+    let nameplateSprite = null;
+    let nameplateTex = null;
+    const setLabel = () => {
+      if (nameplateSprite) {
+        group.remove(nameplateSprite);
+        nameplateTex?.dispose();
+      }
+      const built = createNameplate(
+        monsterName(spec.monsterId),
+        spec.monsterId === 'golem' ? '#f59e0b' : '#38bdf8',
+      );
+      nameplateSprite = built.sprite;
+      nameplateTex = built.texture;
+      nameplateSprite.position.set(0, spec.monsterId === 'golem' ? 2.75 : 1.95, 0);
+      group.add(nameplateSprite);
+    };
+    setLabel();
 
     const hitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(1.15, 1.15, 2.4, 8),
@@ -498,6 +514,7 @@ export function createMonsterSpawns() {
       minRank: spec.minRank,
       group,
       position: spec.position,
+      refreshLabel: setLabel,
     };
   });
 }
@@ -544,10 +561,12 @@ export function createBossGate() {
 
   let nameplateSprite = null;
   let nameplateTex = null;
+  let lastUnlocked = false;
 
   function setUnlocked(unlocked) {
-    group.userData.interact = { kind: 'gate', id: 'boss1', unlocked };
-    if (unlocked) {
+    lastUnlocked = Boolean(unlocked);
+    group.userData.interact = { kind: 'gate', id: 'boss1', unlocked: lastUnlocked };
+    if (lastUnlocked) {
       portalRingMat.color.set('#a78bfa');
       portalDiscMat.color.set(0x7c3aed);
       portalDiscMat.opacity = 0.62;
@@ -562,8 +581,8 @@ export function createBossGate() {
       nameplateTex?.dispose();
     }
     const built = createNameplate(
-      unlocked ? TEXT.gateUnlocked : TEXT.gateLocked,
-      unlocked ? '#f5b942' : '#94a3b8',
+      lastUnlocked ? t('world.gateUnlocked') : t('world.gateLocked'),
+      lastUnlocked ? '#f5b942' : '#94a3b8',
     );
     nameplateSprite = built.sprite;
     nameplateTex = built.texture;
@@ -579,6 +598,7 @@ export function createBossGate() {
     group,
     position,
     setUnlocked,
+    refreshLabel: () => setUnlocked(lastUnlocked),
   };
 }
 

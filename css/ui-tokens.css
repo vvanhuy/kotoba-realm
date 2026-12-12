@@ -19,8 +19,8 @@
   --hp: linear-gradient(90deg, #5fe07a, #2f9e4a);
   --mp: linear-gradient(90deg, #5fb6ff, #2b6fd1);
 
-  --font-serif: "Noto Serif TC", "PMingLiU", "Microsoft JhengHei", serif;
-  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  --font-serif: "Noto Serif", "Noto Serif TC", "Georgia", "Times New Roman", "PMingLiU", "Microsoft JhengHei", serif;
+  --font-sans: "Segoe UI", "Roboto", "Noto Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
 }
 
 /* DQ-inspired framed window: inner hairline (::before) + 4 gold corner ticks (::after) */

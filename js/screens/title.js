@@ -12,63 +12,48 @@ import {
   saveProfile,
   setActive,
 } from '../core/profile.js';
+import { formatRank, getLang, setLang, t } from '../core/i18n.js';
 import { levelOf, rankOf } from '../core/progression.js';
 import { esc, toast } from '../core/ui.js';
 
-const TEXT = {
-  emblem: 'KOTOBA REALM · 言靈 RPG',
-  title: '言靈之境',
-  tagline: '以英文咒語驅散沉默迷霧，從 F 級見習冒險者踏上言靈師之路。',
-  profilesHeading: '冒險者名冊',
-  emptyProfiles: '目前尚無存檔角色，請於下方建立新角色或匯入存檔。',
-  startAdventure: '開始冒險',
-  importSave: '匯入存檔',
-  importSuccess: '存檔匯入成功！',
-  importError: '存檔格式錯誤',
-  noProfileSelected: '請先選擇或建立一位角色',
-  deleteBtn: '刪除',
-  deleteConfirmPrompt: '確定要刪除此角色與所有學習紀錄嗎？',
-  deleteCancel: '取消',
-  deleteConfirm: '確認刪除',
-  deletedToast: '已刪除角色存檔',
-  createHeading: '建立新角色',
-  nameLabel: '角色名稱（1–12 字）',
-  namePlaceholder: '輸入冒險者名稱',
-  hairLabel: '髮色',
-  outfitLabel: '服裝配色',
-  jobLabel: '職業',
-  createAndStart: '建立並開始冒險',
-  defaultPreviewName: '見習冒險者',
-  rankPrefix: '級',
-  levelPrefix: 'Lv.',
-  xpUnit: 'XP',
-  skipIntro: '跳過',
-  nextIntro: '繼續',
-  enterVillage: '前往起始之村',
-  introFrames: [
+function getIntroFrames() {
+  return [
     {
       icon: '📖',
-      scene: '圖書館的異變',
-      speaker: '旁白',
-      line: '深夜的圖書館裡，一本封存已久的古老魔導書突然綻放出耀眼的光芒……',
+      scene: t('title.intro1.scene'),
+      speaker: t('title.intro1.speaker'),
+      line: t('title.intro1.line'),
     },
     {
       icon: '✨',
-      scene: '言靈，覺醒！',
-      speaker: '魔導書的聲音',
-      line: '「言靈，覺醒！」金藍色的文字化作光柱將你包圍，英文詞彙成為你的魔力來源。',
+      scene: t('title.intro2.scene'),
+      speaker: t('title.intro2.speaker'),
+      line: t('title.intro2.line'),
     },
     {
       icon: '🏘️',
-      scene: '抵達起始之村',
-      speaker: '冒險者公會指引',
-      line: '當你睜開雙眼，已置身於「起始之村」。從 F 級新人出發，用英文咒語擊退魔物吧！',
+      scene: t('title.intro3.scene'),
+      speaker: t('title.intro3.speaker'),
+      line: t('title.intro3.line'),
     },
-  ],
-};
+  ];
+}
 
-function jobMeta(jobId) {
-  return JOBS.find((item) => item.id === jobId || item.name === jobId) || JOBS[0];
+function localizedJob(jobId) {
+  const base = JOBS.find((item) => item.id === jobId || item.name === jobId) || JOBS[0];
+  return {
+    ...base,
+    name: t(`job.${base.id}.name`),
+    tagline: t(`job.${base.id}.tagline`),
+  };
+}
+
+function localizedHairName(color) {
+  return t(`hair.${color.id}`);
+}
+
+function localizedOutfitName(color) {
+  return t(`outfit.${color.id}`);
 }
 
 export function renderChibiSvg(hair, outfit) {
@@ -118,7 +103,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
 
   function finishAndStart(profile) {
     setActive(profile.id);
-    const updated = { ...profile, lastPlayed: new Date().toISOString() };
+    const updated = { ...profile, lang: getLang(), lastPlayed: new Date().toISOString() };
     saveProfile(updated);
     if (typeof onStart === 'function') {
       onStart(updated);
@@ -129,11 +114,12 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
     let frameIndex = 0;
 
     function drawFrame() {
-      const frame = TEXT.introFrames[frameIndex];
-      const isLast = frameIndex === TEXT.introFrames.length - 1;
+      const frames = getIntroFrames();
+      const frame = frames[frameIndex];
+      const isLast = frameIndex === frames.length - 1;
 
       container.innerHTML = `
-        <section class="intro-shell" aria-label="${esc(TEXT.title)}">
+        <section class="intro-shell" aria-label="${esc(t('app.name'))}">
           <div class="intro-stage">
             <div class="intro-book" aria-hidden="true">${esc(frame.icon)}</div>
             <h2 class="intro-scene-title">${esc(frame.scene)}</h2>
@@ -142,13 +128,13 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           <div class="card intro-dialogue">
             <div class="intro-speaker-row">
               <span class="intro-speaker">${esc(frame.speaker)}</span>
-              <span class="intro-step">${frameIndex + 1} / ${TEXT.introFrames.length}</span>
+              <span class="intro-step">${frameIndex + 1} / ${frames.length}</span>
             </div>
             <p class="intro-text" id="kr-intro-text"></p>
             <div class="intro-controls">
-              <button type="button" class="btn-ghost" id="kr-intro-skip">${esc(TEXT.skipIntro)}</button>
+              <button type="button" class="btn-ghost" id="kr-intro-skip">${esc(t('common.skip'))}</button>
               <button type="button" class="btn-primary" id="kr-intro-next">
-                ${esc(isLast ? TEXT.enterVillage : TEXT.nextIntro)}
+                ${esc(isLast ? t('title.enterVillage') : t('common.next'))}
               </button>
             </div>
           </div>
@@ -198,16 +184,17 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
       selectedId = profiles[0].id;
     }
 
-    const activeJob = jobMeta(formState.job);
+    const activeJob = localizedJob(formState.job);
+    const curLang = getLang();
 
     const profileCardsHtml =
       profiles.length === 0
-        ? `<div class="profile-empty">${esc(TEXT.emptyProfiles)}</div>`
+        ? `<div class="profile-empty">${esc(t('title.emptyProfiles'))}</div>`
         : profiles
             .map((p) => {
               const rank = rankOf(p.xp, p.bossesDefeated);
               const level = levelOf(p.xp);
-              const job = jobMeta(p.job);
+              const job = localizedJob(p.job);
               const isSelected = p.id === selectedId;
               const isConfirmingDelete = p.id === pendingDeleteId;
 
@@ -225,10 +212,10 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
                       <span class="profile-info">
                         <span class="profile-name-row">
                           <span class="profile-name">${esc(p.name)}</span>
-                          <span class="rank-badge">${esc(rank)}${esc(TEXT.rankPrefix)}</span>
+                          <span class="rank-badge">${esc(formatRank(rank))}</span>
                         </span>
                         <span class="profile-meta">
-                          ${esc(job.icon)} ${esc(job.name)} · ${esc(TEXT.levelPrefix)}${level} · ${p.xp} ${esc(TEXT.xpUnit)}
+                          ${esc(job.icon)} ${esc(job.name)} · ${esc(t('common.levelPrefix'))}${level} · ${p.xp} ${esc(t('common.xp'))}
                         </span>
                       </span>
                     </button>
@@ -239,16 +226,16 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
                       data-id="${esc(p.id)}"
                       aria-expanded="${isConfirmingDelete ? 'true' : 'false'}"
                     >
-                      ${esc(TEXT.deleteBtn)}
+                      ${esc(t('title.deleteBtn'))}
                     </button>
                   </div>
                   ${
                     isConfirmingDelete
-                      ? `<div class="profile-delete-bar" role="region" aria-label="${esc(TEXT.deleteConfirm)}">
-                          <span class="profile-delete-prompt">${esc(TEXT.deleteConfirmPrompt)}</span>
+                      ? `<div class="profile-delete-bar" role="region" aria-label="${esc(t('title.deleteConfirm'))}">
+                          <span class="profile-delete-prompt">${esc(t('title.deleteConfirmPrompt'))}</span>
                           <div class="profile-delete-bar-actions">
                             <button type="button" class="btn-ghost" data-action="delete-cancel" data-id="${esc(p.id)}">
-                              ${esc(TEXT.deleteCancel)}
+                              ${esc(t('title.deleteCancel'))}
                             </button>
                             <button
                               type="button"
@@ -257,7 +244,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
                               data-id="${esc(p.id)}"
                               ${performance.now() < pendingDeleteArmedAt ? 'disabled' : ''}
                             >
-                              ${esc(TEXT.deleteConfirm)}
+                              ${esc(t('title.deleteConfirm'))}
                             </button>
                           </div>
                         </div>`
@@ -275,9 +262,9 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           class="swatch-btn ${formState.hair === c.hex ? 'is-active' : ''}"
           style="background-color: ${esc(c.hex)}"
           data-hair="${esc(c.hex)}"
-          aria-label="${esc(TEXT.hairLabel)}：${esc(c.name)}"
+          aria-label="${esc(t('title.hairLabel'))}: ${esc(localizedHairName(c))}"
           aria-pressed="${formState.hair === c.hex ? 'true' : 'false'}"
-          title="${esc(c.name)}"
+          title="${esc(localizedHairName(c))}"
         ></button>
       `,
     ).join('');
@@ -289,15 +276,17 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           class="swatch-btn ${formState.outfit === c.hex ? 'is-active' : ''}"
           style="background-color: ${esc(c.hex)}"
           data-outfit="${esc(c.hex)}"
-          aria-label="${esc(TEXT.outfitLabel)}：${esc(c.name)}"
+          aria-label="${esc(t('title.outfitLabel'))}: ${esc(localizedOutfitName(c))}"
           aria-pressed="${formState.outfit === c.hex ? 'true' : 'false'}"
-          title="${esc(c.name)}"
+          title="${esc(localizedOutfitName(c))}"
         ></button>
       `,
     ).join('');
 
     const jobsHtml = JOBS.map(
-      (j) => `
+      (j) => {
+        const lj = localizedJob(j.id);
+        return `
         <button
           type="button"
           class="job-btn ${formState.job === j.id ? 'is-active' : ''}"
@@ -305,24 +294,34 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           aria-pressed="${formState.job === j.id ? 'true' : 'false'}"
         >
           <span class="job-icon" aria-hidden="true">${esc(j.icon)}</span>
-          <span class="job-label">${esc(j.name)}</span>
+          <span class="job-label">${esc(lj.name)}</span>
         </button>
-      `,
+      `;
+      },
     ).join('');
 
     container.innerHTML = `
       <main class="title-shell">
+        <div class="title-lang-bar" role="group" aria-label="${esc(t('lang.label'))}">
+          <button type="button" class="btn-ghost lang-switch-btn ${curLang === 'zh-TW' ? 'is-active' : ''}" data-set-lang="zh-TW" aria-pressed="${curLang === 'zh-TW' ? 'true' : 'false'}">
+            ${esc(t('lang.zhTW'))}
+          </button>
+          <button type="button" class="btn-ghost lang-switch-btn ${curLang === 'vi' ? 'is-active' : ''}" data-set-lang="vi" aria-pressed="${curLang === 'vi' ? 'true' : 'false'}">
+            ${esc(t('lang.vi'))}
+          </button>
+        </div>
+
         <header class="title-hero">
-          <div class="title-emblem">${esc(TEXT.emblem)}</div>
-          <h1 class="title-heading">${esc(TEXT.title)}</h1>
-          <p class="title-tagline">${esc(TEXT.tagline)}</p>
+          <div class="title-emblem">${esc(t('app.emblem'))}</div>
+          <h1 class="title-heading">${esc(t('app.name'))}</h1>
+          <p class="title-tagline">${esc(t('title.tagline'))}</p>
         </header>
 
         <div class="title-grid">
           <section class="card" aria-labelledby="kr-profiles-title">
             <div class="section-header">
-              <h2 class="section-title" id="kr-profiles-title">${esc(TEXT.profilesHeading)}</h2>
-              <button type="button" class="btn-secondary" id="kr-import-btn">${esc(TEXT.importSave)}</button>
+              <h2 class="section-title" id="kr-profiles-title">${esc(t('title.profilesHeading'))}</h2>
+              <button type="button" class="btn-secondary" id="kr-import-btn">${esc(t('title.importSave'))}</button>
               <input
                 type="file"
                 id="kr-import-input"
@@ -340,14 +339,14 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
                 id="kr-start-btn"
                 ${selectedId ? '' : 'disabled'}
               >
-                ${esc(TEXT.startAdventure)}
+                ${esc(t('title.startAdventure'))}
               </button>
             </div>
           </section>
 
           <section class="card" aria-labelledby="kr-create-title">
             <div class="section-header">
-              <h2 class="section-title" id="kr-create-title">${esc(TEXT.createHeading)}</h2>
+              <h2 class="section-title" id="kr-create-title">${esc(t('title.createHeading'))}</h2>
             </div>
 
             <div class="creator-preview-row">
@@ -362,42 +361,42 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
 
             <form id="kr-create-form" novalidate>
               <div class="form-group">
-                <label class="form-label" for="kr-name-input">${esc(TEXT.nameLabel)}</label>
+                <label class="form-label" for="kr-name-input">${esc(t('title.nameLabel'))}</label>
                 <input
                   id="kr-name-input"
                   class="text-input"
                   type="text"
                   maxlength="12"
                   autocomplete="off"
-                  placeholder="${esc(TEXT.namePlaceholder)}"
+                  placeholder="${esc(t('title.namePlaceholder'))}"
                   value="${esc(formState.name)}"
                 />
               </div>
 
               <div class="form-group">
-                <span class="form-label">${esc(TEXT.hairLabel)}</span>
-                <div class="swatch-grid" role="group" aria-label="${esc(TEXT.hairLabel)}">
+                <span class="form-label">${esc(t('title.hairLabel'))}</span>
+                <div class="swatch-grid" role="group" aria-label="${esc(t('title.hairLabel'))}">
                   ${hairSwatchesHtml}
                 </div>
               </div>
 
               <div class="form-group">
-                <span class="form-label">${esc(TEXT.outfitLabel)}</span>
-                <div class="swatch-grid" role="group" aria-label="${esc(TEXT.outfitLabel)}">
+                <span class="form-label">${esc(t('title.outfitLabel'))}</span>
+                <div class="swatch-grid" role="group" aria-label="${esc(t('title.outfitLabel'))}">
                   ${outfitSwatchesHtml}
                 </div>
               </div>
 
               <div class="form-group">
-                <span class="form-label">${esc(TEXT.jobLabel)}</span>
-                <div class="job-grid" role="group" aria-label="${esc(TEXT.jobLabel)}">
+                <span class="form-label">${esc(t('title.jobLabel'))}</span>
+                <div class="job-grid" role="group" aria-label="${esc(t('title.jobLabel'))}">
                   ${jobsHtml}
                 </div>
                 <p class="job-desc" id="kr-job-desc"></p>
               </div>
 
               <button type="submit" class="btn-primary creator-submit">
-                ${esc(TEXT.createAndStart)}
+                ${esc(t('title.createAndStart'))}
               </button>
             </form>
           </section>
@@ -405,16 +404,29 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
       </main>
     `;
 
+    // Language switcher bindings
+    container.querySelectorAll('[data-set-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLang = setLang(btn.dataset.setLang);
+        const active = getActive();
+        if (active && active.id === selectedId) {
+          saveProfile({ ...active, lang: nextLang });
+        }
+        toast(t('lang.switchToast'));
+        render();
+      });
+    });
+
     // Populate text fields safely via textContent
     const previewNameEl = container.querySelector('#kr-preview-name');
     const previewSubEl = container.querySelector('#kr-preview-sub');
     const jobDescEl = container.querySelector('#kr-job-desc');
 
     const updatePreviewText = () => {
-      const displayName = formState.name.trim() || TEXT.defaultPreviewName;
+      const displayName = formState.name.trim() || t('title.defaultPreviewName');
       if (previewNameEl) previewNameEl.textContent = displayName;
       if (previewSubEl) {
-        previewSubEl.textContent = `${activeJob.icon} ${activeJob.name} · F${TEXT.rankPrefix} · ${TEXT.levelPrefix}1`;
+        previewSubEl.textContent = `${activeJob.icon} ${activeJob.name} · ${formatRank('F')} · ${t('common.levelPrefix')}1`;
       }
       if (jobDescEl) jobDescEl.textContent = activeJob.tagline;
     };
@@ -425,7 +437,10 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
       btn.addEventListener('click', () => {
         selectedId = btn.dataset.id;
         clearPendingDelete();
-        setActive(selectedId);
+        const chosen = setActive(selectedId);
+        if (chosen?.lang) {
+          setLang(chosen.lang);
+        }
         render();
       });
     });
@@ -467,7 +482,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
         deleteProfile(id);
         clearPendingDelete();
         if (selectedId === id) selectedId = null;
-        toast(TEXT.deletedToast);
+        toast(t('title.deletedToast'));
         render();
       });
     });
@@ -476,7 +491,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
     container.querySelector('#kr-start-btn')?.addEventListener('click', () => {
       const target = listProfiles().find((p) => p.id === selectedId);
       if (!target) {
-        toast(TEXT.noProfileSelected);
+        toast(t('title.noProfileSelected'));
         return;
       }
       startWithProfile(target);
@@ -497,10 +512,10 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
         const imported = importSave(raw);
         selectedId = imported.id;
         clearPendingDelete();
-        toast(TEXT.importSuccess);
+        toast(t('title.importSuccess'));
         render();
       } catch (err) {
-        toast(err?.message || TEXT.importError);
+        toast(err?.message || t('title.importError'));
       }
     });
 
@@ -540,12 +555,13 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           hair: formState.hair,
           outfit: formState.outfit,
           job: formState.job,
+          lang: getLang(),
         });
         selectedId = created.id;
         formState.name = '';
         startWithProfile(created);
       } catch (err) {
-        toast(err?.message || TEXT.importError);
+        toast(err?.message || t('title.importError'));
       }
     });
   }

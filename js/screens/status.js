@@ -3,6 +3,7 @@
 
 import { audio } from '../core/audio.js';
 import { loadCards } from '../core/data.js';
+import { cardExampleTranslation, cardMeaning, formatRankAdventurer, t } from '../core/i18n.js';
 import { JOBS } from '../core/profile.js';
 import { levelOf, rankOf, xpForLevel } from '../core/progression.js';
 import { dailyCounts, summarize, weakCards } from '../core/stats.js';
@@ -11,47 +12,22 @@ import { speak, stopSpeaking } from '../core/tts.js';
 import { esc } from '../core/ui.js';
 import { renderChibiSvg } from './title.js';
 
-const TEXT = {
-  title: '冒險者卡',
-  backBtn: '返回村莊',
-  rankUnit: '級冒險者',
-  levelPrefix: 'Lv.',
-  xpUnit: 'XP',
-  scrollsLabel: '提示卷',
-  bossTitle: '見習言靈師',
-  summaryHeading: '學習總覽',
-  totalLabel: '總作答題數',
-  correctLabel: '答對題數',
-  accuracyLabel: '整體正確率',
-  skillsHeading: '言靈四項能力',
-  skillVocab: '詞彙',
-  skillGrammar: '文法',
-  skillListening: '聽力',
-  skillTalk: '會話',
-  chartHeading: '近 7 日作答紀錄（台北時間）',
-  weakHeading: '破損頁（常錯單字）',
-  weakEmpty: '目前沒有常錯單字！去挑戰魔物累積學習紀錄吧。',
-  wrongPrefix: '錯誤',
-  wrongSuffix: '次',
-  boxPrefix: '熟練度盒',
-  speakBtn: '發音',
-  mentorBtn: '導師的建議',
-  mentorCloseBtn: '收起建議',
-  mentorTitle: '導師的建議',
-  speakExampleBtn: '朗讀例句',
-};
-
 function jobLabel(jobId) {
   const found = JOBS.find((j) => j.id === jobId || j.name === jobId);
-  return found ? `${found.icon} ${found.name}` : String(jobId || '');
+  return found ? `${found.icon} ${t(`job.${found.id}.name`)}` : String(jobId || '');
 }
 
 function buildReviewFallback(card) {
-  const posPart = card.pos ? `（${card.pos}）` : '';
-  const base = `正確詞義：${card.word}${posPart} ＝ ${card.zh}。`;
+  const posPart = card.pos ? ` (${card.pos})` : '';
+  const base = t('status.reviewFallbackBase', {
+    word: card.word,
+    posPart,
+    meaning: cardMeaning(card),
+  });
   if (card.example) {
-    const zhPart = card.exampleZh ? `（${card.exampleZh}）` : '';
-    return `${base} 例句：${card.example}${zhPart}`;
+    const exTrans = cardExampleTranslation(card);
+    const transPart = exTrans ? ` (${exTrans})` : '';
+    return `${base}${t('status.reviewFallbackEx', { example: card.example, transPart })}`;
   }
   return base;
 }
@@ -111,21 +87,21 @@ export function openStatus(profile, options = {}) {
 
     const stats = profile.stats || { vocab: 0, grammar: 0, listening: 0, talk: 0 };
     const skillRows = [
-      { key: 'vocab', label: TEXT.skillVocab, value: Number(stats.vocab) || 0 },
-      { key: 'grammar', label: TEXT.skillGrammar, value: Number(stats.grammar) || 0 },
-      { key: 'listening', label: TEXT.skillListening, value: Number(stats.listening) || 0 },
-      { key: 'talk', label: TEXT.skillTalk, value: Number(stats.talk) || 0 },
+      { key: 'vocab', label: t('status.skillVocab'), value: Number(stats.vocab) || 0 },
+      { key: 'grammar', label: t('status.skillGrammar'), value: Number(stats.grammar) || 0 },
+      { key: 'listening', label: t('status.skillListening'), value: Number(stats.listening) || 0 },
+      { key: 'talk', label: t('status.skillTalk'), value: Number(stats.talk) || 0 },
     ];
     const maxSkill = Math.max(100, ...skillRows.map((s) => s.value));
     const hasBossTitle = Array.isArray(profile.bossesDefeated) && profile.bossesDefeated.length > 0;
 
     container.hidden = false;
     container.innerHTML = `
-      <div class="status-overlay" role="dialog" aria-modal="true" aria-label="${esc(TEXT.title)}">
+      <div class="status-overlay" role="dialog" aria-modal="true" aria-label="${esc(t('status.title'))}">
         <div class="status-shell">
           <header class="status-header card">
-            <h2 class="status-title">🪪 ${esc(TEXT.title)}</h2>
-            <button type="button" class="btn-secondary" id="kr-status-close">${esc(TEXT.backBtn)}</button>
+            <h2 class="status-title">🪪 ${esc(t('status.title'))}</h2>
+            <button type="button" class="btn-secondary" id="kr-status-close">${esc(t('common.backToVillage'))}</button>
           </header>
 
           <section class="card">
@@ -134,33 +110,33 @@ export function openStatus(profile, options = {}) {
               <div class="status-hero-meta">
                 <div class="status-name-row">
                   <h3 class="status-player-name" id="kr-status-player-name"></h3>
-                  <span class="rank-badge">${esc(rank)}${esc(TEXT.rankUnit)}</span>
-                  ${hasBossTitle ? `<span class="status-title-pill">👑 ${esc(TEXT.bossTitle)}</span>` : ''}
+                  <span class="rank-badge">${esc(formatRankAdventurer(rank))}</span>
+                  ${hasBossTitle ? `<span class="status-title-pill">👑 ${esc(t('monster.boss1.title'))}</span>` : ''}
                 </div>
                 <div class="status-sub">
-                  ${esc(jobLabel(profile.job))} · ${esc(TEXT.levelPrefix)}${level} · 📜 ${esc(TEXT.scrollsLabel)} ${profile.hintScrolls ?? 0}
+                  ${esc(jobLabel(profile.job))} · ${esc(t('common.levelPrefix'))}${level} · 📜 ${esc(t('status.scrolls', { count: profile.hintScrolls ?? 0 }))}
                 </div>
                 <div class="status-xp-track">
                   <div class="status-xp-fill" style="width: ${xpPct}%"></div>
                 </div>
                 <div class="status-xp-meta">
-                  <span>${profile.xp} ${esc(TEXT.xpUnit)}</span>
-                  <span>下一級：${ceilXp} ${esc(TEXT.xpUnit)}</span>
+                  <span>${profile.xp} ${esc(t('common.xp'))}</span>
+                  <span>${esc(t('status.nextLevel', { xp: ceilXp }))}</span>
                 </div>
               </div>
             </div>
 
             <div class="status-summary-grid">
               <div class="status-metric">
-                <span class="status-metric-label">${esc(TEXT.totalLabel)}</span>
+                <span class="status-metric-label">${esc(t('status.totalLabel'))}</span>
                 <span class="status-metric-val">${summary.total}</span>
               </div>
               <div class="status-metric">
-                <span class="status-metric-label">${esc(TEXT.correctLabel)}</span>
+                <span class="status-metric-label">${esc(t('status.correctLabel'))}</span>
                 <span class="status-metric-val">${summary.correct}</span>
               </div>
               <div class="status-metric">
-                <span class="status-metric-label">${esc(TEXT.accuracyLabel)}</span>
+                <span class="status-metric-label">${esc(t('status.accuracyLabel'))}</span>
                 <span class="status-metric-val is-accent">${summary.accuracy}%</span>
               </div>
             </div>
@@ -168,7 +144,7 @@ export function openStatus(profile, options = {}) {
 
           <div class="status-two-col">
             <section class="card">
-              <h3 class="section-title">${esc(TEXT.skillsHeading)}</h3>
+              <h3 class="section-title">${esc(t('status.skillsHeading'))}</h3>
               <div class="status-skill-list">
                 ${skillRows
                   .map((s) => {
@@ -177,7 +153,7 @@ export function openStatus(profile, options = {}) {
                       <div class="status-skill-row">
                         <div class="status-skill-head">
                           <span>${esc(s.label)}</span>
-                          <span>${s.value} ${esc(TEXT.xpUnit)}</span>
+                          <span>${s.value} ${esc(t('common.xp'))}</span>
                         </div>
                         <div class="status-skill-track">
                           <div class="status-skill-fill is-${esc(s.key)}" style="width: ${pct}%"></div>
@@ -190,8 +166,8 @@ export function openStatus(profile, options = {}) {
             </section>
 
             <section class="card">
-              <h3 class="section-title">${esc(TEXT.chartHeading)}</h3>
-              <div class="status-chart" role="img" aria-label="${esc(TEXT.chartHeading)}">
+              <h3 class="section-title">${esc(t('status.chartHeading'))}</h3>
+              <div class="status-chart" role="img" aria-label="${esc(t('status.chartHeading'))}">
                 ${days
                   .map((d) => {
                     const heightPct = d.count > 0 ? Math.max(8, Math.round((d.count / maxDayCount) * 100)) : 4;
@@ -211,10 +187,10 @@ export function openStatus(profile, options = {}) {
           </div>
 
           <section class="card">
-            <h3 class="section-title">🩹 ${esc(TEXT.weakHeading)}</h3>
+            <h3 class="section-title">🩹 ${esc(t('status.weakHeading'))}</h3>
             ${
               weakList.length === 0
-                ? `<div class="status-empty">${esc(TEXT.weakEmpty)}</div>`
+                ? `<div class="status-empty">${esc(t('status.weakEmpty'))}</div>`
                 : `<div class="status-weak-list">
                     ${weakList
                       .map((entry) => {
@@ -227,31 +203,31 @@ export function openStatus(profile, options = {}) {
                                   <span class="status-weak-word">${esc(entry.card.word)}</span>
                                   ${entry.card.ipa ? `<span class="status-weak-ipa">${esc(entry.card.ipa)}</span>` : ''}
                                 </div>
-                                <div class="status-weak-zh">${esc(entry.card.zh)}</div>
+                                <div class="status-weak-zh">${esc(cardMeaning(entry.card))}</div>
                                 <div class="status-weak-badges">
-                                  <span class="status-pill-danger">${esc(TEXT.wrongPrefix)} ${entry.wrong} ${esc(TEXT.wrongSuffix)}</span>
-                                  <span class="status-pill-box">${esc(TEXT.boxPrefix)} ${entry.box}</span>
+                                  <span class="status-pill-danger">${esc(t('status.wrongCount', { count: entry.wrong }))}</span>
+                                  <span class="status-pill-box">${esc(t('status.boxBadge', { box: entry.box }))}</span>
                                 </div>
                               </div>
                               <div class="status-weak-actions">
                                 <button type="button" class="btn-secondary" data-speak-word="${esc(entry.card.word)}">
-                                  🔊 ${esc(TEXT.speakBtn)}
+                                  🔊 ${esc(t('status.speakBtn'))}
                                 </button>
                                 <button type="button" class="btn-ghost" data-toggle-mentor="${esc(entry.cardId)}">
-                                  🧙 ${esc(isExpanded ? TEXT.mentorCloseBtn : TEXT.mentorBtn)}
+                                  🧙 ${esc(isExpanded ? t('status.mentorCloseBtn') : t('status.mentorBtn'))}
                                 </button>
                               </div>
                             </div>
                             ${
                               isExpanded
                                 ? `<div class="status-mentor-panel">
-                                    <div class="status-mentor-title">🧙 ${esc(TEXT.mentorTitle)}</div>
+                                    <div class="status-mentor-title">🧙 ${esc(t('status.mentorTitle'))}</div>
                                     <div class="status-mentor-body" data-status-mentor-slot="${esc(entry.cardId)}"></div>
                                     ${
                                       entry.card.example
                                         ? `<div>
                                             <button type="button" class="btn-ghost" data-speak-example="${esc(entry.card.example)}">
-                                              🔊 ${esc(TEXT.speakExampleBtn)}
+                                              🔊 ${esc(t('status.speakExampleBtn'))}
                                             </button>
                                           </div>`
                                         : ''
@@ -285,7 +261,7 @@ export function openStatus(profile, options = {}) {
         if (typeof onExplain === 'function') {
           onExplain(slot, {
             mode: 'review',
-            prompt: targetCard.zh,
+            prompt: cardMeaning(targetCard),
             expectedCard: targetCard,
             givenCard: null,
             given: '',

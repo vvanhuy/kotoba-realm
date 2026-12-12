@@ -3,6 +3,7 @@
 
 import { BOSS_DIALOGUES } from '../../data/dialogues.js';
 import { gameCards, pickDistractors } from '../core/data.js';
+import { cardMeaning } from '../core/i18n.js';
 import { shuffle } from '../core/ui.js';
 
 const TRAILING_PUNCT_RE = /([.?!]+)$/;
@@ -50,30 +51,30 @@ export function pickQuestionCard(
   return candidates[idx];
 }
 
-export function makeMeaningQuestion(card, pool, rng = Math.random) {
+export function makeMeaningQuestion(card, pool, rng = Math.random, lang = 'zh-TW') {
   if (!card || card.pos === 'phrase') {
     throw new Error('題目單字不可為空或片語');
   }
 
-  const distractors = pickDistractors(card, 3, pool, rng);
+  const distractors = pickDistractors(card, 3, pool, rng, lang);
   const options = shuffle([card.word, ...distractors.map((d) => d.word)], rng);
 
   return {
     type: 'meaning',
-    prompt: card.zh,
+    prompt: cardMeaning(card, lang),
     options,
     answer: card.word,
     cardId: card.id,
   };
 }
 
-export function makeSpellQuestion(card) {
+export function makeSpellQuestion(card, lang = 'zh-TW') {
   if (!card || card.pos === 'phrase' || typeof card.word !== 'string' || !card.word.trim()) {
     throw new Error('題目單字不可為空或片語');
   }
   return {
     type: 'spell',
-    prompt: card.zh,
+    prompt: cardMeaning(card, lang),
     answer: card.word.trim(),
     cardId: card.id,
   };
@@ -87,17 +88,18 @@ export function isSpellCorrect(given, expected) {
   return cleanGiven === cleanExpected;
 }
 
-export function makeListenQuestion(card, pool, rng = Math.random) {
+export function makeListenQuestion(card, pool, rng = Math.random, lang = 'zh-TW') {
   if (!card || card.pos === 'phrase') {
     throw new Error('題目單字不可為空或片語');
   }
-  const distractors = pickDistractors(card, 3, pool, rng);
-  const options = shuffle([card.zh, ...distractors.map((d) => d.zh)], rng);
+  const distractors = pickDistractors(card, 3, pool, rng, lang);
+  const answerMeaning = cardMeaning(card, lang);
+  const options = shuffle([answerMeaning, ...distractors.map((d) => cardMeaning(d, lang))], rng);
   return {
     type: 'listen',
     prompt: card.word,
     options,
-    answer: card.zh,
+    answer: answerMeaning,
     cardId: card.id,
   };
 }
@@ -309,7 +311,13 @@ function normalizeExcludeSet(excludeId) {
   return set;
 }
 
-export function pickDodgeQuestion(words, excludeId = null, rng = Math.random, distractorPool = null) {
+export function pickDodgeQuestion(
+  words,
+  excludeId = null,
+  rng = Math.random,
+  distractorPool = null,
+  lang = 'zh-TW',
+) {
   const excludedSet = normalizeExcludeSet(excludeId);
   const candidates = (Array.isArray(words) ? words : []).filter(
     (card) => isDodgeCard(card) && !excludedSet.has(card.id),
@@ -319,27 +327,29 @@ export function pickDodgeQuestion(words, excludeId = null, rng = Math.random, di
   const target = pickRandomItem(candidates, rng);
   const wantTrue = rng() < 0.5;
 
-  const targetZhNorm = target.zh.trim().toLowerCase();
+  const targetMeaning = cardMeaning(target, lang);
+  const targetMeaningNorm = targetMeaning.trim().toLowerCase();
   const decoySource = Array.isArray(distractorPool) && distractorPool.length > 0 ? distractorPool : words;
   const decoys = (Array.isArray(decoySource) ? decoySource : []).filter(
     (card) =>
       isDodgeCard(card) &&
       card.id !== target.id &&
       !excludedSet.has(card.id) &&
-      card.zh.trim().toLowerCase() !== targetZhNorm,
+      cardMeaning(card, lang).trim().toLowerCase() !== targetMeaningNorm,
   );
 
   const isTrue = wantTrue || decoys.length === 0;
-  const shownZh = isTrue ? target.zh : pickRandomItem(decoys, rng).zh;
+  const shownMeaning = isTrue ? targetMeaning : cardMeaning(pickRandomItem(decoys, rng), lang);
+  const qMark = lang === 'vi' ? '?' : '？';
 
   return {
     type: 'dodge',
     cardId: target.id,
     word: target.word,
-    shownZh,
-    correctZh: target.zh,
+    shownZh: shownMeaning,
+    correctZh: targetMeaning,
     isTrue,
-    prompt: `${target.word} = ${shownZh}？`,
+    prompt: `${target.word} = ${shownMeaning}${qMark}`,
   };
 }
 

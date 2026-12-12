@@ -4,6 +4,7 @@
 import { getStatus as getAiStatus, onStatusChange as onAiStatusChange } from './ai/ai-client.js';
 import { openBattle } from './battle/battle-ui.js';
 import { audio } from './core/audio.js';
+import { formatRank, getLang, initLang, setLang, t } from './core/i18n.js';
 import {
   JOBS,
   exportFilename,
@@ -25,39 +26,10 @@ import {
   isWorldPaused,
   onInteract,
   pauseWorld,
+  refreshWorldLabels,
   resumeWorld,
   updateWorldProfile,
 } from './world/scene.js';
-
-const TEXT = {
-  rankUnit: '級',
-  levelPrefix: 'Lv.',
-  hpLabel: 'HP',
-  xpLabel: 'XP',
-  grimoireBtn: '魔導書',
-  statusBtn: '冒險者卡',
-  settingsBtn: '設定',
-  worldTip: '點擊地面移動・點擊 NPC、魔物或高塔大門互動',
-  aiIdle: '基本模式',
-  aiLoading: 'AI 載入中',
-  aiReady: 'AI 就緒',
-  aiError: '基本模式',
-  vnNext: '繼續',
-  vnClose: '結束對話',
-  vnEnterBoss: '進入語序之塔 1F（挑戰 Boss）',
-  vnNotYet: '先回村莊準備',
-  receptionistName: '公會櫃檯・艾莉絲',
-  mentorName: '言靈導師・奧利安',
-  gateName: '語序之塔 1F・封印之門',
-  quickSettingsTitle: '快速設定',
-  bgmVolumeLabel: '背景音樂音量',
-  sfxVolumeLabel: '音效音量',
-  exportBtn: '匯出角色存檔',
-  exportDone: '已下載角色存檔',
-  exportError: '匯出存檔失敗',
-  backToTitle: '返回標題畫面',
-  closeBtn: '關閉',
-};
 
 const RANK_ORDER = { F: 0, E: 1, D: 2, C: 3, B: 4 };
 
@@ -75,14 +47,14 @@ const battleRenderPause = createRenderPauseState({ pauseWorld, resumeWorld });
 
 function jobNameOf(jobId) {
   const found = JOBS.find((item) => item.id === jobId || item.name === jobId);
-  return found ? found.name : String(jobId || '冒險者');
+  return found ? t(`job.${found.id}.name`) : String(jobId || t('job.default'));
 }
 
 function aiStatusLabel(status) {
-  if (status === 'loading') return TEXT.aiLoading;
-  if (status === 'ready') return TEXT.aiReady;
-  if (status === 'error') return TEXT.aiError;
-  return TEXT.aiIdle;
+  if (status === 'loading') return t('hud.aiLoading');
+  if (status === 'ready') return t('hud.aiReady');
+  if (status === 'error') return t('hud.aiError');
+  return t('hud.aiIdle');
 }
 
 function downloadSave(profile) {
@@ -97,9 +69,9 @@ function downloadSave(profile) {
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(TEXT.exportDone);
+    toast(t('settings.exportDone'));
   } catch (err) {
-    toast(err?.message || TEXT.exportError);
+    toast(err?.message || t('settings.exportError'));
   }
 }
 
@@ -129,19 +101,19 @@ function renderHud() {
         <div class="hud-player-info">
           <div class="hud-name-row">
             <span class="hud-name" id="kr-hud-name"></span>
-            <span class="rank-badge hud-rank">${esc(rank)}${esc(TEXT.rankUnit)}</span>
-            <span class="hud-lv">${esc(TEXT.levelPrefix)}${level}</span>
+            <span class="rank-badge hud-rank">${esc(formatRank(rank))}</span>
+            <span class="hud-lv">${esc(t('common.levelPrefix'))}${level}</span>
           </div>
           <div class="hud-meters">
             <div class="hud-meter-row">
-              <span class="hud-meter-label">${esc(TEXT.hpLabel)}</span>
+              <span class="hud-meter-label">${esc(t('common.hp'))}</span>
               <div class="hud-meter-track">
                 <div class="hud-meter-fill is-hp" style="width: 100%"></div>
               </div>
               <span class="hud-meter-val">100/100</span>
             </div>
             <div class="hud-meter-row">
-              <span class="hud-meter-label">${esc(TEXT.xpLabel)}</span>
+              <span class="hud-meter-label">${esc(t('common.xp'))}</span>
               <div class="hud-meter-track">
                 <div class="hud-meter-fill is-xp" style="width: ${xpPct}%"></div>
               </div>
@@ -153,17 +125,17 @@ function renderHud() {
 
       <div class="hud-right">
         <div class="hud-actions">
-          <button type="button" class="hud-icon-btn" id="kr-hud-grimoire" aria-label="${esc(TEXT.grimoireBtn)}" title="${esc(TEXT.grimoireBtn)}">
+          <button type="button" class="hud-icon-btn" id="kr-hud-grimoire" aria-label="${esc(t('hud.grimoire'))}" title="${esc(t('hud.grimoire'))}">
             <span aria-hidden="true">📖</span>
-            <span class="hud-btn-label">${esc(TEXT.grimoireBtn)}</span>
+            <span class="hud-btn-label">${esc(t('hud.grimoire'))}</span>
           </button>
-          <button type="button" class="hud-icon-btn" id="kr-hud-status" aria-label="${esc(TEXT.statusBtn)}" title="${esc(TEXT.statusBtn)}">
+          <button type="button" class="hud-icon-btn" id="kr-hud-status" aria-label="${esc(t('hud.status'))}" title="${esc(t('hud.status'))}">
             <span aria-hidden="true">🪪</span>
-            <span class="hud-btn-label">${esc(TEXT.statusBtn)}</span>
+            <span class="hud-btn-label">${esc(t('hud.status'))}</span>
           </button>
-          <button type="button" class="hud-icon-btn" id="kr-hud-settings" aria-label="${esc(TEXT.settingsBtn)}" title="${esc(TEXT.settingsBtn)}">
+          <button type="button" class="hud-icon-btn" id="kr-hud-settings" aria-label="${esc(t('hud.settings'))}" title="${esc(t('hud.settings'))}">
             <span aria-hidden="true">⚙️</span>
-            <span class="hud-btn-label">${esc(TEXT.settingsBtn)}</span>
+            <span class="hud-btn-label">${esc(t('hud.settings'))}</span>
           </button>
         </div>
 
@@ -174,7 +146,7 @@ function renderHud() {
       </div>
     </div>
 
-    <div class="hud-bottom-tip">${esc(TEXT.worldTip)}</div>
+    <div class="hud-bottom-tip">${esc(t('hud.worldTip'))}</div>
   `;
 
   const nameEl = hudRoot.querySelector('#kr-hud-name');
@@ -252,10 +224,10 @@ function openVisualNovelDialogue({ speaker, icon, lines, confirmLabel = null, on
           <div class="vn-actions">
             ${
               isLast && confirmLabel
-                ? `<button type="button" class="btn-ghost" id="kr-vn-close">${esc(TEXT.vnNotYet)}</button>
+                ? `<button type="button" class="btn-ghost" id="kr-vn-close">${esc(t('world.vnNotYet'))}</button>
                    <button type="button" class="btn-primary" id="kr-vn-confirm">${esc(confirmLabel)}</button>`
-                : `<button type="button" class="btn-ghost" id="kr-vn-close">${esc(TEXT.vnClose)}</button>
-                   <button type="button" class="btn-primary" id="kr-vn-next">${esc(isLast ? TEXT.vnClose : TEXT.vnNext)}</button>`
+                : `<button type="button" class="btn-ghost" id="kr-vn-close">${esc(t('world.vnClose'))}</button>
+                   <button type="button" class="btn-primary" id="kr-vn-next">${esc(isLast ? t('world.vnClose') : t('common.next'))}</button>`
             }
           </div>
         </section>
@@ -332,16 +304,17 @@ function openQuickSettings() {
 
   const bgmPct = Math.round(audio.getVolume('bgm') * 100);
   const sfxPct = Math.round(audio.getVolume('sfx') * 100);
+  const curLang = getLang();
 
   overlayRoot.hidden = false;
   overlayRoot.innerHTML = `
-    <div class="quick-modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(TEXT.quickSettingsTitle)}">
+    <div class="quick-modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(t('settings.title'))}">
       <section class="card quick-modal-card">
-        <h2 class="section-title">${esc(TEXT.quickSettingsTitle)}</h2>
+        <h2 class="section-title">${esc(t('settings.title'))}</h2>
 
         <div class="quick-slider-row">
           <label class="quick-slider-label" for="kr-bgm-vol">
-            <span>${esc(TEXT.bgmVolumeLabel)}</span>
+            <span>${esc(t('settings.bgmVolume'))}</span>
             <span id="kr-bgm-val">${bgmPct}%</span>
           </label>
           <input id="kr-bgm-vol" class="quick-slider" type="range" min="0" max="100" value="${bgmPct}" />
@@ -349,16 +322,30 @@ function openQuickSettings() {
 
         <div class="quick-slider-row">
           <label class="quick-slider-label" for="kr-sfx-vol">
-            <span>${esc(TEXT.sfxVolumeLabel)}</span>
+            <span>${esc(t('settings.sfxVolume'))}</span>
             <span id="kr-sfx-val">${sfxPct}%</span>
           </label>
           <input id="kr-sfx-vol" class="quick-slider" type="range" min="0" max="100" value="${sfxPct}" />
         </div>
 
+        <div class="quick-slider-row">
+          <span class="quick-slider-label">
+            <span>${esc(t('settings.language'))}</span>
+          </span>
+          <div class="quick-lang-row" role="group" aria-label="${esc(t('settings.language'))}">
+            <button type="button" class="btn-ghost lang-switch-btn ${curLang === 'zh-TW' ? 'is-active' : ''}" data-quick-lang="zh-TW" aria-pressed="${curLang === 'zh-TW' ? 'true' : 'false'}">
+              ${esc(t('lang.zhTW'))}
+            </button>
+            <button type="button" class="btn-ghost lang-switch-btn ${curLang === 'vi' ? 'is-active' : ''}" data-quick-lang="vi" aria-pressed="${curLang === 'vi' ? 'true' : 'false'}">
+              ${esc(t('lang.vi'))}
+            </button>
+          </div>
+        </div>
+
         <div class="quick-modal-actions">
-          <button type="button" class="btn-secondary" id="kr-quick-export">${esc(TEXT.exportBtn)}</button>
-          <button type="button" class="btn-ghost" id="kr-quick-title">${esc(TEXT.backToTitle)}</button>
-          <button type="button" class="btn-primary" id="kr-quick-close">${esc(TEXT.closeBtn)}</button>
+          <button type="button" class="btn-secondary" id="kr-quick-export">${esc(t('settings.exportBtn'))}</button>
+          <button type="button" class="btn-ghost" id="kr-quick-title">${esc(t('settings.backToTitle'))}</button>
+          <button type="button" class="btn-primary" id="kr-quick-close">${esc(t('common.close'))}</button>
         </div>
       </section>
     </div>
@@ -369,6 +356,21 @@ function openQuickSettings() {
     overlayRoot.hidden = true;
     resumeWorld();
   };
+
+  overlayRoot.querySelectorAll('[data-quick-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      audio.sfx('click');
+      const nextLang = setLang(btn.dataset.quickLang);
+      if (currentProfile) {
+        currentProfile = { ...currentProfile, lang: nextLang };
+        saveProfile(currentProfile);
+      }
+      renderHud();
+      refreshWorldLabels();
+      toast(t('lang.switchToast'));
+      openQuickSettings();
+    });
+  });
 
   const bgmInput = overlayRoot.querySelector('#kr-bgm-vol');
   const bgmVal = overlayRoot.querySelector('#kr-bgm-val');
@@ -450,22 +452,19 @@ function handleWorldInteract(event) {
   if (event.kind === 'gate') {
     if (rankIdx < RANK_ORDER.D) {
       openVisualNovelDialogue({
-        speaker: TEXT.gateName,
+        speaker: t('world.gateSpeaker'),
         icon: '🔒',
         lines: [
-          `語序之塔 1F 的結界正在閃耀，目前需要達到 D 級冒險者（400 XP）才能解除封印。`,
-          `你目前的階級是 ${rank} 級（${currentProfile.xp} XP）。先在村莊周圍擊敗魔物累積經驗值吧！`,
+          t('world.gateLockedLine1'),
+          t('world.gateLockedLine2', { rank, xp: currentProfile.xp }),
         ],
       });
     } else {
       openVisualNovelDialogue({
-        speaker: TEXT.gateName,
+        speaker: t('world.gateSpeaker'),
         icon: '⛩️',
-        lines: [
-          `語序之塔 1F 的封印已開啟！門後沉睡著「沉默魔王的使徒」。`,
-          `準備好迎接詞彙、文法語序與會話三階段的言靈試煉了嗎？`,
-        ],
-        confirmLabel: TEXT.vnEnterBoss,
+        lines: [t('world.gateOpenLine1'), t('world.gateOpenLine2')],
+        confirmLabel: t('world.vnEnterBoss'),
         onConfirm: () => startBattleFlow('boss1'),
       });
     }
@@ -475,18 +474,22 @@ function handleWorldInteract(event) {
   if (event.kind === 'npc' && event.id === 'receptionist') {
     const rankTip =
       rank === 'F'
-        ? '累積到 150 XP 晉升 E 級後，東側林間就會出現「亂序石像」喔！'
+        ? t('world.receptionistTipF')
         : rank === 'E'
-          ? '太棒了！累積到 400 XP 晉升 D 級，北方「語序之塔 1F」的大門就會為你開啟！'
-          : '你的言靈之力已經足以挑戰「語序之塔 1F」的沉默使徒，加油！';
+          ? t('world.receptionistTipE')
+          : t('world.receptionistTipD');
 
     openVisualNovelDialogue({
-      speaker: TEXT.receptionistName,
+      speaker: t('world.receptionistSpeaker'),
       icon: '🏛️',
       lines: [
-        `歡迎來到冒險者公會，${currentProfile.name}！身為 ${rank} 級${jobNameOf(currentProfile.job)}，今天的狀態如何？`,
+        t('world.receptionistWelcome', {
+          name: currentProfile.name,
+          rank,
+          job: jobNameOf(currentProfile.job),
+        }),
         rankTip,
-        '公會的每日委託看板正在籌備中，先去挑戰廣場旁的詞彙史萊姆暖身吧！',
+        t('world.receptionistLine3'),
       ],
     });
     return;
@@ -494,12 +497,12 @@ function handleWorldInteract(event) {
 
   if (event.kind === 'npc' && event.id === 'mentor') {
     openVisualNovelDialogue({
-      speaker: TEXT.mentorName,
+      speaker: t('world.mentorSpeaker'),
       icon: '🧙',
       lines: [
-        `${currentProfile.name}，記住言靈之境的法則：越不熟練的單字（熟練度盒 1），答對時能轉化為雙倍經驗值！`,
-        '詞彙題在前 40% 時間內迅速作答會觸發「暴擊 ×2」，連續答對 4 題還會自動詠唱補血咒語。',
-        '就算不小心答錯也沒關係，我會在戰鬥中為你解析正確答案與例句。',
+        t('world.mentorLine1', { name: currentProfile.name }),
+        t('world.mentorLine2'),
+        t('world.mentorLine3'),
       ],
     });
   }
@@ -507,6 +510,9 @@ function handleWorldInteract(event) {
 
 function enterWorld(profile) {
   currentProfile = profile;
+  if (profile?.lang) {
+    setLang(profile.lang);
+  }
 
   if (screenRoot) {
     screenRoot.innerHTML = '';
@@ -637,10 +643,22 @@ function setupDebugHook() {
       }
       return null;
     },
+    setLang(nextLang) {
+      const resolved = setLang(nextLang);
+      if (currentProfile) {
+        currentProfile = { ...currentProfile, lang: resolved };
+        saveProfile(currentProfile);
+        renderHud();
+        refreshWorldLabels();
+      }
+      return resolved;
+    },
+    getLang,
   };
 }
 
 if (screenRoot) {
+  initLang({ profileLang: getActive()?.lang || null });
   setupDebugHook();
   showTitle();
 }

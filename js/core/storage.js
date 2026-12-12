@@ -1,6 +1,7 @@
 // Safe localStorage wrapper, per-profile keys, attempt history, and Leitner stats.
 
-import { PROFILE_PREFIX, LIMITS, TEXT as CONFIG_TEXT } from './config.js';
+import { PROFILE_PREFIX, LIMITS } from './config.js';
+import { t } from './i18n.js';
 import { toast } from './ui.js';
 
 function getStorage() {
@@ -30,14 +31,14 @@ export function load(key, fallback) {
 export function save(key, value) {
   const ls = getStorage();
   if (!ls) {
-    toast(CONFIG_TEXT.storageError);
+    toast(t('app.storageError'));
     return false;
   }
   try {
     ls.setItem(key, JSON.stringify(value));
     return true;
   } catch {
-    toast(CONFIG_TEXT.storageError);
+    toast(t('app.storageError'));
     return false;
   }
 }

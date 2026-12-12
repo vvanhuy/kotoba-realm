@@ -3172,3 +3172,52 @@
     transform: none;
   }
 }
+
+/* Bilingual Vietnamese safety: prevent longer Vietnamese labels from overflowing buttons/menus/HUD */
+html[data-lang="vi"] .battle-skill-btn {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+html[data-lang="vi"] .skill-btn-name {
+  font-size: 0.94rem;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+html[data-lang="vi"] .skill-btn-desc {
+  font-size: 0.76rem;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+html[data-lang="vi"] .dq-panel-title {
+  font-size: 1rem;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+html[data-lang="vi"] .battle-option-btn .option-text {
+  font-size: 0.96rem;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 480px) {
+  html[data-lang="vi"] .skill-btn-name {
+    font-size: 0.88rem;
+  }
+
+  html[data-lang="vi"] .skill-btn-desc {
+    font-size: 0.72rem;
+  }
+
+  html[data-lang="vi"] .battle-util-btn {
+    font-size: 0.84rem;
+    padding: 6px 10px;
+  }
+
+  html[data-lang="vi"] .stage-actor-name {
+    font-size: 0.88rem;
+  }
+}

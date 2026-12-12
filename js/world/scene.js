@@ -2,6 +2,7 @@
 // Render-on-demand Three.js r160 loop, 3/4 follow camera, tap-to-move, rank-gated spawns, and pauseWorld/resumeWorld.
 
 import * as THREE from 'three';
+import { t } from '../core/i18n.js';
 import { rankOf } from '../core/progression.js';
 import { toast } from '../core/ui.js';
 import { createPerfMeter } from '../three-d/arena-math.js';
@@ -13,10 +14,6 @@ import {
   createVillageNpcs,
 } from './actors.js';
 import { attachWorldInput } from './input.js';
-
-const TEXT = {
-  webglError: '無法啟動 3D 畫面，請確認瀏覽器支援 WebGL',
-};
 
 const RANK_ORDER = { F: 0, E: 1, D: 2, C: 3, B: 4 };
 const WORLD_BOUNDS = { minX: -14.8, maxX: 14.8, minZ: -14.8, maxZ: 10.6 };
@@ -454,7 +451,7 @@ export function initWorld(canvas, profile) {
       powerPreference: 'default',
     });
   } catch {
-    toast(TEXT.webglError);
+    toast(t('app.webglError'));
     return null;
   }
 
@@ -688,6 +685,20 @@ export function updateWorldProfile(profile) {
   if (!runtime || runtime.disposed) return;
   runtime.player.updateAppearance(profile);
   applyRankVisibility(runtime, profile);
+  if (!runtime.paused) {
+    runtime.renderer.render(runtime.scene, runtime.camera);
+  }
+}
+
+export function refreshWorldLabels() {
+  if (!runtime || runtime.disposed) return;
+  for (const npc of runtime.npcs) {
+    npc.refreshLabel?.();
+  }
+  for (const m of runtime.monsters) {
+    m.refreshLabel?.();
+  }
+  runtime.bossGate?.refreshLabel?.();
   if (!runtime.paused) {
     runtime.renderer.render(runtime.scene, runtime.camera);
   }

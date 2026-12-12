@@ -348,3 +348,12 @@
   flex-direction: column;
   gap: 8px;
 }
+
+.quick-lang-row {
+  display: flex;
+  gap: 8px;
+}
+
+.quick-lang-row > button {
+  flex: 1 1 0;
+}

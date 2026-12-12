@@ -2,63 +2,15 @@
 // topic/status filters, search, and custom user card creation.
 
 import { audio } from '../core/audio.js';
-import { ALLOWED_POS, TOPICS } from '../core/config.js';
+import { ALLOWED_POS } from '../core/config.js';
 import { addUserCard, loadCards, loadUserCards } from '../core/data.js';
+import { cardExampleTranslation, cardMeaning, t, topicName } from '../core/i18n.js';
 import { getCardStat } from '../core/storage.js';
 import { speak, stopSpeaking } from '../core/tts.js';
 import { esc, toast } from '../core/ui.js';
 
-const TEXT = {
-  title: '魔導書',
-  subtitle: '翻閱已收錄的言靈咒語，點擊卡片或按空白鍵翻面複習。',
-  backBtn: '返回村莊',
-  addBtn: '自創咒語',
-  cancelAddBtn: '收起表單',
-  countPrefix: '顯示',
-  countSuffix: '張咒語',
-  searchPlaceholder: '搜尋英文單字或中文意思…',
-  searchLabel: '搜尋咒語',
-  filterAll: '全部',
-  filterCollected: '已收集',
-  filterBroken: '破損頁',
-  filterCustom: '自創',
-  topicAll: '全部主題',
-  topicCustom: '自創',
-  noMatch: '找不到符合的咒語',
-  noBrokenHint: '目前沒有破損頁！戰鬥中答錯或熟練度盒 1–2 的咒語會顯示於此。',
-  noCollectedHint: '目前尚未收集任何咒語，快去與魔物戰鬥解鎖吧！',
-  noCustomHint: '還沒有自創咒語，點擊上方「自創咒語」即可新增自己的單字卡。',
-  flipHint: '點擊卡片或按 Space 翻面',
-  flipBtn: '翻面',
-  prevBtn: '上一張',
-  nextBtn: '下一張',
-  speakWordBtn: '發音',
-  speakExampleBtn: '朗讀例句',
-  unseenBadge: '尚未習得',
-  boxPrefix: '熟練度盒',
-  miniBoxPrefix: '盒',
-  miniNewBadge: '新',
-  customBadge: '自創',
-  statSeen: '遇見',
-  statCorrect: '答對',
-  statWrong: '答錯',
-  statTimes: '次',
-  formTitle: '新增自創咒語',
-  wordLabel: '英文單字（必填）',
-  wordPlaceholder: '例如：apple',
-  zhLabel: '中文意思（必填）',
-  zhPlaceholder: '例如：蘋果',
-  posLabel: '詞性',
-  exampleLabel: '英文例句（選填）',
-  examplePlaceholder: '例如：I ate a fresh apple.',
-  submitCard: '加入魔導書',
-  cardAddedToast: '已新增自創咒語！',
-  listHeading: '咒語目錄',
-};
-
 function topicLabel(topicKey) {
-  if (topicKey === 'custom') return TEXT.topicCustom;
-  return TOPICS[topicKey] || topicKey || '';
+  return topicName(topicKey);
 }
 
 function isTypingTarget(el) {
@@ -114,7 +66,7 @@ export function openGrimoire(profile, options = {}) {
       if (topicFilter !== 'all' && card.topic !== topicFilter) return false;
 
       if (q) {
-        const hay = `${card.word || ''} ${card.zh || ''} ${card.example || ''}`.toLowerCase();
+        const hay = `${card.word || ''} ${card.zh || ''} ${card.vi || ''} ${card.example || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -194,7 +146,7 @@ export function openGrimoire(profile, options = {}) {
     const formSlot = container.querySelector('#kr-grimoire-form-slot');
     const toggleBtn = container.querySelector('#kr-grimoire-toggle-add');
     if (toggleBtn) {
-      toggleBtn.textContent = showAddForm ? TEXT.cancelAddBtn : `＋ ${TEXT.addBtn}`;
+      toggleBtn.textContent = showAddForm ? t('grimoire.cancelAddBtn') : `＋ ${t('grimoire.addBtn')}`;
     }
     if (!formSlot) return;
 
@@ -205,19 +157,19 @@ export function openGrimoire(profile, options = {}) {
 
     formSlot.innerHTML = `
       <section class="card grimoire-form-card" aria-labelledby="kr-add-card-heading">
-        <h3 class="section-title" id="kr-add-card-heading">✨ ${esc(TEXT.formTitle)}</h3>
+        <h3 class="section-title" id="kr-add-card-heading">✨ ${esc(t('grimoire.formTitle'))}</h3>
         <form id="kr-add-card-form" novalidate>
           <div class="grimoire-form-grid">
             <div class="grimoire-form-field">
-              <label class="form-label" for="kr-card-word">${esc(TEXT.wordLabel)}</label>
-              <input id="kr-card-word" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.wordPlaceholder)}" value="${esc(formDraft.word)}" />
+              <label class="form-label" for="kr-card-word">${esc(t('grimoire.wordLabel'))}</label>
+              <input id="kr-card-word" class="text-input" type="text" autocomplete="off" placeholder="${esc(t('grimoire.wordPlaceholder'))}" value="${esc(formDraft.word)}" />
             </div>
             <div class="grimoire-form-field">
-              <label class="form-label" for="kr-card-zh">${esc(TEXT.zhLabel)}</label>
-              <input id="kr-card-zh" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.zhPlaceholder)}" value="${esc(formDraft.zh)}" />
+              <label class="form-label" for="kr-card-zh">${esc(t('grimoire.zhLabel'))}</label>
+              <input id="kr-card-zh" class="text-input" type="text" autocomplete="off" placeholder="${esc(t('grimoire.zhPlaceholder'))}" value="${esc(formDraft.zh)}" />
             </div>
             <div class="grimoire-form-field">
-              <label class="form-label" for="kr-card-pos">${esc(TEXT.posLabel)}</label>
+              <label class="form-label" for="kr-card-pos">${esc(t('grimoire.posLabel'))}</label>
               <select id="kr-card-pos" class="text-input">
                 ${ALLOWED_POS.map(
                   (p) => `<option value="${esc(p)}" ${formDraft.pos === p ? 'selected' : ''}>${esc(p)}</option>`,
@@ -225,14 +177,14 @@ export function openGrimoire(profile, options = {}) {
               </select>
             </div>
             <div class="grimoire-form-field">
-              <label class="form-label" for="kr-card-example">${esc(TEXT.exampleLabel)}</label>
-              <input id="kr-card-example" class="text-input" type="text" autocomplete="off" placeholder="${esc(TEXT.examplePlaceholder)}" value="${esc(formDraft.example)}" />
+              <label class="form-label" for="kr-card-example">${esc(t('grimoire.exampleLabel'))}</label>
+              <input id="kr-card-example" class="text-input" type="text" autocomplete="off" placeholder="${esc(t('grimoire.examplePlaceholder'))}" value="${esc(formDraft.example)}" />
             </div>
           </div>
           ${formError ? `<p class="grimoire-form-error" id="kr-add-card-error">${esc(formError)}</p>` : ''}
           <div class="grimoire-form-actions">
-            <button type="button" class="btn-ghost" id="kr-add-card-cancel">${esc(TEXT.cancelAddBtn)}</button>
-            <button type="submit" class="btn-primary">${esc(TEXT.submitCard)}</button>
+            <button type="button" class="btn-ghost" id="kr-add-card-cancel">${esc(t('grimoire.cancelAddBtn'))}</button>
+            <button type="submit" class="btn-primary">${esc(t('grimoire.submitCard'))}</button>
           </div>
         </form>
       </section>
@@ -273,7 +225,7 @@ export function openGrimoire(profile, options = {}) {
           example: formDraft.example,
         });
         audio.sfx('levelup');
-        toast(TEXT.cardAddedToast);
+        toast(t('grimoire.cardAddedToast'));
         formDraft = { word: '', zh: '', pos: 'n.', example: '' };
         formError = '';
         showAddForm = false;
@@ -287,7 +239,7 @@ export function openGrimoire(profile, options = {}) {
         onCardAdded?.(added);
         render();
       } catch (err) {
-        formError = err?.message || '新增失敗';
+        formError = err?.message || t('grimoire.addError');
         toast(formError);
         renderForm();
       }
@@ -299,10 +251,10 @@ export function openGrimoire(profile, options = {}) {
     const topicRow = container.querySelector('#kr-grimoire-topic-row');
 
     const filterButtons = [
-      { id: 'all', label: TEXT.filterAll },
-      { id: 'collected', label: TEXT.filterCollected },
-      { id: 'broken', label: TEXT.filterBroken },
-      { id: 'custom', label: TEXT.filterCustom },
+      { id: 'all', label: t('grimoire.filterAll') },
+      { id: 'collected', label: t('grimoire.filterCollected') },
+      { id: 'broken', label: t('grimoire.filterBroken') },
+      { id: 'custom', label: t('grimoire.filterCustom') },
     ];
 
     if (statusRow) {
@@ -340,7 +292,7 @@ export function openGrimoire(profile, options = {}) {
           data-topic-filter="all"
           aria-pressed="${topicFilter === 'all' ? 'true' : 'false'}"
         >
-          ${esc(TEXT.topicAll)}
+          ${esc(t('grimoire.topicAll'))}
         </button>
         ${presentTopics
           .map(
@@ -382,7 +334,7 @@ export function openGrimoire(profile, options = {}) {
 
     const countEl = container.querySelector('#kr-grimoire-count');
     if (countEl) {
-      countEl.textContent = `${TEXT.countPrefix} ${filtered.length} ${TEXT.countSuffix}`;
+      countEl.textContent = t('grimoire.count', { count: filtered.length });
     }
 
     const resultsRoot = container.querySelector('#kr-grimoire-results');
@@ -397,14 +349,17 @@ export function openGrimoire(profile, options = {}) {
       : false;
 
     const emptyMessage = searchQuery.trim()
-      ? TEXT.noMatch
+      ? t('grimoire.noMatch')
       : statusFilter === 'broken'
-        ? TEXT.noBrokenHint
+        ? t('grimoire.noBrokenHint')
         : statusFilter === 'collected'
-          ? TEXT.noCollectedHint
+          ? t('grimoire.noCollectedHint')
           : statusFilter === 'custom'
-            ? TEXT.noCustomHint
-            : TEXT.noMatch;
+            ? t('grimoire.noCustomHint')
+            : t('grimoire.noMatch');
+
+    const activeMeaning = activeCard ? cardMeaning(activeCard) : '';
+    const activeExampleTrans = activeCard ? cardExampleTranslation(activeCard) : '';
 
     const stageHtml = activeCard
       ? `
@@ -416,17 +371,17 @@ export function openGrimoire(profile, options = {}) {
               role="button"
               tabindex="0"
               aria-pressed="${isFlipped ? 'true' : 'false'}"
-              aria-label="${esc(TEXT.flipHint)}"
+              aria-label="${esc(t('grimoire.flipHint'))}"
             >
               <div class="grimoire-face grimoire-face-front">
                 <div class="grimoire-face-top">
                   <div class="grimoire-badges">
                     <span class="grimoire-chip">${esc(topicLabel(activeCard.topic))}</span>
                     <span class="grimoire-chip">${esc(activeCard.pos || 'n.')}</span>
-                    ${activeIsCustom ? `<span class="grimoire-chip is-gold">${esc(TEXT.customBadge)}</span>` : ''}
+                    ${activeIsCustom ? `<span class="grimoire-chip is-gold">${esc(t('grimoire.customBadge'))}</span>` : ''}
                   </div>
                   <span class="grimoire-chip ${activeStat.seen > 0 && activeStat.box <= 2 ? 'is-weak' : 'is-gold'}">
-                    ${activeStat.seen > 0 ? `${esc(TEXT.boxPrefix)} ${activeStat.box}` : esc(TEXT.unseenBadge)}
+                    ${activeStat.seen > 0 ? esc(t('grimoire.boxBadge', { box: activeStat.box })) : esc(t('grimoire.unseenBadge'))}
                   </span>
                 </div>
 
@@ -434,12 +389,12 @@ export function openGrimoire(profile, options = {}) {
                   <div class="grimoire-word">${esc(activeCard.word)}</div>
                   ${activeCard.ipa ? `<div class="grimoire-ipa">${esc(activeCard.ipa)}</div>` : ''}
                   <button type="button" class="btn-secondary" id="kr-grimoire-speak-word">
-                    🔊 ${esc(TEXT.speakWordBtn)}
+                    🔊 ${esc(t('grimoire.speakWordBtn'))}
                   </button>
                 </div>
 
                 <div class="grimoire-face-bottom">
-                  <span>${esc(TEXT.flipHint)}</span>
+                  <span>${esc(t('grimoire.flipHint'))}</span>
                   <span>${currentIndex + 1} / ${filtered.length}</span>
                 </div>
               </div>
@@ -451,27 +406,27 @@ export function openGrimoire(profile, options = {}) {
                     <span class="grimoire-chip">${esc(activeCard.pos || 'n.')}</span>
                   </div>
                   <span class="grimoire-chip">
-                    ${esc(TEXT.statSeen)} ${activeStat.seen}${esc(TEXT.statTimes)} · ${esc(TEXT.statCorrect)} ${activeStat.correct} · ${esc(TEXT.statWrong)} ${activeStat.wrong}
+                    ${esc(t('grimoire.cardStats', { seen: activeStat.seen, correct: activeStat.correct, wrong: activeStat.wrong }))}
                   </span>
                 </div>
 
                 <div class="grimoire-face-center">
-                  <div class="grimoire-zh">${esc(activeCard.zh)}</div>
+                  <div class="grimoire-zh">${esc(activeMeaning)}</div>
                   ${
                     activeCard.example
                       ? `<div class="grimoire-example-box">
                           <div>${esc(activeCard.example)}</div>
-                          ${activeCard.exampleZh ? `<div class="grimoire-example-zh">${esc(activeCard.exampleZh)}</div>` : ''}
+                          ${activeExampleTrans ? `<div class="grimoire-example-zh">${esc(activeExampleTrans)}</div>` : ''}
                         </div>
                         <button type="button" class="btn-secondary" id="kr-grimoire-speak-example">
-                          🔊 ${esc(TEXT.speakExampleBtn)}
+                          🔊 ${esc(t('grimoire.speakExampleBtn'))}
                         </button>`
                       : ''
                   }
                 </div>
 
                 <div class="grimoire-face-bottom">
-                  <span>${esc(TEXT.flipHint)}</span>
+                  <span>${esc(t('grimoire.flipHint'))}</span>
                   <span>${currentIndex + 1} / ${filtered.length}</span>
                 </div>
               </div>
@@ -480,13 +435,13 @@ export function openGrimoire(profile, options = {}) {
 
           <div class="grimoire-nav">
             <button type="button" class="btn-secondary" id="kr-grimoire-prev" ${filtered.length <= 1 ? 'disabled' : ''}>
-              ← ${esc(TEXT.prevBtn)}
+              ← ${esc(t('grimoire.prevBtn'))}
             </button>
             <div class="grimoire-nav-mid">
-              <button type="button" class="btn-primary" id="kr-grimoire-flip-btn">${esc(TEXT.flipBtn)}</button>
+              <button type="button" class="btn-primary" id="kr-grimoire-flip-btn">${esc(t('grimoire.flipBtn'))}</button>
             </div>
             <button type="button" class="btn-secondary" id="kr-grimoire-next" ${filtered.length <= 1 ? 'disabled' : ''}>
-              ${esc(TEXT.nextBtn)} →
+              ${esc(t('grimoire.nextBtn'))} →
             </button>
           </div>
         </div>
@@ -497,7 +452,7 @@ export function openGrimoire(profile, options = {}) {
       filtered.length > 0
         ? `
           <section class="card">
-            <h3 class="section-title">${esc(TEXT.listHeading)}（${filtered.length}）</h3>
+            <h3 class="section-title">${esc(t('grimoire.listHeading', { count: filtered.length }))}</h3>
             <div class="grimoire-list-grid">
               ${filtered
                 .map((card, idx) => {
@@ -510,10 +465,10 @@ export function openGrimoire(profile, options = {}) {
                     >
                       <span class="grimoire-mini-main">
                         <span class="grimoire-mini-word">${esc(card.word)}</span>
-                        <span class="grimoire-mini-zh">${esc(card.zh)}</span>
+                        <span class="grimoire-mini-zh">${esc(cardMeaning(card))}</span>
                       </span>
                       <span class="grimoire-chip ${st.seen > 0 && st.box <= 2 ? 'is-weak' : ''}">
-                        ${st.seen > 0 ? `${esc(TEXT.miniBoxPrefix)}${st.box}` : esc(TEXT.miniNewBadge)}
+                        ${st.seen > 0 ? esc(t('grimoire.miniBox', { box: st.box })) : esc(t('grimoire.miniNew'))}
                       </span>
                     </button>
                   `;
@@ -579,22 +534,22 @@ export function openGrimoire(profile, options = {}) {
   function mountShell() {
     container.hidden = false;
     container.innerHTML = `
-      <div class="grimoire-overlay" role="dialog" aria-modal="true" aria-label="${esc(TEXT.title)}">
+      <div class="grimoire-overlay" role="dialog" aria-modal="true" aria-label="${esc(t('grimoire.title'))}">
         <div class="grimoire-shell">
           <header class="grimoire-header card">
             <div class="grimoire-title-group">
               <h2 class="grimoire-title">
-                <span>📖 ${esc(TEXT.title)}</span>
+                <span>📖 ${esc(t('grimoire.title'))}</span>
                 <span class="grimoire-count" id="kr-grimoire-count"></span>
               </h2>
-              <p class="grimoire-sub">${esc(TEXT.subtitle)}</p>
+              <p class="grimoire-sub">${esc(t('grimoire.subtitle'))}</p>
             </div>
             <div class="grimoire-header-actions">
               <button type="button" class="btn-primary" id="kr-grimoire-toggle-add">
-                ＋ ${esc(TEXT.addBtn)}
+                ＋ ${esc(t('grimoire.addBtn'))}
               </button>
               <button type="button" class="btn-secondary" id="kr-grimoire-close">
-                ${esc(TEXT.backBtn)}
+                ${esc(t('common.backToVillage'))}
               </button>
             </div>
           </header>
@@ -602,18 +557,18 @@ export function openGrimoire(profile, options = {}) {
           <div id="kr-grimoire-form-slot"></div>
 
           <section class="card grimoire-controls">
-            <label class="sr-only" for="kr-grimoire-search">${esc(TEXT.searchLabel)}</label>
+            <label class="sr-only" for="kr-grimoire-search">${esc(t('grimoire.searchLabel'))}</label>
             <input
               id="kr-grimoire-search"
               class="text-input"
               type="search"
               autocomplete="off"
-              placeholder="${esc(TEXT.searchPlaceholder)}"
+              placeholder="${esc(t('grimoire.searchPlaceholder'))}"
               value="${esc(searchQuery)}"
             />
 
-            <div class="grimoire-filter-row" id="kr-grimoire-status-row" role="group" aria-label="篩選條件"></div>
-            <div class="grimoire-topic-row" id="kr-grimoire-topic-row" role="group" aria-label="主題篩選"></div>
+            <div class="grimoire-filter-row" id="kr-grimoire-status-row" role="group" aria-label="${esc(t('grimoire.statusFilterAria'))}"></div>
+            <div class="grimoire-topic-row" id="kr-grimoire-topic-row" role="group" aria-label="${esc(t('grimoire.topicFilterAria'))}"></div>
           </section>
 
           <div id="kr-grimoire-results"></div>
