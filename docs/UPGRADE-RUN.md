@@ -327,3 +327,47 @@ Khởi động server tĩnh cục bộ (`python -m http.server 8765`), sau đó 
    - `http://localhost:8765/arena-check.html?monster=slime&w=375&h=812&mode=menu&lang=vi&weapon=sword`
    - `http://localhost:8765/arena-check.html?monster=golem&w=375&h=812&mode=question&lang=vi&weapon=book`
    - `http://localhost:8765/arena-check.html?monster=boss1&w=375&h=812&mode=reorder&lang=vi&weapon=bow`
+
+---
+
+## Siêu update làng (Tasks 1 → 6)
+
+- **Tổng kết test**: **174 / 174 PASS** (`npm.cmd test`, tăng +15 test thuần TDD từ 159 → 174, 0 fail, 0 skipped, 0 rollback).
+- **Kiểm cú pháp toàn bộ**: **82 / 82** file `.js` ngoài `vendor/` qua `node --check` (`failures=0`).
+- **Song ngữ**: Toàn bộ chuỗi UI đi qua `t()` và đối xứng 100% giữa `zh-TW` và `vi` (`tests/i18n.test.js` PASS).
+- **Ghi chú quyết định thiết kế**: `AGENTS.md` ban đầu tắt đổ bóng, nhưng Task 5 yêu cầu nắng chiều + bóng đổ mềm nhỏ cho hero/NPC/nhà — đã dùng shadow map nhỏ `512×512` (`PCFSoftShadowMap`, frustum `±22m`), tắt tự động khi `prefers-reduced-motion` hoặc khi `perfMeter` đo dưới `50 FPS`.
+
+### Bảng Commit ("Siêu update làng")
+
+| Task | Commit | Mô tả ngắn | Test tích luỹ |
+|---|---|---|---|
+| **1 — Hero VRM ở làng** | `dcad4eb` | `feat(world-hero): use preloaded hero.vrm with procedural walk/idle animation and class weapon in village (chibi fallback)` — Thêm `sampleWalkPose()` và `setMoving(moving, speed)` vào `hero-animator.js`; thay chibi ở làng bằng `hero.vrm` đã preload + vũ khí đúng nghề (Kiếm Ngôn Linh / Sách Ngôn Linh bay vai phải / Cung dựng tay trái, nắm ngón tay); tự đồng bộ lại VRM khi trở về từ trận (`ensureVrmAttached`), giữ click-to-move và tự fallback chibi nếu VRM lỗi. | 161 / 161 |
+| **2 — Camera người thứ ba** | `97b4dd6` | `feat(world-camera): lower 32deg third-person follow camera with lerp, wheel zoom, portrait pullback, and horizon mountains` — Tạo hàm thuần `js/world/world-math.js` (`computeVillageCameraPose` góc ~32° thấy bầu trời/mây/núi xa, `clampCameraZoom` `[0.65, 1.55]`, `stepCameraLerp`); nối lăn chuột zoom trong `input.js`; dọc `375×812` tự lùi camera + mở FOV; thêm rặng núi low-poly đỉnh tuyết ở chân trời. | 164 / 164 |
+| **3 — Quảng trường sống động** | `4107d78` | `feat(world-plaza): add cobblestone canvas texture, benches, lanterns, bunting, animated fountain, market stalls, back trees, and wildlife` — Dựng quảng trường hoàn toàn bằng code low-poly toon: nền lát đá hoa văn vẽ từ Canvas 2D, 3 bồn hoa viền đá, 3 ghế đá, 4 cột đèn lồng ấm, dây cờ đuôi nheo teal-vàng nối giữa các nhà; đài phun nước mặt nước UV scroll + 16 hạt nước bắn lên + pha lê xoay chậm phát sáng; 2 sạp chợ mái vải sọc + thùng hàng; hàng cây lớp sau đã merge hình khối tạo chiều sâu; 4 bướm, 3 chim bay vòng, slime làng nhún nhảy theo nhịp. | 167 / 167 |
+| **4 — NPC có hồn** | `a53cb69` | `feat(world-npcs): refine NPC proportions, attention wave, yellow quest ! beacon, 3 strolling villagers, and hover highlight` — Làm lại tỉ lệ NPC cân đối hơn (`NPC_PROPORTIONS`: đầu nhỏ `0.24`, có tay chân/cổ áo/tạp dề rõ), hoạt ảnh thở + quay mặt về phía hero & vẫy tay khi đến gần (`computeNpcAttention`), dấu `"!"` vàng nổi trên NPC có nhiệm vụ (`hasNpcQuest`), 3 dân làng đi dạo theo đường vòng quảng trường (`sampleVillagerPatrol`), rê chuột/chạm vào NPC hoặc vật tương tác bật viền/vòng sáng (`setInteractHighlight`). | 171 / 171 |
+| **5 — Ánh sáng & không khí** | `8921d65` | `feat(world-atmosphere): add warm afternoon sun, 512px soft shadows, additive bloom halos, and <50 FPS auto-downgrade` — Thêm nắng chiều ấm `#ffd9a0` + shadow map nhỏ `512×512` (`PCFSoftShadowMap`) cho hero/NPC/dân làng/nhà/sạp/đài phun nước, quầng bloom nhẹ (additive radial glow) cho đèn lồng/pha lê/cổng Boss/cổng Hầm Ngục, bụi sáng lơ lửng; `prefers-reduced-motion` tắt hiệu ứng động; tích hợp `perfMeter` tự hạ chi tiết nếu tụt dưới `50 FPS` và xuất `window.__kr.getVillagePerf()`. | 173 / 173 |
+| **6 — Nhạc thật MP3 & CREDITS** | `a9fb22d` | `feat(audio): support lazy-loaded MP3 BGM with seamless loop, 1s crossfade, one-shot victory, and synth fallback` — Tải lười & giải mã WebAudio `AudioBuffer` cho `assets/audio/{village,battle,boss,victory}.mp3`: lặp liền mạch (`source.loop = true`), crossfade equal-power `1s` (`BGM_CROSSFADE_MS = 1000`, `computeCrossfadeGains`) giữa làng ↔ trận ↔ boss, `victory.mp3` phát 1 lần khi thắng trận (`battle-ui.js`); file nào thiếu/lỗi tự rơi về nhạc tổng hợp cũ riêng cho phần đó; giữ nguyên thanh âm lượng & tắt tiếng; thêm mục `## Âm nhạc` trống trong `CREDITS.md` để điền nguồn. | **174 / 174** |
+
+### Ghi chú đo FPS làng trước/sau & Cơ chế bảo vệ ≥ 50 FPS
+
+> **Lưu ý môi trường**: Vì giữ đúng luật không chạy `python -m http.server` / không `npx` trong phiên tự động này, FPS thực tế trên GPU trình duyệt chưa được đo trực tiếp từ phiên CLI. Thay vào đó, mỗi task đều được tối ưu ngân sách draw call (merge cây lớp sau, canvas texture dùng chung, bloom bằng sprite additive không dùng postprocessing pass nặng, shadow map giới hạn `512×512`) và gắn bộ giám sát `createPerfMeter` chạy trực tiếp trong vòng lặp làng:
+
+| Giai đoạn | Ngân sách dựng cảnh / Tối ưu | Cơ chế tự giảm tải khi `< 50 FPS` | Cách đo trực tiếp trên máy bạn |
+|---|---|---|---|
+| **Trước đợt (Baseline)** | Chibi nhân vật + 3 nhà cơ bản + 18 cây rời + không đổ bóng | `pixelRatio <= 1.5`, dừng render khi mở lớp phủ | Mở `?debug=1`, gọi `window.__kr.getVillagePerf()` |
+| **Sau Task 1–2** | `hero.vrm` dùng chung (không clone/load lại) + 12 núi chân trời low-poly | Dùng lại `hero.vrm` preloaded, camera lerp không tạo cấp phát rác | `window.__kr.getVillagePerf()` |
+| **Sau Task 3–4** | Cây lớp sau gộp 2 draw call (`mergeGeometries`), 16 hạt nước + 4 bướm + 3 chim + 3 dân làng | Nếu `< 50 FPS` trong cửa sổ 10s → tự ẩn bướm, chim, hạt nước bắn đài phun nước và dân làng đi dạo | `window.__kr.getVillagePerf()` |
+| **Sau Task 5–6** | Shadow map `512×512`, bloom sprite nhẹ (0 render target phụ), MP3 giải mã lười từng bài | Nếu `< 50 FPS` → tắt `renderer.shadowMap.enabled`, giảm bụi sáng, giữ mượt ≥ 50 FPS (`lowFps: true`) | `window.__kr.getVillagePerf()` (trả về `{ fps, lowFps, shadowsEnabled, wildlifeVisible, zoom }`) |
+
+### URL & lệnh `window.__kr` để kiểm bằng mắt ("Siêu update làng")
+
+Khởi động server tĩnh cục bộ (`python -m http.server 8765`), mở `http://localhost:8765/?debug=1&lang=vi` (và kiểm thêm khổ `375×812`, Console 0 lỗi đỏ, `document.documentElement.scrollWidth <= innerWidth`):
+
+| Task | URL / Lệnh Console (`window.__kr`) | Điểm cần kiểm bằng mắt / tai |
+|---|---|---|
+| **Task 1 — Hero VRM ở làng** | Vào làng bằng cả 3 nghề (Kiếm Sĩ / Pháp Sư / Cung Thủ), bấm xuống nền đất để đi lại; vào 1 trận rồi quay lại làng | Hero là model `hero.vrm` với dáng đứng thở + đi bộ vung tay chân mượt, cầm đúng vũ khí theo nghề (Sách bay ngang vai phải, Cung tay trái, Kiếm tay phải); rời trận về làng VRM vẫn hiện bình thường. |
+| **Task 2 — Camera 32° & Zoom** | • Lăn con lăn chuột hoặc chạy `window.__kr.setVillageZoom(0.75)` / `window.__kr.setVillageZoom(1.45)`<br>• Đổi cửa sổ sang `375×812` dọc | Góc nhìn thấp ~32° thấy rõ bầu trời, mây và rặng núi xa đỉnh tuyết ở chân trời; camera theo sau hero mượt; ở `375×812` camera tự lùi ra để hero & NPC không bị HUD che. |
+| **Task 3 — Quảng trường sống động** | Đi vòng quanh quảng trường trung tâm, nhìn đài phun nước, 2 sạp chợ, bồn hoa, ghế đá, cột đèn, dây cờ | Mặt lát đá có hoa văn, nước đài phun chuyển động + hạt nước bắn lên + pha lê xoay phát sáng, 2 sạp mái sọc + thùng hàng, bướm bay quanh bồn hoa, chim lượn trên trời, slime làng nhún nhảy theo nhịp. |
+| **Task 4 — NPC có hồn** | • Đi lại gần Nữ Tiếp Tân / Giáo Sư / Thương Nhân<br>• Rê chuột qua NPC, bảng thông báo, cổng Hầm Ngục / cổng Boss | Tỉ lệ NPC thon gọn rõ tay chân, quay mặt về phía hero & vẫy tay khi lại gần, có dấu **"!"** vàng nhấp nhô trên NPC có nhiệm vụ, 3 dân làng đi dạo quanh quảng trường, rê chuột/chạm hiện vòng sáng nổi bật. |
+| **Task 5 — Ánh sáng, Bóng đổ & FPS** | • Chạy `window.__kr.getVillagePerf()` sau 10s đứng/đi ở làng<br>• Bật `Emulate prefers-reduced-motion: reduce` trong DevTools để kiểm | Nắng chiều ấm + bóng đổ mềm dưới chân hero/NPC/nhà, quầng sáng bloom nhẹ quanh đèn lồng/pha lê/cổng, bụi sáng lơ lửng; khi bật reduced motion các hiệu ứng động đứng yên gọn gàng; `getVillagePerf().fps >= 50`. |
+| **Task 6 — Nhạc thật MP3 & Crossfade** | • Vào làng → chạy `window.__kr.getBgmState()` (phải thấy `{ mode: 'file', file: 'village.mp3' }`)<br>• Chuyển nhạc mượt 1s: `window.__kr.playZoneBgm('village', 'battle')` → `'boss'` → `'victory'` → `'village'`<br>• Đổi tên tạm 1 file `.mp3` để thử fallback sang synth | `village.mp3` / `battle.mp3` / `boss.mp3` lặp liền mạch và crossfade êm 1 giây khi chuyển trạng thái; thắng trận phát `victory.mp3` 1 lần không lặp; thanh âm lượng BGM & nút tắt tiếng phản hồi ngay; thiếu file nào tự rơi về nhạc tổng hợp cũ không báo lỗi đỏ. Kiểm `CREDITS.md` có mục `## Âm nhạc` trống sẵn để điền nguồn. |
