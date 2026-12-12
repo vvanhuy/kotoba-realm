@@ -4,6 +4,7 @@ import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
+  BOOK_CAST_LIFT_Y,
   BOW_ARROW_REST_OFFSET,
   GREATSWORD_SPEC,
   MONSTER_ANIM_NAMES,
@@ -12,6 +13,7 @@ import {
   buildTurnSequence,
   computeArenaCamera,
   computeBookHandClearance,
+  computeBookPageNormal,
   computeHandCloseupCamera,
   computeNormalizedModelScale,
   computeRectOverlapArea,
@@ -804,12 +806,12 @@ test('WEAPON_GRIPS and getWeaponGrip define valid separate grips for sword, floa
     }
   }
 
-  // Book floats at right-shoulder height, ~0.55m outward & slightly forward, NOT attached to hand bone
+  // Book floats open horizontally at right hip-chest height, ~0.55-0.60m outward & slightly forward
   const book = getWeaponGrip('mage', 1);
   assert.equal(book.attachTarget, 'heroAnchor');
   assert.equal(book.gripHand, null);
   assert.ok(Math.abs(book.position.x) >= 0.48 && Math.abs(book.position.x) <= 0.68);
-  assert.ok(book.position.y >= 1.32 && book.position.y <= 1.56);
+  assert.ok(book.position.y >= 1.05 && book.position.y <= 1.30);
   assert.ok(book.position.z >= 0.12 && book.position.z <= 0.4);
 
   // Bow attaches to leftHand, upright vertical compensation, grip centered in palm
@@ -951,18 +953,55 @@ test('Task 2 Floating Grimoire stays >= 0.3m from rightHand in both idle and cas
     assert.ok(dist >= 0.3, `Book center too close to rightHand at idle t=${sec}s: ${dist.toFixed(3)}m`);
   }
 
-  // Check clearance across full castBook and cast animations
+  // Check clearance across full castBook and cast animations (book lifts to shoulder height during cast)
+  const castBookPos = {
+    x: bookGrip.position.x,
+    y: bookGrip.position.y + BOOK_CAST_LIFT_Y,
+    z: bookGrip.position.z,
+  };
+  assert.ok(castBookPos.y >= 1.35 && castBookPos.y <= 1.55, `Cast book should lift to shoulder height, got y=${castBookPos.y}`);
   for (const animName of ['castBook', 'cast']) {
     for (let i = 0; i <= 10; i += 1) {
       const progress = i / 10;
       const { pose } = sampleActionPose(animName, progress, idlePose);
-      const dist = computeBookHandClearance(pose, bookGrip.position);
+      const dist = computeBookHandClearance(pose, castBookPos);
       assert.ok(
         dist >= 0.3,
         `Book center too close to rightHand during ${animName} at t=${progress}: ${dist.toFixed(3)}m`,
       );
     }
   }
+
+  // Horizontal open book orientation: page normal points UP (+Y) tilted gently 15-20 deg toward camera (angle with +Y <= 25 deg)
+  const baseNormal = computeBookPageNormal(bookGrip.rotation);
+  assert.ok(baseNormal.normal.y > 0.9, `Expected upward page normal (+Y), got ny=${baseNormal.normal.y}`);
+  assert.ok(baseNormal.normal.z > 0.15, `Expected gentle tilt toward viewer (+Z), got nz=${baseNormal.normal.z}`);
+  assert.ok(
+    baseNormal.angleFromUpDeg >= 14 && baseNormal.angleFromUpDeg <= 22,
+    `Expected 15-20 deg page tilt from vertical +Y, got ${baseNormal.angleFromUpDeg.toFixed(1)} deg`,
+  );
+
+  // Throughout full idle bob/yaw sway (+-10 deg around Y), page normal stays upward with angle <= 25 deg
+  for (let i = 0; i < 20; i += 1) {
+    const off = sampleFloatingBookOffset(i * 0.35, { reducedMotion: false });
+    assert.ok(Math.abs(off.dRotY) <= (10.5 * Math.PI) / 180, `Yaw sway must stay within +-10 deg, got ${off.dRotY}`);
+    const rot = {
+      x: bookGrip.rotation.x,
+      y: bookGrip.rotation.y + off.dRotY,
+      z: bookGrip.rotation.z + off.dRotZ,
+    };
+    const sampled = computeBookPageNormal(rot);
+    assert.ok(sampled.normal.y > 0, 'Page normal must always point upward');
+    assert.ok(
+      sampled.angleFromUpDeg <= 25,
+      `Page normal angle with +Y exceeded 25 deg: ${sampled.angleFromUpDeg.toFixed(1)}`,
+    );
+  }
+
+  // Letters rise upward from open page surface into spell orb above the book
+  const l0 = sampleConvergingLetter(0, 6, 0.05);
+  const l1 = sampleConvergingLetter(0, 6, 0.85);
+  assert.ok(l1.y > l0.y, `Letters should rise upward from page surface (${l0.y} -> ${l1.y})`);
 
   // Page flip is faster & wider during cast than idle, and zero under reducedMotion
   assert.equal(sampleBookPageFlip(0.4, { casting: true, reducedMotion: true }), 0);

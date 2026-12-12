@@ -596,16 +596,19 @@ export function sampleStraightArrow(start, end, progress) {
 }
 
 /**
- * Pure spiral-converging letter offset around the Mage's floating grimoire.
- * Letters spread out from the pages at t=0 and collapse into the spell orb center at t=1.
+ * Pure spiral-converging letter offset above the Mage's horizontal open grimoire.
+ * Letters rise UPWARD from the glowing open pages (y ~ -0.22 relative to tipMarker) into the spell orb (0, 0, 0).
  */
 export function sampleConvergingLetter(index, total, progress) {
   const t = clamp01(progress);
   const safeTotal = Math.max(1, total);
   const baseAngle = (index / safeTotal) * Math.PI * 2;
-  const radius = lerp(0.38, 0, easeInOutCubic(t));
+  const eased = easeInOutCubic(t);
+  const radius = lerp(0.24, 0, eased);
   const angle = baseAngle + t * Math.PI * 1.4;
-  const lift = Math.sin(t * Math.PI) * 0.12 + ((index % 3) - 1) * 0.08 * (1 - t);
+  // Start on the open horizontal page surface below tipMarker and rise smoothly upward into the orb
+  const startY = -0.22 + ((index % 3) - 1) * 0.025;
+  const lift = lerp(startY, 0, eased);
   const opacity = t >= 1 ? 0 : Math.sin(Math.min(1, t * 1.15) * Math.PI);
   const scale = lerp(0.85, 0.28, t);
   return {
@@ -1229,6 +1232,8 @@ export function sampleSwordRuneGlow(
   return { emissiveIntensity, auraOpacity, auraScale, critBlend };
 }
 
+export const BOOK_CAST_LIFT_Y = 0.26; // Lifts open grimoire from hip-chest (1.18m) up to shoulder (1.44m) on cast
+
 export const WEAPON_GRIPS = Object.freeze({
   sword: Object.freeze({
     weaponId: 'sword',
@@ -1251,9 +1256,10 @@ export const WEAPON_GRIPS = Object.freeze({
     job: 'mage',
     attachTarget: 'heroAnchor',
     gripHand: null,
-    // Floats open at right-shoulder level, ~0.55m outward (-X) and slightly forward (+Z)
-    position: Object.freeze({ x: -0.58, y: 1.44, z: 0.24 }),
-    rotation: Object.freeze({ x: 0.18, y: 0.42, z: -0.06 }),
+    // Floats OPEN HORIZONTALLY at right hip-chest height (>=0.3m clear of rightHand); spine at bottom, pages facing UP (+Y)
+    // Tilted gently ~18 deg (+0.31 rad X) toward viewer/camera so the glowing pages are clearly visible
+    position: Object.freeze({ x: -0.60, y: 1.18, z: 0.24 }),
+    rotation: Object.freeze({ x: 0.31, y: 0.16, z: -0.04 }),
   }),
 });
 
@@ -1329,19 +1335,24 @@ export function getHandGripFingerPose(handSide, forwardSign = 1) {
 }
 
 /**
- * Pure slow floating bob/sway animation for the Mage's grimoire beside the hero's right shoulder (+-4cm).
- * Completely static (all zeros) when prefers-reduced-motion is active.
+ * Pure slow floating bob (+-4cm) & yaw sway (+-10 deg around vertical Y axis) for the horizontal open grimoire.
+ * Optional castBlend (0..1) smoothly lifts the book from hip-chest up to shoulder height during cast.
+ * Completely static (all zeros when castBlend === 0) under prefers-reduced-motion.
  */
-export function sampleFloatingBookOffset(elapsedSec = 0, { reducedMotion = false } = {}) {
+export function sampleFloatingBookOffset(
+  elapsedSec = 0,
+  { reducedMotion = false, castBlend = 0 } = {},
+) {
+  const liftY = clamp01(castBlend) * BOOK_CAST_LIFT_Y;
   if (reducedMotion || !Number.isFinite(elapsedSec)) {
-    return { dx: 0, dy: 0, dz: 0, dRotY: 0, dRotZ: 0 };
+    return { dx: 0, dy: liftY, dz: 0, dRotY: 0, dRotZ: 0 };
   }
   return {
-    dx: Math.sin(elapsedSec * 0.9) * 0.01,
-    dy: Math.sin(elapsedSec * 1.8) * 0.04,
-    dz: Math.cos(elapsedSec * 1.1) * 0.01,
-    dRotY: Math.sin(elapsedSec * 0.85) * 0.16,
-    dRotZ: Math.cos(elapsedSec * 1.1) * 0.04,
+    dx: Math.sin(elapsedSec * 0.9) * 0.008,
+    dy: Math.sin(elapsedSec * 1.8) * 0.04 + liftY,
+    dz: Math.cos(elapsedSec * 1.1) * 0.008,
+    dRotY: Math.sin(elapsedSec * 0.85) * 0.17, // +-9.7 deg (strictly within +-10 deg)
+    dRotZ: 0,
   };
 }
 
@@ -1430,6 +1441,27 @@ export function computeBookHandClearance(pose, bookPos = WEAPON_GRIPS.book.posit
 }
 
 /**
+ * Pure page-surface normal & angle (degrees) from world +Y for the horizontal open grimoire.
+ * Local open book lies flat with spine at bottom along Z and both pages facing UP (+Y).
+ */
+export function computeBookPageNormal(rotation = WEAPON_GRIPS.book.rotation) {
+  const normal = rotateVecByEulerXYZ({ x: 0, y: 1, z: 0 }, rotation);
+  const len = Math.hypot(normal.x, normal.y, normal.z) || 1;
+  const nx = normal.x / len;
+  const ny = normal.y / len;
+  const nz = normal.z / len;
+  const angleFromUpDeg = (Math.acos(Math.max(-1, Math.min(1, ny))) * 180) / Math.PI;
+  return {
+    normal: {
+      x: Number(nx.toFixed(4)),
+      y: Number(ny.toFixed(4)),
+      z: Number(nz.toFixed(4)),
+    },
+    angleFromUpDeg: Number(angleFromUpDeg.toFixed(2)),
+  };
+}
+
+/**
  * Pure close-up inspection camera framing the hero's weapon/hand (~0.82m away)
  * for arena-check.html "Hand Close-up" clipping verification.
  */
@@ -1439,12 +1471,12 @@ export function computeHandCloseupCamera(targetPos = { x: -1.6, y: 0.95, z: 0 },
   const tz = Number.isFinite(targetPos?.z) ? targetPos.z : 0;
   const id = resolveWeaponId(weaponId);
 
-  // Place camera on the viewer side (+Z) and slightly angled toward the active hand/weapon
+  // Place camera on the viewer side (+Z) and slightly elevated for the horizontal open grimoire
   const offset =
     id === 'bow'
       ? { x: 0.42, y: 0.14, z: 0.72 }
       : id === 'book'
-        ? { x: 0.35, y: 0.16, z: 0.78 }
+        ? { x: 0.26, y: 0.34, z: 0.68 }
         : { x: 0.36, y: 0.16, z: 0.76 };
 
   return {

@@ -613,7 +613,7 @@ export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
                 casting: false,
                 reducedMotion,
               });
-              pivot.rotation.y = -0.35 - Math.abs(ang);
+              pivot.rotation.z = 0.24 + idx * 0.1 + Math.abs(ang) * 0.65;
             });
           }
         }

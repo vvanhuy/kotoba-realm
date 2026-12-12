@@ -446,9 +446,11 @@ export function buildHeroWeapon(jobInput, forwardSign = 1) {
   const extraTextures = [];
 
   if (grip.weaponId === 'book') {
-    // Open Kotoba Grimoire floating beside right shoulder (~0.58m outward, +0.24m forward)
+    // Open HORIZONTAL Kotoba Grimoire: spine at bottom along Z, two open glowing pages facing UP (+Y)
+    // Tilted gently ~18 deg toward viewer by WEAPON_GRIPS.book.rotation so pages glow clearly to camera.
     const coverMat = makeToonMaterial('#1e2d45');
     const goldMat = makeToonMaterial('#d4a64a');
+    const paperBlockMat = makeToonMaterial('#e2f5f3');
     const pageTex = makeGrimoirePageTexture();
     extraTextures.push(pageTex);
 
@@ -457,14 +459,16 @@ export function buildHeroWeapon(jobInput, forwardSign = 1) {
       map: pageTex,
       emissive: new THREE.Color('#2ec4b6'),
       emissiveMap: pageTex,
-      emissiveIntensity: 0.72,
+      emissiveIntensity: 0.78,
       roughness: 0.35,
       metalness: 0.05,
     });
     const flipPageMat = new THREE.MeshStandardMaterial({
       color: '#f0fdfa',
+      map: pageTex,
       emissive: new THREE.Color('#2ec4b6'),
-      emissiveIntensity: 0.85,
+      emissiveMap: pageTex,
+      emissiveIntensity: 0.9,
       side: THREE.DoubleSide,
       roughness: 0.3,
     });
@@ -478,56 +482,73 @@ export function buildHeroWeapon(jobInput, forwardSign = 1) {
 
     const bookGroup = new THREE.Group();
 
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.3, 0.044), goldMat);
+    // Horizontal spine at the bottom running along Z
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.036, 0.285), goldMat);
+    spine.position.set(0, 0, 0);
     bookGroup.add(spine);
 
-    // Wide-open covers (pre-opened grimoire)
-    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.022), coverMat);
-    leftCover.position.set(-0.105, 0, 0.03);
-    leftCover.rotation.y = 0.42;
+    // Wide-open horizontal covers lying in XZ plane, lifted gently outward like a real open book
+    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.02, 0.285), coverMat);
+    leftCover.position.set(-0.105, 0.024, 0);
+    leftCover.rotation.z = -0.22;
     bookGroup.add(leftCover);
 
-    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.022), coverMat);
-    rightCover.position.set(0.105, 0, 0.03);
-    rightCover.rotation.y = -0.42;
+    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.02, 0.285), coverMat);
+    rightCover.position.set(0.105, 0.024, 0);
+    rightCover.rotation.z = 0.22;
     bookGroup.add(rightCover);
 
-    // Open glowing teal pages
-    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.265, 0.024), pageMat);
-    leftPages.position.set(-0.095, 0, 0.048);
-    leftPages.rotation.y = 0.38;
+    // Thick paper page blocks resting on top of each open cover
+    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.026, 0.255), paperBlockMat);
+    leftPages.position.set(-0.095, 0.044, 0);
+    leftPages.rotation.z = -0.20;
     bookGroup.add(leftPages);
 
-    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.265, 0.024), pageMat);
-    rightPages.position.set(0.095, 0, 0.048);
-    rightPages.rotation.y = -0.38;
+    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.026, 0.255), paperBlockMat);
+    rightPages.position.set(0.095, 0.044, 0);
+    rightPages.rotation.z = 0.20;
     bookGroup.add(rightPages);
 
-    // Hinged flipping pages pivoted along the spine (flutter at idle, flip fast on cast)
+    // Upward-facing (+Y normal) glowing teal rune/letter page surfaces on both open pages
+    const leftSurface = new THREE.Mesh(new THREE.PlaneGeometry(0.174, 0.245), pageMat);
+    leftSurface.rotation.x = -Math.PI / 2;
+    leftSurface.position.set(0, 0.015, 0);
+    leftPages.add(leftSurface);
+
+    const rightSurface = new THREE.Mesh(new THREE.PlaneGeometry(0.174, 0.245), pageMat);
+    rightSurface.rotation.x = -Math.PI / 2;
+    rightSurface.position.set(0, 0.015, 0);
+    rightPages.add(rightSurface);
+
+    // 3 hinged flipping pages pivoted along the bottom Z spine (flip around Z axis from right page to left page)
     const flipPages = [];
     for (let i = 0; i < 3; i += 1) {
       const pivot = new THREE.Group();
-      pivot.position.set(0, 0, 0.036 + i * 0.005);
-      const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.25), flipPageMat);
-      leaf.position.set(0.082, 0, 0);
+      pivot.position.set(0, 0.048 + i * 0.004, 0);
+      const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.24), flipPageMat);
+      leaf.rotation.x = -Math.PI / 2;
+      leaf.position.set(0.085, 0, 0);
       pivot.add(leaf);
+      pivot.rotation.z = 0.24 + i * 0.1;
       bookGroup.add(pivot);
       flipPages.push(pivot);
     }
 
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), sigilMat);
-    crystal.position.set(0, 0.02, 0.19);
+    // Floating teal rune crystal & horizontal halo hovering ABOVE the open pages
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), sigilMat);
+    crystal.position.set(0, 0.17, 0);
     bookGroup.add(crystal);
 
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.105, 0.011, 8, 22),
+      new THREE.TorusGeometry(0.11, 0.01, 8, 22),
       new THREE.MeshBasicMaterial({ color: '#5eead4' }),
     );
-    halo.position.set(0, 0.02, 0.19);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 0.16, 0);
     bookGroup.add(halo);
 
-    // Spell orb & converging letters spawn in front of the open grimoire pages
-    tipMarker.position.set(0, 0.02, 0.26);
+    // Spell orb & rising converging letters gather directly ABOVE the open glowing pages
+    tipMarker.position.set(0, 0.25, 0);
     bookGroup.add(tipMarker);
     group.add(bookGroup);
     return {
@@ -2830,7 +2851,18 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
 
       if (wId === 'book' && attachedWeapon.basePos && attachedWeapon.baseRot) {
         const isBookCasting = curState === 'castBook' || curState === 'cast';
-        const off = sampleFloatingBookOffset(weaponElapsed, { reducedMotion });
+        const targetCastBlend = isBookCasting ? 1 : 0;
+        const prevCastBlend = Number(attachedWeapon.castBlend) || 0;
+        const nextCastBlend =
+          reducedMotion
+            ? targetCastBlend
+            : prevCastBlend + (targetCastBlend - prevCastBlend) * Math.min(1, delta * 8.5);
+        attachedWeapon.castBlend = nextCastBlend;
+
+        const off = sampleFloatingBookOffset(weaponElapsed, {
+          reducedMotion,
+          castBlend: nextCastBlend,
+        });
         attachedWeapon.group.position.set(
           attachedWeapon.basePos.x + off.dx,
           attachedWeapon.basePos.y + off.dy,
@@ -2843,15 +2875,21 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
         );
         if (Array.isArray(attachedWeapon.flipPages)) {
           attachedWeapon.flipPages.forEach((pivot, idx) => {
-            const angle = sampleBookPageFlip(weaponElapsed + idx * 0.16, {
-              casting: isBookCasting,
-              reducedMotion,
-            });
-            pivot.rotation.y = -0.35 - Math.abs(angle);
+            if (isBookCasting && !reducedMotion) {
+              // Rapid full page flips sweeping from right page (+0.22) over top to left page (PI - 0.22)
+              const phase = (weaponElapsed * 5.2 + idx * 0.33) % 1;
+              pivot.rotation.z = 0.22 + phase * (Math.PI - 0.44);
+            } else {
+              const angle = sampleBookPageFlip(weaponElapsed + idx * 0.16, {
+                casting: isBookCasting,
+                reducedMotion,
+              });
+              pivot.rotation.z = 0.24 + idx * 0.1 + Math.abs(angle) * 0.65;
+            }
           });
         }
         if (attachedWeapon.pageMat) {
-          attachedWeapon.pageMat.emissiveIntensity = isBookCasting ? 1.45 : 0.72;
+          attachedWeapon.pageMat.emissiveIntensity = isBookCasting ? 1.5 : 0.78;
         }
       }
 
