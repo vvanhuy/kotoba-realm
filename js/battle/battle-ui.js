@@ -413,6 +413,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let retreatArmedAt = 0;
   let hintLocked = false;
   let inputUnlockedAt = 0;
+  let feedbackUnlockedAt = 0;
   let closed = false;
   let resultShown = false;
   let transitioningToResult = false;
@@ -514,6 +515,18 @@ export function openBattle(monsterId, profile, options = {}) {
       if (retreatBtn) retreatBtn.disabled = battleEnded;
       if (nextBtn) nextBtn.disabled = transitioningToResult;
       syncHintButton();
+      if (isResolved && !transitioningToResult && !resultShown && nextBtn && !nextBtn.disabled) {
+        feedbackUnlockedAt = performance.now() + 80;
+        schedule(focusFeedbackNextBtn, 20);
+      }
+    }
+  }
+
+  function focusFeedbackNextBtn() {
+    if (closed || resultShown || transitioningToResult || isAnimating || !isResolved) return;
+    const nextBtn = container.querySelector('#kr-feedback-next');
+    if (nextBtn && !nextBtn.disabled && typeof nextBtn.focus === 'function') {
+      nextBtn.focus();
     }
   }
 
@@ -586,6 +599,17 @@ export function openBattle(monsterId, profile, options = {}) {
         e.preventDefault();
         setSelectedSkill(sIdx);
         skillBtns[sIdx].click();
+      }
+      return;
+    }
+
+    if (isResolved && !isAnimating && !confirmRetreat && !transitioningToResult) {
+      if (e.key === 'Enter' && !e.repeat && performance.now() >= feedbackUnlockedAt) {
+        const nextBtn = container.querySelector('#kr-feedback-next');
+        if (nextBtn && !nextBtn.disabled) {
+          e.preventDefault();
+          nextBtn.click();
+        }
       }
       return;
     }
@@ -2338,6 +2362,12 @@ export function openBattle(monsterId, profile, options = {}) {
     };
 
     nextBtn.addEventListener('click', proceed);
+
+    // Focus 下一題 so Enter immediately advances after feedback becomes visible (in 3D mode, setInputsLocked(false) re-focuses after animation)
+    feedbackUnlockedAt = performance.now() + 120;
+    if (!arenaHandle) {
+      schedule(focusFeedbackNextBtn, 30);
+    }
   }
 
   function renderOrderControls() {
