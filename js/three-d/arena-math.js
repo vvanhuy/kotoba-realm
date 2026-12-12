@@ -45,10 +45,10 @@ export const ARENA_CONFIG = {
     near: 0.15,
     far: 90,
     angleDeg: 22,
-    distance: 5.65,
+    distance: 6.05,
     height: 1.48,
     targetX: 0.0,
-    targetY: 1.15,
+    targetY: 0.94,
     targetZ: 0.0,
   },
   lights: {

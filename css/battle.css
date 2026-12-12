@@ -2170,6 +2170,42 @@
   z-index: 13;
 }
 
+/* Keep 3D result/feedback panel compact so hero stays visible from head to knees */
+.battle-overlay.is-3d-active .battle-command-box .battle-feedback-card {
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-feedback-title {
+  font-size: 0.94rem;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-word-recap {
+  font-size: 0.88rem;
+  gap: 6px;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-mentor-box {
+  padding: 8px 10px;
+  gap: 5px;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-mentor-body {
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-mentor-example {
+  padding-top: 5px;
+  font-size: 0.8rem;
+}
+
+.battle-overlay.is-3d-active .battle-command-box .battle-feedback-actions > button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 0.9rem;
+}
+
 .battle-overlay.is-3d-active #kr-player-hud .stage-actor-name {
   font-size: 0.94rem;
 }

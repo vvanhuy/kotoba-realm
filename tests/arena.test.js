@@ -573,4 +573,10 @@ test('Monster framing at 1280x800 keeps full body of slime, golem, and boss clea
     assert.equal(overlaps(b, playerHud), false, `${m.name} overlaps bottom-right hero HUD`);
     assert.equal(overlaps(b, cmdBox), false, `${m.name} overlaps bottom-left command box`);
   }
+
+  // Hero must remain visible from head (y=1.86) down to knees (y=0.50) above the command box (~270px max tall -> top y=498)
+  const heroHead = projectPoint({ x: ARENA_CONFIG.hero.x, y: ARENA_CONFIG.hero.approxHeight, z: ARENA_CONFIG.hero.z });
+  const heroKnee = projectPoint({ x: ARENA_CONFIG.hero.x, y: 0.5, z: ARENA_CONFIG.hero.z });
+  assert.ok(heroHead.y >= 60, `Hero head too close to top edge (y=${heroHead.y.toFixed(1)})`);
+  assert.ok(heroKnee.y <= 490, `Hero knee obscured by command/result panel (knee y=${heroKnee.y.toFixed(1)} > 490)`);
 });

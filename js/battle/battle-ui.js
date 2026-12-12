@@ -1844,6 +1844,12 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!feedbackRoot) return;
     feedbackRoot.textContent = '';
 
+    // Collapse the resolved question & hints so the command box stays compact and never covers the hero.
+    const questionArea = container.querySelector('#kr-battle-question-area');
+    const hintBox = container.querySelector('#kr-battle-hints');
+    if (questionArea) questionArea.hidden = true;
+    if (hintBox) hintBox.hidden = true;
+
     const battleFinished = battleState.status === 'win' || battleState.status === 'lose';
     const nextLabel = battleFinished ? TEXT.viewResultBtn : TEXT.nextBtn;
     const speakTarget = currentCard?.example || currentCard?.word || currentQuestion.answer || '';
