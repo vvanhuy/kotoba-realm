@@ -1,4 +1,4 @@
-// Procedural VRM hero animator (pure JS, no DOM or Three.js imports).
+﻿// Procedural VRM hero animator (pure JS, no DOM or Three.js imports).
 // All poses are authored in VRM 1.0 normalized bone space (+Z forward, +Y up, +X left)
 // and mirrored automatically around Y for VRM 0.x models.
 
@@ -10,7 +10,7 @@ import {
   nextFidgetDelay,
   pickFidget,
   sampleFidgetOffsets,
-  sampleGaitParams,
+  sampleGaitAngles,
   turnLeanAngle,
 } from './gait.js';
 
@@ -446,45 +446,39 @@ export function sampleWalkPose(walkPhaseRad = 0, { speed = GAIT.walkSpeed, turnL
   const v = Number.isFinite(speed) ? speed : 0;
   if (v <= 0) return pose;
 
-  const g = sampleGaitParams(v);
-  const sinP = Math.sin(walkPhaseRad);
-  const cosP = Math.cos(walkPhaseRad);
+  const a = sampleGaitAngles(walkPhaseRad, v, turnLean);
   const b = pose.bones;
 
-  // Two vertical bounces per cycle (highest when legs pass under the body) + lateral weight shift
-  pose.hipsPos.y = g.hipsBob * cosP * cosP;
-  pose.hipsPos.x = sinP * g.hipsSway;
+  pose.hipsPos.y = a.hipsY;
+  pose.hipsPos.x = a.hipsX;
 
   // Pelvis twists against the chest, rolls with each step, whole torso leans forward
-  b.hips.y = -sinP * g.hipsYaw;
-  b.hips.z = sinP * g.hipsRoll - turnLean * 0.15;
-  b.spine.x = g.spineLean * 0.6;
-  b.chest.x = g.spineLean * 0.4;
-  b.chest.y = sinP * g.chestYaw;
+  b.hips.y = a.hipsYaw;
+  b.hips.z = a.hipsRoll;
+  b.spine.x = a.spineLean;
+  b.chest.x = a.chestLean;
+  b.chest.y = a.chestYaw;
 
-  // Head nods twice per cycle (dips at foot strike), stays level against the lean
-  b.head.x = -g.spineLean * 0.9 - g.headBob * Math.cos(2 * walkPhaseRad);
-  b.head.y = -sinP * g.chestYaw * 0.5;
+  // Head nods twice per cycle, stays level against the lean
+  b.head.x = a.headPitch;
+  b.head.y = a.headYaw;
 
   // Bank into turns
-  b.spine.z = -turnLean * 0.55;
-  b.chest.z = -turnLean * 0.3;
-  b.head.z = turnLean * 0.5;
+  b.spine.z = a.spineRoll;
+  b.chest.z = a.chestRoll;
+  b.head.z = a.headRoll;
 
-  // Opposite leg stride (-X lifts thigh forward); knee folds during swing, heel lifts at toe-off
-  b.leftUpperLeg.x = -sinP * g.legSwing;
-  b.rightUpperLeg.x = sinP * g.legSwing;
-  const swingL = Math.max(0, cosP);
-  const swingR = Math.max(0, -cosP);
-  b.leftLowerLeg.x = g.kneeBend * swingL + g.heelLift * swingL * Math.max(0, -sinP);
-  b.rightLowerLeg.x = g.kneeBend * swingR + g.heelLift * swingR * Math.max(0, sinP);
+  // Opposite leg stride; knee folds during swing, heel lifts at toe-off
+  b.leftUpperLeg.x = a.leftLeg;
+  b.rightUpperLeg.x = a.rightLeg;
+  b.leftLowerLeg.x = a.leftKnee;
+  b.rightLowerLeg.x = a.rightKnee;
 
   // Arms swing opposite to the legs
-  b.leftUpperArm.x = POSE.rest.upperArmX + sinP * g.armSwing;
-  b.rightUpperArm.x = POSE.rest.upperArmX - sinP * g.armSwing;
-  b.leftLowerArm.y = -(POSE.rest.lowerArmY + Math.max(0, sinP) * g.elbowBend);
-  b.rightLowerArm.y = POSE.rest.lowerArmY + Math.max(0, -sinP) * g.elbowBend;
-
+  b.leftUpperArm.x = POSE.rest.upperArmX + a.leftArm;
+  b.rightUpperArm.x = POSE.rest.upperArmX + a.rightArm;
+  b.leftLowerArm.y = -(POSE.rest.lowerArmY + a.leftElbow);
+  b.rightLowerArm.y = POSE.rest.lowerArmY + a.rightElbow;
   return pose;
 }
 

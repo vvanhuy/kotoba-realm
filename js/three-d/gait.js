@@ -149,3 +149,42 @@ export function sampleFidgetOffsets(kind, progress) {
     head: { x: 0, y: 0, z: -0.06 * e },
   };
 }
+
+/**
+ * Joint angles (rad) and offsets for one instant of the stride. Shared by the hero VRM
+ * and the village NPC rigs. Sign convention (character faces +Z, left = +X):
+ *   leg angle < 0 = thigh swings forward; knee > 0 = shin folds backward;
+ *   arm delta > 0 = arm swings backward; roll/lean > 0 = lean left (z) / forward (x).
+ */
+export function sampleGaitAngles(phase = 0, speed = GAIT.walkSpeed, turnLean = 0) {
+  const g = sampleGaitParams(speed);
+  const sinP = Math.sin(phase);
+  const cosP = Math.cos(phase);
+  const swingL = Math.max(0, cosP);
+  const swingR = Math.max(0, -cosP);
+  return {
+    params: g,
+    // two vertical bounces per cycle (highest when the legs pass under the body)
+    hipsY: g.hipsBob * cosP * cosP,
+    hipsX: sinP * g.hipsSway,
+    hipsYaw: -sinP * g.hipsYaw,
+    hipsRoll: sinP * g.hipsRoll - turnLean * 0.15,
+    spineLean: g.spineLean * 0.6,
+    chestLean: g.spineLean * 0.4,
+    chestYaw: sinP * g.chestYaw,
+    // head dips at foot strike (twice per cycle) while staying level against the lean
+    headPitch: -g.spineLean * 0.9 - g.headBob * Math.cos(2 * phase),
+    headYaw: -sinP * g.chestYaw * 0.5,
+    spineRoll: -turnLean * 0.55,
+    chestRoll: -turnLean * 0.3,
+    headRoll: turnLean * 0.5,
+    leftLeg: -sinP * g.legSwing,
+    rightLeg: sinP * g.legSwing,
+    leftKnee: g.kneeBend * swingL + g.heelLift * swingL * Math.max(0, -sinP),
+    rightKnee: g.kneeBend * swingR + g.heelLift * swingR * Math.max(0, sinP),
+    leftArm: sinP * g.armSwing,
+    rightArm: -sinP * g.armSwing,
+    leftElbow: Math.max(0, sinP) * g.elbowBend,
+    rightElbow: Math.max(0, -sinP) * g.elbowBend,
+  };
+}

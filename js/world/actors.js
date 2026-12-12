@@ -23,6 +23,22 @@ import {
   sampleVillagerPatrol,
 } from './world-math.js';
 import { WORLD_SIGNS } from './world-english.js';
+import {
+  GAIT,
+  advanceGaitPhase,
+  blendTowards,
+  sampleGaitAngles,
+  smoothAngle,
+  turnLeanAngle,
+  wrapAngle,
+} from '../three-d/gait.js';
+import {
+  UI_PALETTE,
+  VILLAGERS,
+  VILLAGER_PROPORTIONS,
+  VILLAGER_WAVE_RADIUS,
+  isHeroInWaveRange,
+} from './villagers-data.js';
 
 const OUTLINE_COLOR = 0x101626;
 
@@ -976,49 +992,341 @@ export function createVillageNpcs() {
   });
 }
 
-export function createStrollingVillagers() {
-  const configs = [
-    { hairColor: '#7c4a2d', outfitColor: '#236b52', accentColor: '#f5b942' },
-    { hairColor: '#262b38', outfitColor: '#254a8a', accentColor: '#2ec4b6' },
-    { hairColor: '#c84b4b', outfitColor: '#9a5b25', accentColor: '#fde68a' },
-  ];
+function mergeColoredParts(parts) {
+  const geos = [];
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+  const euler = new THREE.Euler();
+  const col = new THREE.Color();
+  for (const part of parts) {
+    const g = normalizeGeometryForMerge(part.geo);
+    pos.set(part.x || 0, part.y || 0, part.z || 0);
+    euler.set(part.rx || 0, part.ry || 0, part.rz || 0);
+    quat.setFromEuler(euler);
+    scale.set(part.sx ?? 1, part.sy ?? 1, part.sz ?? 1);
+    mat4.compose(pos, quat, scale);
+    g.applyMatrix4(mat4);
+    col.set(part.color || '#ffffff');
+    const n = g.getAttribute('position').count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i += 1) {
+      arr[i * 3] = col.r;
+      arr[i * 3 + 1] = col.g;
+      arr[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    geos.push(g);
+  }
+  const merged = geos.length > 0 ? mergeGeometries(geos, false) : null;
+  for (const g of geos) g.dispose();
+  return merged;
+}
 
+/**
+ * Village folk with ~1:5 head/body proportions, blocky hair, big eyes and a cloak or apron.
+ * Joints: hip -> knee per leg, shoulder per arm, torso/head groups for twist, lean and nod.
+ * Draw calls: 14 per villager (4 leg parts, 2 arms, tunic+outline, cloak/apron, head+outline, hair, eyes, belt).
+ */
+function buildVillagerRig(cfg) {
+  const P = VILLAGER_PROPORTIONS;
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group(); // bob + forward lean + bank (pivot at hips)
+  bodyPivot.position.y = P.legLength;
+  root.add(bodyPivot);
+  const hipsGroup = new THREE.Group(); // pelvis twist (legs hang from it)
+  const torsoGroup = new THREE.Group(); // chest twist (torso, arms, head)
+  bodyPivot.add(hipsGroup, torsoGroup);
+
+  const legColored = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: getToonGradientMap() });
+  const tunicMat = makeToonMaterial(cfg.tunic);
+  const cloakMat = makeToonMaterial(cfg.cloak, { side: THREE.DoubleSide });
+  const trimMat = makeToonMaterial(cfg.trim);
+  const hairMat = makeToonMaterial(cfg.hair);
+  const skinMat = makeToonMaterial(cfg.skin);
+
+  const thighLen = P.legLength * 0.5;
+  const shinLen = P.legLength * 0.5;
+  const thighGeo = mergeColoredParts([
+    { geo: new THREE.CylinderGeometry(0.075, 0.062, thighLen, 8), y: -thighLen / 2, color: '#2b3a4c' },
+  ]);
+  const shinGeo = mergeColoredParts([
+    { geo: new THREE.CylinderGeometry(0.058, 0.05, shinLen * 0.72, 8), y: -shinLen * 0.36, color: '#2b3a4c' },
+    { geo: new THREE.CylinderGeometry(0.06, 0.075, shinLen * 0.3, 8), y: -shinLen * 0.85, color: '#3a2a22' },
+    { geo: new THREE.BoxGeometry(0.1, 0.05, 0.19), y: -shinLen + 0.025, z: 0.04, color: '#3a2a22' },
+  ]);
+  const makeLeg = (x) => {
+    const hip = new THREE.Group();
+    hip.position.set(x, 0, 0);
+    const thigh = new THREE.Mesh(thighGeo, legColored);
+    const knee = new THREE.Group();
+    knee.position.y = -thighLen;
+    const shin = new THREE.Mesh(shinGeo, legColored);
+    thigh.userData.skipShadow = true;
+    shin.userData.skipShadow = true;
+    hip.add(thigh, knee);
+    knee.add(shin);
+    hipsGroup.add(hip);
+    return { hip, knee };
+  };
+  const leftLeg = makeLeg(0.1);
+  const rightLeg = makeLeg(-0.1);
+
+  // Tunic (torso + short skirt) with outline
+  const tunicGeo = mergeTransformedParts([
+    { geo: new THREE.CylinderGeometry(0.17, 0.15, P.torsoHeight, 10), y: P.torsoHeight / 2 },
+    { geo: new THREE.CylinderGeometry(0.155, 0.22, 0.22, 10), y: -0.02 },
+  ]);
+  const tunic = new THREE.Mesh(tunicGeo, tunicMat);
+  addToonOutline(tunic, 1.04);
+  torsoGroup.add(tunic);
+
+  // Belt / sash in trim colour
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.06, 10), trimMat);
+  belt.position.y = 0.1;
+  belt.userData.skipShadow = true;
+  torsoGroup.add(belt);
+
+  // Cloak (open back drape) or apron (front panel)
+  let overlayGeo;
+  if (cfg.style === 'apron') {
+    overlayGeo = mergeTransformedParts([
+      { geo: new THREE.BoxGeometry(0.27, 0.62, 0.035), y: 0.2, z: 0.18, rx: 0.06 },
+      { geo: new THREE.BoxGeometry(0.2, 0.2, 0.035), y: 0.56, z: 0.16 },
+    ]);
+  } else {
+    overlayGeo = mergeTransformedParts([
+      {
+        geo: new THREE.CylinderGeometry(0.23, 0.34, 0.95, 12, 1, true, 1.44, 3.46),
+        y: 0.12,
+        z: -0.02,
+      },
+      { geo: new THREE.CylinderGeometry(0.2, 0.2, 0.07, 10), y: 0.56 },
+    ]);
+  }
+  const overlay = new THREE.Mesh(overlayGeo, cloakMat);
+  overlay.userData.skipShadow = true;
+  torsoGroup.add(overlay);
+
+  // Arms (sleeve + hand merged with vertex colours) hanging from shoulder pivots
+  const armLen = 0.5;
+  const armGeo = mergeColoredParts([
+    { geo: new THREE.CapsuleGeometry(0.05, armLen * 0.7, 4, 8), y: -armLen * 0.36, color: cfg.cloak },
+    { geo: new THREE.SphereGeometry(0.056, 8, 8), y: -armLen * 0.86, color: cfg.skin },
+  ]);
+  const armMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: getToonGradientMap() });
+  const makeArm = (x) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, P.torsoHeight - 0.05, 0);
+    const mesh = new THREE.Mesh(armGeo, armMat);
+    mesh.userData.skipShadow = true;
+    pivot.add(mesh);
+    torsoGroup.add(pivot);
+    return pivot;
+  };
+  const leftArmPivot = makeArm(0.23);
+  const rightArmPivot = makeArm(-0.23);
+
+  // Neck + head
+  const headGroup = new THREE.Group();
+  const r = P.headRadius;
+  headGroup.position.y = P.torsoHeight + P.neckHeight + r * 0.9;
+  torsoGroup.add(headGroup);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), skinMat);
+  addToonOutline(head, 1.05);
+  headGroup.add(head);
+
+  // Blocky hair: top block, back block, fringe and side locks
+  const hairGeo = mergeTransformedParts([
+    { geo: new THREE.BoxGeometry(r * 2.2, r * 0.7, r * 2.2), y: r * 0.78 },
+    { geo: new THREE.BoxGeometry(r * 2.2, r * 1.5, r * 0.7), y: r * 0.05, z: -r * 0.85 },
+    { geo: new THREE.BoxGeometry(r * 1.9, r * 0.28, r * 0.45), y: r * 0.5, z: r * 0.86 },
+    { geo: new THREE.BoxGeometry(r * 0.32, r * 0.95, r * 1.2), x: r * 1.0, y: r * 0.18, z: -r * 0.1 },
+    { geo: new THREE.BoxGeometry(r * 0.32, r * 0.95, r * 1.2), x: -r * 1.0, y: r * 0.18, z: -r * 0.1 },
+  ]);
+  const hair = new THREE.Mesh(hairGeo, hairMat);
+  hair.userData.skipShadow = true;
+  headGroup.add(hair);
+
+  // Large eyes with highlights (vertex-coloured, one draw call)
+  const eyeGeoA = new THREE.SphereGeometry(0.044, 10, 10);
+  const eyeGeoB = new THREE.SphereGeometry(0.014, 6, 6);
+  const eyeParts = [];
+  for (const sx of [-1, 1]) {
+    eyeParts.push({ geo: eyeGeoA, x: sx * r * 0.42, y: -r * 0.05, z: r * 0.9, sz: 0.5, sy: 1.35, color: '#101626' });
+    eyeParts.push({ geo: eyeGeoB, x: sx * r * 0.42 + 0.014, y: r * 0.06, z: r * 0.98, color: '#ffffff' });
+  }
+  const eyesMesh = new THREE.Mesh(
+    mergeColoredParts(eyeParts),
+    new THREE.MeshBasicMaterial({ vertexColors: true }),
+  );
+  eyesMesh.userData.skipShadow = true;
+  headGroup.add(eyesMesh);
+
+  return {
+    root,
+    bodyPivot,
+    hipsGroup,
+    torsoGroup,
+    headGroup,
+    leftLeg,
+    rightLeg,
+    leftArmPivot,
+    rightArmPivot,
+  };
+}
+
+function createSpeechBubble(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const w = 480;
+    const h = 84;
+    const x = 16;
+    const y = 8;
+    const rad = 26;
+    ctx.fillStyle = UI_PALETTE.cream;
+    ctx.strokeStyle = UI_PALETTE.gold;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.lineTo(x + w / 2 + 22, y + h);
+    ctx.lineTo(x + w / 2, y + h + 22);
+    ctx.lineTo(x + w / 2 - 12, y + h);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = UI_PALETTE.navy;
+    ctx.font = '700 34px "Segoe UI", "Roboto", "Noto Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + w / 2, y + h / 2 + 2, w - 40);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.2, 0.55, 1);
+  sprite.raycast = () => {};
+  return { sprite, texture };
+}
+
+export function createStrollingVillagers() {
   const group = new THREE.Group();
   group.name = 'kr-strolling-villagers';
 
-  const villagers = configs.map((cfg, idx) => {
-    const rig = buildStylizedNpcHumanoid({
-      ...cfg,
-      scale: 0.92,
-    });
+  const villagers = VILLAGERS.map((cfg, idx) => {
+    const rig = buildVillagerRig(cfg);
     const initPos = sampleVillagerPatrol(idx, 0);
     rig.root.position.set(initPos.x, 0, initPos.z);
     rig.root.rotation.y = initPos.rotY;
     rig.root.traverse((obj) => {
       obj.raycast = () => {};
     });
+
+    const bubble = createSpeechBubble(cfg.greeting.en);
+    bubble.sprite.position.set(0, VILLAGER_PROPORTIONS.totalHeight + 0.55, 0);
+    bubble.sprite.visible = false;
+    rig.root.add(bubble.sprite);
+
+    // Forgiving hit area (hover shows bilingual translation; tap on touch screens)
+    const hitbox = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.6, 0.6, 2.0, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitbox.position.y = 1.0;
+    rig.root.add(hitbox);
+    const sign = { id: cfg.id, en: cfg.greeting.en, zh: cfg.greeting.zh, vi: cfg.greeting.vi };
+    rig.root.userData.hoverSign = sign;
+    rig.root.userData.interact = { kind: 'sign', id: cfg.id, sign };
+
     group.add(rig.root);
-    return { rig, index: idx };
+    return {
+      rig,
+      index: idx,
+      bubble,
+      localTime: 0,
+      speedFactor: 1,
+      phase: idx * 1.3,
+      yaw: initPos.rotY,
+      waveT: 0,
+      lastElapsed: null,
+    };
   });
 
-  function update(elapsedSec, { reducedMotion = false } = {}) {
+  function pose(v, speed, turnLean) {
+    const a = sampleGaitAngles(v.phase, speed, turnLean);
+    const rig = v.rig;
+    const w = Math.min(1, speed / (GAIT.walkSpeed * 0.5));
+    rig.bodyPivot.position.y = VILLAGER_PROPORTIONS.legLength + a.hipsY * w;
+    rig.bodyPivot.rotation.set(a.spineLean * w, 0, a.spineRoll * w);
+    rig.hipsGroup.rotation.set(0, a.hipsYaw * w, a.hipsRoll * w);
+    rig.torsoGroup.rotation.set(a.chestLean * w, a.chestYaw * w, a.chestRoll * w);
+    rig.headGroup.rotation.set(a.headPitch * w, a.headYaw * w, a.headRoll * w);
+    rig.leftLeg.hip.rotation.x = a.leftLeg * w;
+    rig.rightLeg.hip.rotation.x = a.rightLeg * w;
+    rig.leftLeg.knee.rotation.x = a.leftKnee * w;
+    rig.rightLeg.knee.rotation.x = a.rightKnee * w;
+    rig.leftArmPivot.rotation.set(a.leftArm * w, 0, 0.09);
+    rig.rightArmPivot.rotation.set(a.rightArm * w, 0, -0.09);
+  }
+
+  function update(elapsedSec, { reducedMotion = false, heroPos = null } = {}) {
     if (reducedMotion || !group.visible) return;
     for (const v of villagers) {
-      const s = sampleVillagerPatrol(v.index, elapsedSec);
+      const dt = v.lastElapsed === null ? 0 : Math.min(0.1, Math.max(0, elapsedSec - v.lastElapsed));
+      v.lastElapsed = elapsedSec;
+      const near = heroPos
+        ? isHeroInWaveRange(v.rig.root.position, heroPos, VILLAGER_WAVE_RADIUS)
+        : false;
+
+      // Stop smoothly while the hero is nearby; resume afterwards
+      v.speedFactor = blendTowards(v.speedFactor, near ? 0 : 1, dt, 0.35);
+      if (near && v.speedFactor < 0.02) v.speedFactor = 0;
+      const patrol = sampleVillagerPatrol(v.index, v.localTime);
+      const patrolNext = sampleVillagerPatrol(v.index, v.localTime + 0.5);
+      const patrolSpeed = Math.hypot(patrolNext.x - patrol.x, patrolNext.z - patrol.z) / 0.5;
+      v.localTime += dt * v.speedFactor;
+      const walkSpeed = patrolSpeed * v.speedFactor;
+
+      const s = sampleVillagerPatrol(v.index, v.localTime);
       v.rig.root.position.set(s.x, 0, s.z);
-      v.rig.root.rotation.y = s.rotY;
-      const swing = Math.sin(s.walkPhase) * 0.52;
-      v.rig.leftLegPivot.rotation.x = swing;
-      v.rig.rightLegPivot.rotation.x = -swing;
-      v.rig.leftArmPivot.rotation.x = -swing * 0.55;
-      v.rig.rightArmPivot.rotation.x = swing * 0.55;
-      v.rig.bodyPivot.position.y = Math.abs(Math.cos(s.walkPhase)) * 0.04;
+
+      // Face the hero when waving, otherwise face the walking direction
+      let targetYaw = s.rotY;
+      if (near && heroPos) {
+        targetYaw = Math.atan2(heroPos.x - s.x, heroPos.z - s.z);
+      }
+      const prevYaw = v.yaw;
+      v.yaw = smoothAngle(v.yaw, targetYaw, dt, near ? 5 : 8);
+      v.rig.root.rotation.y = v.yaw;
+      const turnRate = dt > 0 ? wrapAngle(v.yaw - prevYaw) / dt : 0;
+
+      v.phase = advanceGaitPhase(v.phase, walkSpeed, dt);
+      pose(v, walkSpeed, turnLeanAngle(turnRate, walkSpeed));
+
+      // Breathing when standing still + wave with the right arm when the hero passes by
+      if (walkSpeed < 0.05) {
+        v.rig.bodyPivot.position.y = VILLAGER_PROPORTIONS.legLength + Math.sin(elapsedSec * 2.1 + v.index) * 0.012;
+      }
+      v.waveT = near && v.speedFactor < 0.3 ? v.waveT + dt : 0;
+      if (v.waveT > 0) {
+        const raise = Math.min(1, v.waveT / 0.25);
+        v.rig.rightArmPivot.rotation.set(0, 0, -(0.09 + raise * 2.35) - Math.sin(v.waveT * 8) * 0.3 * raise);
+      }
+      v.bubble.sprite.visible = near;
     }
   }
 
   return { group, villagers, update };
 }
-
 export function buildSlimeMesh(colorHex, { ownOutline = false } = {}) {
   const group = new THREE.Group();
   const outlineMaterial = ownOutline

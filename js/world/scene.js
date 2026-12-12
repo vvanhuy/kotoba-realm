@@ -567,7 +567,10 @@ function tick(rt, now) {
     for (const npc of rt.npcs) {
       npc.update?.(dt, rt.ambientElapsed, rt.player.group.position, { reducedMotion: false });
     }
-    rt.strollers?.update?.(rt.ambientElapsed, { reducedMotion: false });
+    rt.strollers?.update?.(rt.ambientElapsed, {
+      reducedMotion: false,
+      heroPos: rt.player.group.position,
+    });
     // Village slimes hop rhythmically in place
     for (let i = 0; i < rt.monsters.length; i += 1) {
       const m = rt.monsters[i];
@@ -808,10 +811,14 @@ export function initWorld(canvas, profile) {
       ...npcs.map((n) => n.group),
       ...monsters.map((m) => m.group),
       ...signposts.map((s) => s.group),
+      ...strollers.villagers.map((v) => v.rig.root),
       bossGate.group,
       dailyGate.group,
     ],
-    getHoverables: () => signposts.map((s) => s.group),
+    getHoverables: () => [
+      ...signposts.map((s) => s.group),
+      ...strollers.villagers.map((v) => v.rig.root),
+    ],
     onHoverSign(sign, clientX, clientY) {
       for (const cb of signHoverListeners) {
         try {
