@@ -30,13 +30,15 @@ import {
   resolveMonsterClipName,
   resolveWeaponId,
   sampleCameraShake,
+  sampleConvergingLetter,
   sampleDodgeRing,
   sampleFloatingBookOffset,
   sampleGolemParts,
   sampleHealParticle,
   sampleProjectileArc,
+  sampleStraightArrow,
 } from './arena-math.js';
-import { createHeroAnimator } from './hero-animator.js';
+import { createHeroAnimator, selectAttackAnimationForJob } from './hero-animator.js';
 
 const DEFAULT_HERO_VRM_URL = './assets/models/hero.vrm';
 const DEFAULT_BOSS_GLB_URL = './assets/models/monsters/boss1.glb';
@@ -438,20 +440,22 @@ function buildHeroWeapon(jobInput, forwardSign = 1) {
     bowString.position.set(0, 0, -0.13);
     bowGroup.add(bowString);
 
+    const nockedArrow = new THREE.Group();
     const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.52, 5), arrowMat);
     arrowShaft.rotation.x = Math.PI / 2;
     arrowShaft.position.set(0, 0.02, 0.14);
-    bowGroup.add(arrowShaft);
+    nockedArrow.add(arrowShaft);
 
     const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.09, 4), arrowMat);
     arrowHead.rotation.x = Math.PI / 2;
     arrowHead.position.set(0, 0.02, 0.42);
-    bowGroup.add(arrowHead);
+    nockedArrow.add(arrowHead);
+    bowGroup.add(nockedArrow);
 
     tipMarker.position.set(0, 0.02, 0.47);
     bowGroup.add(tipMarker);
     group.add(bowGroup);
-    return { group, tipMarker, animatedPart: arrowHead, grip };
+    return { group, tipMarker, animatedPart: arrowHead, nockedArrow, bowString, grip };
   }
 
   // Default: Swordsman (劍士) — Runic Longsword centered on handle inside rightHand palm
@@ -495,10 +499,15 @@ function buildHeroWeapon(jobInput, forwardSign = 1) {
   bladeTip.scale.set(1.0, 1.0, 0.35);
   swordGroup.add(bladeTip);
 
+  const baseMarker = new THREE.Object3D();
+  baseMarker.name = 'kr-weapon-base';
+  baseMarker.position.set(0, 0.14, 0);
+  swordGroup.add(baseMarker);
+
   tipMarker.position.set(0, 0.87, 0);
   swordGroup.add(tipMarker);
   group.add(swordGroup);
-  return { group, tipMarker, animatedPart: null, grip };
+  return { group, tipMarker, baseMarker, animatedPart: null, grip };
 }
 
 function buildPlaceholderBlock({ width, height, depth, bodyColor, accentColor, label, crown = false }) {
@@ -1588,6 +1597,336 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     );
   }
 
+  function makeLetterTexture(char, colorHex) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.save();
+      ctx.shadowColor = colorHex;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = colorHex;
+      ctx.font = 'bold 42px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(char || 'A').slice(0, 1).toUpperCase(), 32, 34);
+      ctx.restore();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function spawnSwordSlashTrail({ crit = false, reducedMotion = false } = {}) {
+    if (disposed) return Promise.resolve();
+
+    const duration = reducedMotion ? 0.16 : 0.36;
+    const mainColor = crit ? ARENA_FX_CONFIG.projectileCritColor : 0x2ec4b6;
+    const glowColor = crit ? ARENA_FX_CONFIG.projectileCritGlow : 0x99f6e4;
+
+    const fxGroup = new THREE.Group();
+
+    // Dynamic blade ribbon following tipMarker & baseMarker during diagonal slash
+    const maxSamples = 14;
+    const ribbonPositions = new Float32Array(maxSamples * 2 * 3);
+    const ribbonGeo = new THREE.BufferGeometry();
+    ribbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonPositions, 3));
+    const ribbonIndices = [];
+    for (let i = 0; i < maxSamples - 1; i += 1) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      ribbonIndices.push(a, b, c, b, d, c);
+    }
+    ribbonGeo.setIndex(ribbonIndices);
+    ribbonGeo.setDrawRange(0, 0);
+
+    const ribbonMat = new THREE.MeshBasicMaterial({
+      color: mainColor,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+    ribbonMesh.frustumCulled = false;
+    fxGroup.add(ribbonMesh);
+
+    // Diagonal teal slash crescent traveling from sword arc to monster
+    const start = getHeroRightHandWorldPos();
+    const monsterH = getMonsterHeight(activeMonster?.id);
+    const end = {
+      x: ARENA_CONFIG.monster.x,
+      y: Math.max(0.55, monsterH * 0.52),
+      z: ARENA_CONFIG.monster.z,
+    };
+    const crescentGeo = new THREE.RingGeometry(0.42, 0.56, 20, 1, -Math.PI * 0.38, Math.PI * 0.76);
+    const crescentMat = new THREE.MeshBasicMaterial({
+      color: glowColor,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const crescentMesh = new THREE.Mesh(crescentGeo, crescentMat);
+    crescentMesh.position.set(start.x, start.y, start.z);
+    crescentMesh.lookAt(end.x, end.y, end.z);
+    crescentMesh.rotateZ(-0.55); // diagonal slash angle
+    fxGroup.add(crescentMesh);
+
+    scene.add(fxGroup);
+    const samples = [];
+    const tmpTip = new THREE.Vector3();
+    const tmpBase = new THREE.Vector3();
+
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      const fx = {
+        update(dt) {
+          elapsed += dt;
+          const progress = Math.min(1, elapsed / Math.max(0.01, duration));
+
+          if (attachedWeapon?.tipMarker && attachedWeapon?.baseMarker) {
+            scene.updateMatrixWorld(true);
+            attachedWeapon.tipMarker.getWorldPosition(tmpTip);
+            attachedWeapon.baseMarker.getWorldPosition(tmpBase);
+            samples.push({
+              base: { x: tmpBase.x, y: tmpBase.y, z: tmpBase.z },
+              tip: { x: tmpTip.x, y: tmpTip.y, z: tmpTip.z },
+            });
+            if (samples.length > maxSamples) samples.shift();
+            if (samples.length >= 2) {
+              const attr = ribbonGeo.getAttribute('position');
+              for (let i = 0; i < samples.length; i += 1) {
+                const s = samples[i];
+                attr.setXYZ(i * 2, s.base.x, s.base.y, s.base.z);
+                attr.setXYZ(i * 2 + 1, s.tip.x, s.tip.y, s.tip.z);
+              }
+              attr.needsUpdate = true;
+              ribbonGeo.setDrawRange(0, (samples.length - 1) * 6);
+            }
+          }
+          ribbonMat.opacity = Math.max(0, 0.82 * (1 - progress * 0.85));
+
+          // Crescent launches during the sweep half of the slash
+          const waveT = Math.min(1, Math.max(0, (progress - 0.18) / 0.82));
+          const pos = sampleStraightArrow(start, end, waveT);
+          crescentMesh.position.set(pos.x, pos.y, pos.z);
+          const sc = 0.85 + Math.sin(waveT * Math.PI) * (crit ? 0.75 : 0.45);
+          crescentMesh.scale.setScalar(sc);
+          crescentMat.opacity = waveT <= 0 ? 0 : Math.sin(waveT * Math.PI) * 0.9;
+
+          if (progress >= 1) {
+            fx.cleanup();
+            return true;
+          }
+          return false;
+        },
+        cleanup() {
+          if (!activeFx.has(fx)) return;
+          activeFx.delete(fx);
+          scene.remove(fxGroup);
+          ribbonGeo.dispose();
+          ribbonMat.dispose();
+          crescentGeo.dispose();
+          crescentMat.dispose();
+          resolve();
+        },
+      };
+      activeFx.add(fx);
+    });
+  }
+
+  function launchArrow({ crit = false, reducedMotion = false } = {}) {
+    if (disposed) return Promise.resolve();
+
+    const start = getHeroRightHandWorldPos();
+    const monsterH = getMonsterHeight(activeMonster?.id);
+    const end = {
+      x: ARENA_CONFIG.monster.x,
+      y: Math.max(0.55, monsterH * 0.52),
+      z: ARENA_CONFIG.monster.z,
+    };
+
+    const duration = reducedMotion ? 0.12 : 0.26;
+    const shaftColor = crit ? ARENA_FX_CONFIG.projectileCritColor : 0x2ec4b6;
+    const glowColor = crit ? ARENA_FX_CONFIG.projectileCritGlow : 0x99f6e4;
+
+    const fxGroup = new THREE.Group();
+    const arrowHolder = new THREE.Group();
+
+    const shaftGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.68, 6);
+    shaftGeo.rotateX(Math.PI / 2);
+    const shaftMat = new THREE.MeshBasicMaterial({ color: glowColor });
+    const shaftMesh = new THREE.Mesh(shaftGeo, shaftMat);
+    arrowHolder.add(shaftMesh);
+
+    const headGeo = new THREE.ConeGeometry(0.042, 0.15, 5);
+    headGeo.rotateX(Math.PI / 2);
+    const headMat = new THREE.MeshBasicMaterial({ color: shaftColor });
+    const headMesh = new THREE.Mesh(headGeo, headMat);
+    headMesh.position.z = 0.39;
+    arrowHolder.add(headMesh);
+
+    const streakGeo = new THREE.CylinderGeometry(0.008, 0.032, 0.85, 6);
+    streakGeo.rotateX(Math.PI / 2);
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: shaftColor,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const streakMesh = new THREE.Mesh(streakGeo, streakMat);
+    streakMesh.position.z = -0.52;
+    arrowHolder.add(streakMesh);
+
+    arrowHolder.position.set(start.x, start.y, start.z);
+    arrowHolder.lookAt(end.x, end.y, end.z);
+    if (crit) arrowHolder.scale.setScalar(1.3);
+    fxGroup.add(arrowHolder);
+    scene.add(fxGroup);
+
+    const nocked = attachedWeapon?.nockedArrow || null;
+    if (nocked) nocked.visible = false;
+
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      const fx = {
+        update(dt) {
+          elapsed += dt;
+          const progress = Math.min(1, elapsed / Math.max(0.01, duration));
+          const pos = sampleStraightArrow(start, end, progress);
+          arrowHolder.position.set(pos.x, pos.y, pos.z);
+          streakMat.opacity = 0.65 * (1 - progress * 0.4);
+          if (progress >= 1) {
+            fx.cleanup();
+            return true;
+          }
+          return false;
+        },
+        cleanup() {
+          if (!activeFx.has(fx)) return;
+          activeFx.delete(fx);
+          if (nocked) nocked.visible = true;
+          scene.remove(fxGroup);
+          shaftGeo.dispose();
+          shaftMat.dispose();
+          headGeo.dispose();
+          headMat.dispose();
+          streakGeo.dispose();
+          streakMat.dispose();
+          resolve();
+        },
+      };
+      activeFx.add(fx);
+    });
+  }
+
+  function spawnBookLettersGather({ word = '', crit = false, reducedMotion = false } = {}) {
+    if (disposed) return Promise.resolve();
+
+    const duration = reducedMotion ? 0.08 : 0.28;
+    const origin = getHeroRightHandWorldPos();
+    const colorStr = crit ? '#facc15' : '#5eead4';
+    const cleanChars = String(word || 'KOTOBA')
+      .replace(/[^a-zA-Z]/g, '')
+      .toUpperCase();
+    const letters = (cleanChars.length >= 3 ? cleanChars : 'KOTOBA').slice(0, 6).split('');
+
+    const fxGroup = new THREE.Group();
+    fxGroup.position.set(origin.x, origin.y, origin.z);
+
+    const sprites = [];
+    for (let i = 0; i < letters.length; i += 1) {
+      const tex = makeLetterTexture(letters[i], colorStr);
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      fxGroup.add(sprite);
+      sprites.push({ sprite, mat, tex });
+    }
+
+    const coreGeo = new THREE.SphereGeometry(crit ? 0.18 : 0.13, 12, 10);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: crit ? ARENA_FX_CONFIG.projectileCritColor : ARENA_FX_CONFIG.projectileNormalColor,
+      transparent: true,
+      opacity: 0.1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    coreMesh.scale.setScalar(0.1);
+    fxGroup.add(coreMesh);
+
+    scene.add(fxGroup);
+
+    return new Promise((resolve) => {
+      let elapsed = 0;
+      const fx = {
+        update(dt) {
+          elapsed += dt;
+          const progress = Math.min(1, elapsed / Math.max(0.01, duration));
+          for (let i = 0; i < sprites.length; i += 1) {
+            const s = sampleConvergingLetter(i, sprites.length, progress);
+            const item = sprites[i];
+            item.sprite.position.set(s.x, s.y, s.z);
+            const sz = 0.24 * s.scale;
+            item.sprite.scale.set(sz, sz, 1);
+            item.mat.opacity = s.opacity;
+          }
+          coreMesh.scale.setScalar(0.15 + progress * 0.95);
+          coreMat.opacity = 0.2 + progress * 0.7;
+
+          if (progress >= 1) {
+            fx.cleanup();
+            return true;
+          }
+          return false;
+        },
+        cleanup() {
+          if (!activeFx.has(fx)) return;
+          activeFx.delete(fx);
+          scene.remove(fxGroup);
+          coreGeo.dispose();
+          coreMat.dispose();
+          for (const item of sprites) {
+            item.mat.dispose();
+            item.tex.dispose();
+          }
+          resolve();
+        },
+      };
+      activeFx.add(fx);
+    });
+  }
+
+  async function launchClassAttack({ job = heroJob, crit = false, reducedMotion = false, word = '' } = {}) {
+    if (disposed) return;
+    const spec = selectAttackAnimationForJob(job, { reducedMotion });
+    if (spec.fxType === 'slashTrail') {
+      await spawnSwordSlashTrail({ crit, reducedMotion });
+      return;
+    }
+    if (spec.fxType === 'arrow') {
+      await launchArrow({ crit, reducedMotion });
+      return;
+    }
+    await spawnBookLettersGather({ word, crit, reducedMotion });
+    if (disposed) return;
+    await launchProjectile({ crit, reducedMotion });
+  }
+
   function launchProjectile({ crit = false, reducedMotion = false } = {}) {
     if (disposed) return Promise.resolve();
 
@@ -2178,6 +2517,10 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     animator,
     monsterAnim,
     launchProjectile,
+    launchArrow,
+    spawnSwordSlashTrail,
+    spawnBookLettersGather,
+    launchClassAttack,
     spawnHealParticles,
     startDodgeRing,
     stopDodgeRing,

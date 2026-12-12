@@ -582,6 +582,42 @@ export function sampleProjectileArc(
 }
 
 /**
+ * Pure straight-line arrow trajectory from archer bow to monster (flat, high-speed shot).
+ */
+export function sampleStraightArrow(start, end, progress) {
+  const t = clamp01(progress);
+  if (t === 0) return { x: start.x, y: start.y, z: start.z };
+  if (t === 1) return { x: end.x, y: end.y, z: end.z };
+  return {
+    x: lerp(start.x, end.x, t),
+    y: lerp(start.y, end.y, t),
+    z: lerp(start.z, end.z, t),
+  };
+}
+
+/**
+ * Pure spiral-converging letter offset around the Mage's floating grimoire.
+ * Letters spread out from the pages at t=0 and collapse into the spell orb center at t=1.
+ */
+export function sampleConvergingLetter(index, total, progress) {
+  const t = clamp01(progress);
+  const safeTotal = Math.max(1, total);
+  const baseAngle = (index / safeTotal) * Math.PI * 2;
+  const radius = lerp(0.38, 0, easeInOutCubic(t));
+  const angle = baseAngle + t * Math.PI * 1.4;
+  const lift = Math.sin(t * Math.PI) * 0.12 + ((index % 3) - 1) * 0.08 * (1 - t);
+  const opacity = t >= 1 ? 0 : Math.sin(Math.min(1, t * 1.15) * Math.PI);
+  const scale = lerp(0.85, 0.28, t);
+  return {
+    x: Math.cos(angle) * radius,
+    y: lift,
+    z: Math.sin(angle) * radius,
+    opacity: clamp01(opacity),
+    scale,
+  };
+}
+
+/**
  * Pure damped camera shake offset in world X/Y.
  */
 export function sampleCameraShake(

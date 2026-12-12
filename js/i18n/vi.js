@@ -390,6 +390,7 @@ export const VI = {
   'arenaCheck.weaponBook': '📖 Sách',
   'arenaCheck.weaponBow': '🏹 Cung',
   'arenaCheck.handCloseup': '🔍 Cận cảnh tay',
+  'arenaCheck.demoAttack': '⚔️ Thử đánh',
 
   // Runes Screen
   'runes.title': 'Rune Ngôn Linh',

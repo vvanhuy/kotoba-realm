@@ -24,6 +24,7 @@ import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
+import { selectAttackAnimationForJob } from '../three-d/hero-animator.js';
 import { answer, computeMonsterMaxHp, createBattle } from './engine.js';
 import { TOPIC_META, runeDamageMultiplier } from './runes.js';
 import { pickAdaptiveCard } from './srs.js';
@@ -1499,14 +1500,31 @@ export function openBattle(monsterId, profile, options = {}) {
         }
         const castName = activeSkill?.name || t('battle.skill.fireball');
         setNarration(t('battle.narrCast', { hero: workingProfile.name, skill: castName }));
-        const castPromise = arenaHandle.animator.play('cast');
+        const attackSpec = selectAttackAnimationForJob(workingProfile.job, {
+          reducedMotion: reduced,
+        });
+        const castPromise = arenaHandle.animator.play(attackSpec.actionName, {
+          reducedMotion: reduced,
+          durationSec: attackSpec.durationSec,
+        });
 
-        await waitMs(
-          reduced ? ARENA_FX_CONFIG.castLaunchDelayReducedMs : ARENA_FX_CONFIG.castLaunchDelayMs,
-        );
-        if (closed || !arenaHandle) return;
-
-        await arenaHandle.launchProjectile({ crit: isCrit, reducedMotion: reduced });
+        if (attackSpec.fxType === 'slashTrail') {
+          await waitMs(reduced ? 30 : 90);
+          if (closed || !arenaHandle) return;
+          await arenaHandle.spawnSwordSlashTrail({ crit: isCrit, reducedMotion: reduced });
+        } else if (attackSpec.fxType === 'letterOrb') {
+          await arenaHandle.spawnBookLettersGather({
+            word: currentCard?.word || '',
+            crit: isCrit,
+            reducedMotion: reduced,
+          });
+          if (closed || !arenaHandle) return;
+          await arenaHandle.launchProjectile({ crit: isCrit, reducedMotion: reduced });
+        } else {
+          await waitMs(attackSpec.launchDelayMs);
+          if (closed || !arenaHandle) return;
+          await arenaHandle.launchArrow({ crit: isCrit, reducedMotion: reduced });
+        }
         if (closed || !arenaHandle) return;
 
         // Impact moment: crit FX, sync enemy HP bar, monster hit recoil, projected damage text

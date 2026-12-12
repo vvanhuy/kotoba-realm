@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   POSE,
   ANIMATION_NAMES,
+  CLASS_ATTACK_NAMES,
+  REDUCED_MOTION_ATTACK_SEC,
+  selectAttackAnimationForJob,
   clamp01,
   lerp,
   easeOutCubic,
@@ -401,4 +404,115 @@ test('defeat animation (~0.9s) kneels, slumps with sad expression, resolves Prom
   animator.update(0.1);
   assert.equal(animator.current, 'idle');
   assert.equal(vrm._expressions.sad, 0);
+});
+
+test('selectAttackAnimationForJob picks class-specific attack and shortens to 0.2s under reduced motion', () => {
+  assert.deepEqual(CLASS_ATTACK_NAMES, ['slash', 'shoot', 'castBook']);
+  assert.equal(REDUCED_MOTION_ATTACK_SEC, 0.2);
+
+  const sword = selectAttackAnimationForJob('swordsman');
+  assert.equal(sword.job, 'swordsman');
+  assert.equal(sword.actionName, 'slash');
+  assert.equal(sword.durationSec, 0.5);
+  assert.equal(sword.fxType, 'slashTrail');
+  assert.equal(sword.projectileKind, 'slash');
+
+  const swordZh = selectAttackAnimationForJob('劍士');
+  assert.equal(swordZh.actionName, 'slash');
+
+  const archer = selectAttackAnimationForJob('archer');
+  assert.equal(archer.job, 'archer');
+  assert.equal(archer.actionName, 'shoot');
+  assert.ok(archer.durationSec >= 0.5 && archer.durationSec <= 0.8);
+  assert.equal(archer.fxType, 'arrow');
+  assert.equal(archer.projectileKind, 'arrow');
+  assert.equal(selectAttackAnimationForJob('弓手').actionName, 'shoot');
+
+  const mage = selectAttackAnimationForJob('mage');
+  assert.equal(mage.job, 'mage');
+  assert.equal(mage.actionName, 'castBook');
+  assert.ok(mage.durationSec >= 0.5 && mage.durationSec <= 0.8);
+  assert.equal(mage.fxType, 'letterOrb');
+  assert.equal(mage.projectileKind, 'orb');
+  assert.equal(selectAttackAnimationForJob('法師').actionName, 'castBook');
+
+  // Unknown job falls back safely to swordsman
+  assert.equal(selectAttackAnimationForJob('unknown').actionName, 'slash');
+
+  // Reduced motion shortens every class attack to 0.2s
+  for (const job of ['swordsman', 'archer', 'mage']) {
+    const rm = selectAttackAnimationForJob(job, { reducedMotion: true });
+    assert.equal(rm.durationSec, 0.2);
+    assert.ok(rm.launchDelayMs <= 90);
+  }
+});
+
+test('sampleActionPose animates slash (diagonal swing), shoot (draw->release), and castBook (reach toward book)', () => {
+  const idle = sampleIdlePose(0);
+
+  // Slash: windup raises right arm above horizontal (z < 0), sweep swings diagonally forward/across (z > 0.3, y > 0.5)
+  const slashWindup = sampleActionPose('slash', 0.2, idle);
+  const slashSweep = sampleActionPose('slash', 0.5, idle);
+  const slashEnd = sampleActionPose('slash', 1, idle);
+  assert.ok(slashWindup.pose.bones.rightUpperArm.z < 0, 'slash windup should raise right arm');
+  assert.ok(slashSweep.pose.bones.rightUpperArm.y > 0.6, 'slash sweep should swing arm forward/across');
+  assert.ok(slashSweep.pose.hipsPos.z > 0.25, 'slash sweep should lunge forward');
+  assert.ok(slashSweep.expressions.angry > 0.4);
+  assert.ok(Math.abs(slashEnd.pose.hipsPos.z - idle.hipsPos.z) < 1e-6);
+
+  // Shoot: draw extends left bow arm forward and bends right elbow back; release opens right elbow
+  const shootDraw = sampleActionPose('shoot', 0.44, idle);
+  const shootRelease = sampleActionPose('shoot', 0.62, idle);
+  const shootEnd = sampleActionPose('shoot', 1, idle);
+  assert.ok(shootDraw.pose.bones.leftUpperArm.y < -0.8, 'bow arm (left) aims forward');
+  assert.ok(shootDraw.pose.bones.rightLowerArm.y > 1.0, 'right arm pulls bowstring back');
+  assert.ok(
+    shootRelease.pose.bones.rightLowerArm.y < shootDraw.pose.bones.rightLowerArm.y,
+    'release opens drawing elbow',
+  );
+  assert.ok(Math.abs(shootEnd.pose.bones.leftUpperArm.y - idle.bones.leftUpperArm.y) < 1e-6);
+
+  // CastBook: channels toward right-side floating grimoire then thrusts forward
+  const castChannel = sampleActionPose('castBook', 0.32, idle);
+  const castLaunch = sampleActionPose('castBook', 0.58, idle);
+  const castEnd = sampleActionPose('castBook', 1, idle);
+  assert.ok(castChannel.pose.bones.rightUpperArm.y > 0.3, 'right arm reaches toward book');
+  assert.ok(castChannel.pose.bones.rightUpperArm.z < idle.bones.rightUpperArm.z);
+  assert.ok(castLaunch.pose.bones.rightUpperArm.y > castChannel.pose.bones.rightUpperArm.y);
+  assert.ok(castLaunch.pose.hipsPos.z > 0.2);
+  assert.ok(Math.abs(castEnd.pose.hipsPos.z - idle.hipsPos.z) < 1e-6);
+});
+
+test('createHeroAnimator plays class attacks and respects reducedMotion=true (0.2s duration)', async () => {
+  const vrm = createMockVrm({ hipsPos: [0, 1.0, 0] });
+  const animator = createHeroAnimator(vrm, { rng: () => 0.5 });
+
+  // Normal slash takes 0.5s
+  let slashDone = false;
+  const pSlash = animator.play('slash').then(() => {
+    slashDone = true;
+  });
+  animator.update(0.25);
+  await Promise.resolve();
+  assert.equal(slashDone, false);
+  assert.equal(animator.current, 'slash');
+  animator.update(0.26);
+  await pSlash;
+  assert.equal(slashDone, true);
+  assert.equal(animator.current, 'idle');
+
+  // Reduced motion shortens slash, shoot, castBook to 0.2s
+  for (const act of ['slash', 'shoot', 'castBook']) {
+    let done = false;
+    const p = animator.play(act, { reducedMotion: true }).then(() => {
+      done = true;
+    });
+    animator.update(0.12);
+    await Promise.resolve();
+    assert.equal(done, false, `${act} should still be playing at 0.12s`);
+    animator.update(0.09);
+    await p;
+    assert.equal(done, true, `${act} should finish by 0.21s in reduced motion`);
+    assert.equal(animator.current, 'idle');
+  }
 });

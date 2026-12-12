@@ -11,6 +11,45 @@ export const ANIMATION_NAMES = Object.freeze([
   'defeat',
 ]);
 
+export const CLASS_ATTACK_NAMES = Object.freeze(['slash', 'shoot', 'castBook']);
+export const REDUCED_MOTION_ATTACK_SEC = 0.2;
+
+export function selectAttackAnimationForJob(job, { reducedMotion = false } = {}) {
+  const raw = String(job || '').trim().toLowerCase();
+  const rm = Boolean(reducedMotion);
+
+  if (raw === 'archer' || raw === '弓手' || raw === 'bow') {
+    return {
+      job: 'archer',
+      actionName: 'shoot',
+      durationSec: rm ? REDUCED_MOTION_ATTACK_SEC : POSE.shoot.durationSec,
+      launchDelayMs: rm ? 60 : 300,
+      fxType: 'arrow',
+      projectileKind: 'arrow',
+    };
+  }
+
+  if (raw === 'mage' || raw === '法師' || raw === 'book' || raw === 'grimoire') {
+    return {
+      job: 'mage',
+      actionName: 'castBook',
+      durationSec: rm ? REDUCED_MOTION_ATTACK_SEC : POSE.castBook.durationSec,
+      launchDelayMs: rm ? 50 : 280,
+      fxType: 'letterOrb',
+      projectileKind: 'orb',
+    };
+  }
+
+  return {
+    job: 'swordsman',
+    actionName: 'slash',
+    durationSec: rm ? REDUCED_MOTION_ATTACK_SEC : POSE.slash.durationSec,
+    launchDelayMs: rm ? 40 : 150,
+    fxType: 'slashTrail',
+    projectileKind: 'slash',
+  };
+}
+
 export const POSE = {
   // Transition blend window when switching actions mid-flight
   blendSec: 0.06,
@@ -127,6 +166,30 @@ export const POSE = {
     lowerArmDroopY: 0.42,  // left: -val, right: +val
     expressionWeight: 0.95,
   },
+
+  // Swordsman diagonal slash (0.5s): raise high right -> diagonal sweep across -> recover
+  slash: {
+    durationSec: 0.5,
+    windupEnd: 0.3,
+    sweepEnd: 0.64,
+    expressionWeight: 0.9,
+  },
+
+  // Archer bow draw & release (0.65s): left arm aims bow forward, right hand draws string -> release
+  shoot: {
+    durationSec: 0.65,
+    drawEnd: 0.48,
+    releaseEnd: 0.68,
+    expressionWeight: 0.85,
+  },
+
+  // Mage grimoire channel (0.68s): reach hand toward floating right-side book -> thrust orb forward
+  castBook: {
+    durationSec: 0.68,
+    channelEnd: 0.44,
+    launchEnd: 0.68,
+    expressionWeight: 0.88,
+  },
 };
 
 const BONE_NAMES = Object.freeze([
@@ -147,7 +210,17 @@ const BONE_NAMES = Object.freeze([
 ]);
 
 const ACTION_EXPRESSIONS = Object.freeze(['angry', 'sad', 'happy']);
-const ONE_SHOT_ACTIONS = new Set(['cast', 'hit', 'dodge', 'victory', 'defeat']);
+const ONE_SHOT_ACTIONS = new Set([
+  'cast',
+  'hit',
+  'dodge',
+  'victory',
+  'defeat',
+  'slash',
+  'shoot',
+  'castBook',
+]);
+const CLASS_ATTACK_SET = new Set(CLASS_ATTACK_NAMES);
 const HOLD_END_ACTIONS = new Set(['defeat']);
 
 // --- Pure easing & interpolation helpers ---
@@ -467,6 +540,166 @@ export function sampleActionPose(actionName, progress, idlePose, options = {}) {
     expressions.sad = easeOutCubic(t) * cfg.expressionWeight;
     return { pose, expressions };
   }
+
+  if (actionName === 'slash') {
+    const windupPose = clonePose(idlePose);
+    windupPose.hipsPos.y = -0.04;
+    windupPose.hipsPos.z = -0.1;
+    windupPose.bones.spine.x = -0.06;
+    windupPose.bones.chest.y = -0.36;
+    windupPose.bones.head.y = 0.22;
+    windupPose.bones.rightUpperArm.x = -0.32;
+    windupPose.bones.rightUpperArm.y = -0.45;
+    windupPose.bones.rightUpperArm.z = -0.85; // raised high right
+    windupPose.bones.rightLowerArm.y = 0.55;
+    windupPose.bones.rightLowerArm.z = 0;
+    windupPose.bones.leftUpperArm.z = -0.95;
+    windupPose.bones.leftLowerArm.y = -0.5;
+
+    const sweepPose = clonePose(idlePose);
+    sweepPose.hipsPos.y = -0.05;
+    sweepPose.hipsPos.z = 0.58;
+    sweepPose.bones.spine.x = 0.22;
+    sweepPose.bones.chest.x = 0.16;
+    sweepPose.bones.chest.y = 0.52;
+    sweepPose.bones.head.x = -0.14;
+    sweepPose.bones.head.y = -0.24;
+    sweepPose.bones.rightUpperArm.x = 0.36;
+    sweepPose.bones.rightUpperArm.y = 1.28;
+    sweepPose.bones.rightUpperArm.z = 0.72; // diagonal follow-through lower-left
+    sweepPose.bones.rightLowerArm.y = 0.18;
+    sweepPose.bones.rightLowerArm.z = 0.05;
+    sweepPose.bones.leftUpperArm.y = 0.35;
+    sweepPose.bones.leftUpperArm.z = -0.9;
+    sweepPose.bones.leftLowerArm.y = -0.55;
+
+    let pose;
+    if (t <= 0 || t >= 1) {
+      pose = clonePose(idlePose);
+    } else if (t < cfg.windupEnd) {
+      pose = lerpPose(idlePose, windupPose, easeOutCubic(t / cfg.windupEnd));
+    } else if (t < cfg.sweepEnd) {
+      pose = lerpPose(
+        windupPose,
+        sweepPose,
+        easeOutCubic((t - cfg.windupEnd) / (cfg.sweepEnd - cfg.windupEnd)),
+      );
+    } else {
+      pose = lerpPose(
+        sweepPose,
+        idlePose,
+        easeInOutCubic((t - cfg.sweepEnd) / (1 - cfg.sweepEnd)),
+      );
+    }
+    expressions.angry =
+      clamp01(phaseCurve(t, { attack: 0.26, hold: 0.36, release: 0.38 })) * cfg.expressionWeight;
+    return { pose, expressions };
+  }
+
+  if (actionName === 'shoot') {
+    const drawPose = clonePose(idlePose);
+    drawPose.hipsPos.y = -0.03;
+    drawPose.hipsPos.z = 0.12;
+    drawPose.bones.spine.y = -0.22;
+    drawPose.bones.chest.y = -0.46;
+    drawPose.bones.head.y = 0.42;
+    // Left arm raises bow straight forward
+    drawPose.bones.leftUpperArm.x = 0;
+    drawPose.bones.leftUpperArm.y = -1.35;
+    drawPose.bones.leftUpperArm.z = -0.06;
+    drawPose.bones.leftLowerArm.y = -0.08;
+    drawPose.bones.leftLowerArm.z = 0;
+    // Right arm bends back to pull bowstring toward cheek
+    drawPose.bones.rightUpperArm.x = -0.05;
+    drawPose.bones.rightUpperArm.y = -0.32;
+    drawPose.bones.rightUpperArm.z = 0.12;
+    drawPose.bones.rightLowerArm.y = 1.65;
+    drawPose.bones.rightLowerArm.z = 0.06;
+
+    const releasePose = clonePose(drawPose);
+    releasePose.hipsPos.z = 0.04;
+    releasePose.bones.leftUpperArm.x = -0.08; // subtle bow recoil
+    releasePose.bones.rightUpperArm.y = -0.58;
+    releasePose.bones.rightLowerArm.y = 0.88; // fingers release string
+
+    let pose;
+    if (t <= 0 || t >= 1) {
+      pose = clonePose(idlePose);
+    } else if (t < cfg.drawEnd) {
+      pose = lerpPose(idlePose, drawPose, easeOutCubic(t / cfg.drawEnd));
+    } else if (t < cfg.releaseEnd) {
+      pose = lerpPose(
+        drawPose,
+        releasePose,
+        easeOutCubic((t - cfg.drawEnd) / (cfg.releaseEnd - cfg.drawEnd)),
+      );
+    } else {
+      pose = lerpPose(
+        releasePose,
+        idlePose,
+        easeInOutCubic((t - cfg.releaseEnd) / (1 - cfg.releaseEnd)),
+      );
+    }
+    expressions.angry =
+      clamp01(phaseCurve(t, { attack: 0.3, hold: 0.35, release: 0.35 })) * cfg.expressionWeight;
+    return { pose, expressions };
+  }
+
+  if (actionName === 'castBook') {
+    const channelPose = clonePose(idlePose);
+    channelPose.hipsPos.y = -0.02;
+    channelPose.hipsPos.z = 0.16;
+    channelPose.bones.spine.x = 0.1;
+    channelPose.bones.chest.y = -0.18;
+    channelPose.bones.head.y = 0.12;
+    // Right hand lifts out toward the floating grimoire beside right hip
+    channelPose.bones.rightUpperArm.x = -0.16;
+    channelPose.bones.rightUpperArm.y = 0.62;
+    channelPose.bones.rightUpperArm.z = 0.42;
+    channelPose.bones.rightLowerArm.y = 0.38;
+    channelPose.bones.rightLowerArm.z = 0;
+    channelPose.bones.leftUpperArm.y = -0.35;
+    channelPose.bones.leftUpperArm.z = -0.82;
+    channelPose.bones.leftLowerArm.y = -0.5;
+
+    const launchPose = clonePose(idlePose);
+    launchPose.hipsPos.y = -0.04;
+    launchPose.hipsPos.z = 0.52;
+    launchPose.bones.spine.x = 0.18;
+    launchPose.bones.chest.x = 0.15;
+    launchPose.bones.chest.y = 0.24;
+    launchPose.bones.head.x = -0.12;
+    launchPose.bones.rightUpperArm.x = -0.1;
+    launchPose.bones.rightUpperArm.y = 1.28;
+    launchPose.bones.rightUpperArm.z = 0.08;
+    launchPose.bones.rightLowerArm.y = 0.12;
+    launchPose.bones.rightLowerArm.z = 0;
+    launchPose.bones.leftUpperArm.y = 0.2;
+    launchPose.bones.leftUpperArm.z = -1.0;
+    launchPose.bones.leftLowerArm.y = -0.45;
+
+    let pose;
+    if (t <= 0 || t >= 1) {
+      pose = clonePose(idlePose);
+    } else if (t < cfg.channelEnd) {
+      pose = lerpPose(idlePose, channelPose, easeOutCubic(t / cfg.channelEnd));
+    } else if (t < cfg.launchEnd) {
+      pose = lerpPose(
+        channelPose,
+        launchPose,
+        easeOutCubic((t - cfg.channelEnd) / (cfg.launchEnd - cfg.channelEnd)),
+      );
+    } else {
+      pose = lerpPose(
+        launchPose,
+        idlePose,
+        easeInOutCubic((t - cfg.launchEnd) / (1 - cfg.launchEnd)),
+      );
+    }
+    expressions.angry =
+      clamp01(phaseCurve(t, { attack: 0.28, hold: 0.36, release: 0.36 })) * cfg.expressionWeight;
+    return { pose, expressions };
+  }
   const weight = phaseCurve(t, {
     attack: cfg.attack,
     hold: cfg.hold,
@@ -633,7 +866,14 @@ export function createHeroAnimator(vrm, options = {}) {
       return Promise.resolve({ name: 'idle', interrupted: false });
     }
 
-    const duration = POSE[name].durationSec;
+    const baseDuration = POSE[name].durationSec;
+    const isAttackAction = name === 'cast' || CLASS_ATTACK_SET.has(name);
+    const duration =
+      Number.isFinite(playOptions?.durationSec) && playOptions.durationSec > 0
+        ? playOptions.durationSec
+        : playOptions?.reducedMotion && isAttackAction
+          ? REDUCED_MOTION_ATTACK_SEC
+          : baseDuration;
     const normalizedOptions = name === 'dodge'
       ? { dir: playOptions && playOptions.dir < 0 ? -1 : 1 }
       : {};

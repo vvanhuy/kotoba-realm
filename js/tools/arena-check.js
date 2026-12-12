@@ -6,6 +6,7 @@ import { openBattle } from '../battle/battle-ui.js';
 import { getLang, normalizeLang, setLang, t } from '../core/i18n.js';
 import { preloadHeroVrm, preloadMonsterGlb } from '../three-d/arena.js';
 import { analyzeLayoutOcclusion, evaluateArenaCheck } from '../three-d/arena-math.js';
+import { selectAttackAnimationForJob } from '../three-d/hero-animator.js';
 
 const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
 const VALID_LANGS = ['zh-TW', 'vi'];
@@ -119,6 +120,28 @@ async function runEmbedMode({ monster, mode, lang, weapon, closeup }) {
       return arena.setHandCloseup(active);
     }
     return false;
+  };
+
+  window.__playAttackDemo = async ({ crit = false, reducedMotion = false } = {}) => {
+    const arena = window.__kr?.battle?.getArena?.();
+    if (!arena) return false;
+    const spec = selectAttackAnimationForJob(job, { reducedMotion });
+    const animP = arena.animator.play(spec.actionName, {
+      reducedMotion,
+      durationSec: spec.durationSec,
+    });
+    if (spec.fxType === 'slashTrail') {
+      await new Promise((r) => setTimeout(r, reducedMotion ? 30 : 90));
+      await arena.spawnSwordSlashTrail({ crit, reducedMotion });
+    } else if (spec.fxType === 'letterOrb') {
+      await arena.spawnBookLettersGather({ word: 'MAGIC', crit, reducedMotion });
+      await arena.launchProjectile({ crit, reducedMotion });
+    } else {
+      await new Promise((r) => setTimeout(r, spec.launchDelayMs));
+      await arena.launchArrow({ crit, reducedMotion });
+    }
+    await Promise.all([animP, arena.monsterAnim('hit')]);
+    return spec;
   };
 
   if (closeup) {
@@ -278,6 +301,9 @@ function renderHostMode(cfg) {
   }
 
   const rightGroup = el('div', 'ac-toolbar-group');
+  const attackDemoBtn = el('button', 'ac-btn', t('arenaCheck.demoAttack'));
+  attackDemoBtn.type = 'button';
+  attackDemoBtn.id = 'ac-demo-attack-btn';
   const closeupBtn = el(
     'button',
     `ac-btn${handCloseup ? ' is-active' : ''}`,
@@ -295,7 +321,7 @@ function renderHostMode(cfg) {
   refreshBtn.type = 'button';
   const exportBtn = el('button', 'ac-btn is-primary', t('arenaCheck.exportBtn'));
   exportBtn.type = 'button';
-  rightGroup.append(closeupBtn, toggleBtn, refreshBtn, exportBtn);
+  rightGroup.append(attackDemoBtn, closeupBtn, toggleBtn, refreshBtn, exportBtn);
 
   toolbar.append(leftGroup, rightGroup);
   root.appendChild(toolbar);
@@ -469,6 +495,14 @@ function renderHostMode(cfg) {
       return false;
     }
   }
+
+  attackDemoBtn.addEventListener('click', () => {
+    try {
+      iframe.contentWindow?.__playAttackDemo?.({ crit: false });
+    } catch {
+      // Ignore if iframe not yet ready
+    }
+  });
 
   closeupBtn.addEventListener('click', () => {
     handCloseup = !handCloseup;

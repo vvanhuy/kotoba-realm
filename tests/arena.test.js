@@ -29,6 +29,8 @@ import {
   sampleMonsterIdle,
   sampleMonsterAnim,
   sampleProjectileArc,
+  sampleStraightArrow,
+  sampleConvergingLetter,
   createMonsterAnimController,
   createPerfMeter,
   createRenderPauseState,
@@ -881,4 +883,30 @@ test('sampleFloatingBookOffset animates gently and freezes under prefers-reduced
     );
     assert.ok(dist >= 0.5 && dist <= 1.35, `Expected closeup distance 0.5-1.35m for ${weaponId}, got ${dist}`);
   }
+});
+
+test('sampleStraightArrow flies straight to monster and sampleConvergingLetter gathers letters into spell orb', () => {
+  const start = { x: -1.0, y: 1.2, z: 0.2 };
+  const end = { x: 0.8, y: 0.9, z: -2.2 };
+
+  const a0 = sampleStraightArrow(start, end, 0);
+  const aMid = sampleStraightArrow(start, end, 0.5);
+  const a1 = sampleStraightArrow(start, end, 1);
+  assert.deepEqual(a0, start);
+  assert.deepEqual(a1, end);
+  // Straight trajectory: midpoint Y stays strictly linear (no tall 0.42m spell-orb arc)
+  assert.ok(Math.abs(aMid.x - (start.x + end.x) / 2) < 1e-6);
+  assert.ok(Math.abs(aMid.y - (start.y + end.y) / 2) < 0.04);
+  assert.ok(Math.abs(aMid.z - (start.z + end.z) / 2) < 1e-6);
+
+  // Converging letters start spread out around book and converge to orb center at t=1
+  const lStart = sampleConvergingLetter(0, 6, 0.05);
+  const lMid = sampleConvergingLetter(0, 6, 0.5);
+  const lEnd = sampleConvergingLetter(0, 6, 1);
+  const rStart = Math.hypot(lStart.x, lStart.y, lStart.z);
+  const rMid = Math.hypot(lMid.x, lMid.y, lMid.z);
+  const rEnd = Math.hypot(lEnd.x, lEnd.y, lEnd.z);
+  assert.ok(rStart > 0.18, `Expected spread-out letters near t=0, got r=${rStart}`);
+  assert.ok(rMid < rStart && rEnd < 0.02, `Expected letters to converge into orb: ${rStart} -> ${rMid} -> ${rEnd}`);
+  assert.ok(lMid.opacity > 0.5);
 });

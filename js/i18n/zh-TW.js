@@ -389,6 +389,7 @@ export const ZH_TW = {
   'arenaCheck.weaponBook': '📖 魔導書',
   'arenaCheck.weaponBow': '🏹 弓',
   'arenaCheck.handCloseup': '🔍 手部特寫',
+  'arenaCheck.demoAttack': '⚔️ 試播攻擊',
 
   // Runes Screen
   'runes.title': '言靈符文',
