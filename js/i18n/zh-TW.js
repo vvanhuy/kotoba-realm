@@ -402,4 +402,22 @@ export const ZH_TW = {
   'bestiary.seenLabel': '遇見次數：{count}',
   'bestiary.bossBadge': 'BOSS',
   'bestiary.hpLabel': 'HP {hp}',
+
+  // Battle Onboarding Tutorial (~60s)
+  'tutorial.promptTitle': '60 秒戰鬥教學',
+  'tutorial.promptBody': '偵測到你已有冒險經驗！要快速瀏覽新版「符文與弱點」戰鬥教學嗎？',
+  'tutorial.promptYes': '觀看教學（約 60 秒）',
+  'tutorial.promptNo': '不用，直接開戰',
+  'tutorial.stepCounter': '教學 {step} / {total}',
+  'tutorial.skipBtn': '跳過教學',
+  'tutorial.nextBtn': '下一步',
+  'tutorial.finishBtn': '開始戰鬥！',
+  'tutorial.step.skill.title': '1. 選擇技能出招',
+  'tutorial.step.skill.body': '每回合先選技能：火球（選詞義）、拼字斬（拼字 ×2 傷害）、聆聽（聽音選義）、重組（排例句）。可用鍵盤 1–4 或直接點擊！',
+  'tutorial.step.answer.title': '2. 答題發動暴擊與弱點',
+  'tutorial.step.answer.body': '前 40% 時間內答對觸發「暴擊 ×2」！留意魔物血條下的「主題弱點」，命中該主題單字再享 ×1.5 傷害！',
+  'tutorial.step.dodge.title': '3. 答錯也能靠閃避保命',
+  'tutorial.step.dodge.body': '萬一答錯別緊張：3 秒內快速判斷詞義「是／否」，成功閃避就能 0 傷害躲過魔物反擊！',
+  'tutorial.step.rune.title': '4. 把單字裝備成力量符文',
+  'tutorial.step.rune.body': '學過的單字會自動解鎖為「符文」（等級＝熟練度盒 1–5）。回村點右上角 🔮 符文，最多裝備 4 枚，命中該單字再增傷 +5%/級！',
 };

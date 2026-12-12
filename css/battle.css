@@ -3221,3 +3221,73 @@ html[data-lang="vi"] .battle-option-btn .option-text {
     font-size: 0.88rem;
   }
 }
+
+/* 60-second Battle Onboarding Tutorial Overlay */
+.battle-tutorial-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 10, 20, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px;
+}
+
+.battle-tutorial-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tutorial-kicker {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+
+.tutorial-title {
+  margin: 0;
+  font-size: 1.2rem;
+  color: #f4e2b8;
+}
+
+.tutorial-body {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.tutorial-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tutorial-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.tutorial-dot.is-active {
+  width: 22px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tutorial-actions > button {
+  flex: 1 1 130px;
+}

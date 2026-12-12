@@ -94,9 +94,10 @@ async function runEmbedMode({ monster, mode, lang }) {
     monster === 'boss1' || monster === 'slime' ? preloadMonsterGlb(monster) : Promise.resolve(null),
   ]);
 
-  openBattle(monster, { ...DEMO_PROFILE, lang: getLang() }, {
+  openBattle(monster, { ...DEMO_PROFILE, tutorialSeen: true, lang: getLang() }, {
     container: overlayRoot,
     heroVrm: vrm,
+    skipTutorial: true,
     onEnd() {},
   });
 

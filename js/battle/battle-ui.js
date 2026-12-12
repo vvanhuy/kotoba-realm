@@ -26,6 +26,7 @@ import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
 import { TOPIC_META, runeDamageMultiplier } from './runes.js';
 import { pickAdaptiveCard } from './srs.js';
+import { createTutorialState, markTutorialSeen, resolveTutorialMode } from './tutorial.js';
 import {
   CLITE_TELEGRAPH_MS,
   createCliteDodge,
@@ -275,6 +276,7 @@ export function openBattle(monsterId, profile, options = {}) {
     rng = Math.random,
     customPool = null,
     dueOnly = false,
+    skipTutorial = false,
   } = options;
 
   const monster = getMonster(monsterId);
@@ -329,6 +331,8 @@ export function openBattle(monsterId, profile, options = {}) {
   let selectedSkillIndex = 0;
   let activeSkill = battleSkills[0];
   let isResolved = false;
+  let isTutorialOpen = false;
+  let tutorialState = createTutorialState(resolveTutorialMode(workingProfile, { skipTutorial }));
   let debugForceNextCrit = false;
   let confirmRetreat = false;
   let retreatArmedAt = 0;
@@ -453,6 +457,13 @@ export function openBattle(monsterId, profile, options = {}) {
 
   function handleKeyDown(e) {
     if (closed || resultShown) return;
+    if (isTutorialOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dismissTutorial();
+      }
+      return;
+    }
     if (e.isComposing || e.keyCode === 229) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
@@ -2802,7 +2813,12 @@ export function openBattle(monsterId, profile, options = {}) {
     commandBox.appendChild(toolbar);
 
     shell.appendChild(commandBox);
+
+    const tutorialHost = el('div', 'battle-tutorial-backdrop');
+    tutorialHost.id = 'kr-battle-tutorial';
+    tutorialHost.hidden = true;
     overlay.appendChild(shell);
+    overlay.appendChild(tutorialHost);
     container.appendChild(overlay);
 
     // Bind toolbar controls once
@@ -3592,6 +3608,107 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
+  function dismissTutorial() {
+    tutorialState.skip();
+    isTutorialOpen = false;
+    workingProfile = markTutorialSeen(workingProfile);
+    saveProfile(workingProfile);
+    const host = container.querySelector('#kr-battle-tutorial');
+    if (host) {
+      host.textContent = '';
+      host.hidden = true;
+    }
+  }
+
+  function renderTutorialOverlay() {
+    const host = container.querySelector('#kr-battle-tutorial');
+    if (!host) return;
+    if (!tutorialState.active) {
+      isTutorialOpen = false;
+      workingProfile = markTutorialSeen(workingProfile);
+      saveProfile(workingProfile);
+      host.textContent = '';
+      host.hidden = true;
+      return;
+    }
+
+    isTutorialOpen = true;
+    host.hidden = false;
+    host.textContent = '';
+
+    const card = el('div', 'battle-tutorial-card kr-dq-panel');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+
+    if (tutorialState.prompting) {
+      card.appendChild(el('div', 'tutorial-kicker', '📘 ~60s'));
+      card.appendChild(el('h3', 'tutorial-title kr-dq-title', t('tutorial.promptTitle')));
+      card.appendChild(el('p', 'tutorial-body', t('tutorial.promptBody')));
+      const actions = el('div', 'tutorial-actions');
+      const noBtn = el('button', 'btn-ghost', t('tutorial.promptNo'));
+      noBtn.type = 'button';
+      noBtn.id = 'kr-tutorial-skip';
+      const yesBtn = el('button', 'btn-primary', t('tutorial.promptYes'));
+      yesBtn.type = 'button';
+      yesBtn.id = 'kr-tutorial-start';
+      noBtn.addEventListener('click', () => {
+        audio.sfx('click');
+        dismissTutorial();
+      });
+      yesBtn.addEventListener('click', () => {
+        audio.sfx('click');
+        tutorialState.start();
+        renderTutorialOverlay();
+      });
+      actions.append(noBtn, yesBtn);
+      card.appendChild(actions);
+      host.appendChild(card);
+      return;
+    }
+
+    const stepKey = tutorialState.currentStep();
+    const icons = { skill: '⚔️', answer: '⚡', dodge: '🛡️', rune: '🔮' };
+    const isLast = tutorialState.stepIndex + 1 >= tutorialState.totalSteps;
+
+    card.appendChild(
+      el(
+        'div',
+        'tutorial-kicker',
+        `${icons[stepKey] || '✨'} ${t('tutorial.stepCounter', { step: tutorialState.stepIndex + 1, total: tutorialState.totalSteps })}`,
+      ),
+    );
+    card.appendChild(el('h3', 'tutorial-title kr-dq-title', t(`tutorial.step.${stepKey}.title`)));
+    card.appendChild(el('p', 'tutorial-body', t(`tutorial.step.${stepKey}.body`)));
+
+    const dots = el('div', 'tutorial-dots');
+    for (let i = 0; i < tutorialState.totalSteps; i += 1) {
+      dots.appendChild(el('span', `tutorial-dot${i === tutorialState.stepIndex ? ' is-active' : ''}`));
+    }
+    card.appendChild(dots);
+
+    const actions = el('div', 'tutorial-actions');
+    const skipBtn = el('button', 'btn-ghost', t('tutorial.skipBtn'));
+    skipBtn.type = 'button';
+    skipBtn.id = 'kr-tutorial-skip';
+    const nextBtn = el('button', 'btn-primary', isLast ? t('tutorial.finishBtn') : t('tutorial.nextBtn'));
+    nextBtn.type = 'button';
+    nextBtn.id = 'kr-tutorial-next';
+
+    skipBtn.addEventListener('click', () => {
+      audio.sfx('click');
+      dismissTutorial();
+    });
+    nextBtn.addEventListener('click', () => {
+      audio.sfx('click');
+      tutorialState.next();
+      renderTutorialOverlay();
+    });
+
+    actions.append(skipBtn, nextBtn);
+    card.appendChild(actions);
+    host.appendChild(card);
+  }
+
   try {
     audio.bgm(monster.isBoss ? 'boss' : 'battle');
     mountBattleShell();
@@ -3615,6 +3732,9 @@ export function openBattle(monsterId, profile, options = {}) {
     }
     attachKeyListener();
     startNextTurn();
+    if (tutorialState.active) {
+      renderTutorialOverlay();
+    }
   } catch (err) {
     toast(err?.message || t('battle.questionError'));
     closeOverlay('error');

@@ -59,3 +59,14 @@
   - Mọi chuỗi mới đều đi qua `t()` và có đủ cả `zh-TW` và `vi`.
 - **Kết quả**: 120 / 120 PASS (+2 test mới ở `tests/bestiary.test.js`), 53 / 53 file `.js` qua `node --check`.
 
+
+### TASK 4 — Hướng dẫn người mới ~60 giây trong trận
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/tutorial.test.js`: kiểm `resolveTutorialMode` (người mới `xp === 0, !tutorialSeen` → `'auto'`; người chơi cũ `xp > 0, !tutorialSeen` → `'prompt'`; đã xem `tutorialSeen === true` → `'none'`; `skipTutorial: true` → `'none'`), chuyển 4 bước (`skill → answer → dodge → rune`), bỏ qua bất kỳ lúc nào, và `markTutorialSeen` bất biến.
+  2. Tạo module thuần `js/battle/tutorial.js`.
+  3. Thêm đầy đủ key song ngữ `zh-TW` / `vi` cho 4 bước hướng dẫn và hộp thoại hỏi người chơi cũ.
+  4. Tích hợp overlay hướng dẫn vào `js/battle/battle-ui.js` (dùng `.kr-dq-panel`, lưu `tutorialSeen: true` vào profile), đặt `tutorialSeen: true` cho `DEMO_PROFILE` ở `js/tools/arena-check.js` để không che ảnh kiểm bố cục, và thêm lệnh `window.__kr.resetTutorial()`.
+- **Lựa chọn an toàn**:
+  - Đặt `tutorialSeen: true` + `skipTutorial: true` trong `arena-check.js` để đảm bảo `arena-check.html` luôn đo bố cục trận sạch sẽ ở cả `zh-TW` và `vi`.
+- **Kết quả**: 122 / 122 PASS (+2 test mới ở `tests/tutorial.test.js`), 55 / 55 file `.js` qua `node --check`.
+

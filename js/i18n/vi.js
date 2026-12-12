@@ -403,4 +403,22 @@ export const VI = {
   'bestiary.seenLabel': 'Số lần gặp: {count}',
   'bestiary.bossBadge': 'BOSS',
   'bestiary.hpLabel': 'HP {hp}',
+
+  // Battle Onboarding Tutorial (~60s)
+  'tutorial.promptTitle': 'Hướng dẫn nhanh 60 giây',
+  'tutorial.promptBody': 'Bạn đã có kinh nghiệm chiến đấu trước đó! Bạn có muốn xem nhanh hướng dẫn hệ thống Rune & Điểm yếu mới không?',
+  'tutorial.promptYes': 'Xem hướng dẫn (~60s)',
+  'tutorial.promptNo': 'Bỏ qua, vào trận ngay',
+  'tutorial.stepCounter': 'Bước {step} / {total}',
+  'tutorial.skipBtn': 'Bỏ qua',
+  'tutorial.nextBtn': 'Tiếp theo',
+  'tutorial.finishBtn': 'Bắt đầu chiến đấu!',
+  'tutorial.step.skill.title': '1. Chọn kỹ năng ra đòn',
+  'tutorial.step.skill.body': 'Mỗi lượt chọn 1 kỹ năng: Cầu Lửa (chọn nghĩa), Chém Chính Tả (gõ từ ×2 sát thương), Lắng Nghe (nghe chọn nghĩa), Sắp Xếp Câu (ghép câu). Bấm phím 1–4 hoặc chạm trực tiếp!',
+  'tutorial.step.answer.title': '2. Trả lời nhanh để Chí Mạng & đánh Điểm yếu',
+  'tutorial.step.answer.body': 'Trả lời đúng trong 40% thời gian đầu sẽ kích hoạt “Chí Mạng ×2”! Nhìn nhãn Điểm yếu dưới HP quái — từ đúng chủ đề sẽ gây ×1.5 sát thương!',
+  'tutorial.step.dodge.title': '3. Trả lời sai vẫn có thể né đòn',
+  'tutorial.step.dodge.body': 'Lỡ trả lời sai cũng đừng lo: trong 3 giây hãy chọn Đúng/Sai nhanh — né thành công sẽ nhận 0 sát thương từ đòn phản công!',
+  'tutorial.step.rune.title': '4. Trang bị từ đã học thành Rune sức mạnh',
+  'tutorial.step.rune.body': 'Mỗi từ bạn đã học sẽ mở khóa thành 1 Rune (cấp = hộp Leitner 1–5). Về làng bấm 🔮 Rune để trang bị tối đa 4 ô, tăng +5% sát thương/cấp khi gặp đúng từ đó!',
 };

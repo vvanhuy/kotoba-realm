@@ -728,6 +728,16 @@ function setupDebugHook() {
       return resolved;
     },
     getLang,
+    resetTutorial() {
+      const active = currentProfile || getActive();
+      if (!active) return null;
+      const next = { ...active, tutorialSeen: false };
+      saveProfile(next);
+      if (currentProfile && currentProfile.id === next.id) {
+        currentProfile = next;
+      }
+      return next;
+    },
   };
 }
 
