@@ -501,3 +501,76 @@ test('Task 6 resolveJobId normalizes swordsman/mage/archer IDs and zh labels', (
   assert.equal(resolveJobId('unknown'), 'swordsman');
   assert.equal(resolveJobId(null), 'swordsman');
 });
+
+test('Monster framing at 1280x800 keeps full body of slime, golem, and boss clear of all HUD panels', () => {
+  // Pure pinhole perspective projection matching Three.js PerspectiveCamera.lookAt
+  const W = 1264;
+  const H = 784;
+  const cam = computeArenaCamera(ARENA_CONFIG);
+
+  const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const cross = (a, b) => ({
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  });
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+
+  const forward = norm(sub(cam.target, cam.position));
+  const right = norm(cross(forward, { x: 0, y: 1, z: 0 }));
+  const up = cross(right, forward);
+  const f = 1 / Math.tan(((cam.fov * Math.PI) / 180) / 2);
+  const aspect = W / H;
+
+  const projectPoint = (pt) => {
+    const rel = sub(pt, cam.position);
+    const vx = dot(rel, right);
+    const vy = dot(rel, up);
+    const vz = dot(rel, forward);
+    const ndcX = (vx * (f / aspect)) / vz;
+    const ndcY = (vy * f) / vz;
+    return { x: (ndcX * 0.5 + 0.5) * W, y: (-ndcY * 0.5 + 0.5) * H };
+  };
+
+  const projectBox = (cx, cy0, cz, w, h, d) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const dx of [-w / 2, w / 2]) {
+      for (const dy of [0, h]) {
+        for (const dz of [-d / 2, d / 2]) {
+          const p = projectPoint({ x: cx + dx, y: cy0 + dy, z: cz + dz });
+          minX = Math.min(minX, p.x);
+          maxX = Math.max(maxX, p.x);
+          minY = Math.min(minY, p.y);
+          maxY = Math.max(maxY, p.y);
+        }
+      }
+    }
+    return { minX, maxX, minY, maxY };
+  };
+
+  const enemyHud = { x0: 1008, x1: 1248, y0: 12, y1: 92 };
+  const playerHud = { x0: 948, x1: 1248, y0: 660, y1: 768 };
+  const cmdBox = { x0: 16, x1: 536, y0: 520, y1: 768 };
+  const overlaps = (b, r) => b.minX < r.x1 && b.maxX > r.x0 && b.minY < r.y1 && b.maxY > r.y0;
+
+  const monsters = [
+    { name: 'slime', w: 1.32, h: 1.12, d: 1.29 },
+    { name: 'golem', w: 1.65, h: 1.8, d: 0.7 },
+    { name: 'boss1', w: 2.73, h: 2.23, d: 1.55 },
+  ];
+
+  for (const m of monsters) {
+    const b = projectBox(ARENA_CONFIG.monster.x, ARENA_CONFIG.monster.y, ARENA_CONFIG.monster.z, m.w, m.h, m.d);
+    assert.ok(b.minX >= 0 && b.maxX <= W && b.minY >= 0 && b.maxY <= H, `${m.name} clipped out of viewport`);
+    assert.equal(overlaps(b, enemyHud), false, `${m.name} overlaps enemy HUD`);
+    assert.equal(overlaps(b, playerHud), false, `${m.name} overlaps bottom-right hero HUD`);
+    assert.equal(overlaps(b, cmdBox), false, `${m.name} overlaps bottom-left command box`);
+  }
+});

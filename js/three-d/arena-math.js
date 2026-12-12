@@ -27,11 +27,13 @@ export const ARENA_CONFIG = {
     approxHeight: 1.86,
   },
   monster: {
-    x: 1.5,
+    // Positioned further back & slightly left so full slime/golem/boss body sits between hero and enemy HUD,
+    // staying completely clear of the bottom-right hero HUD and top-right enemy HUD at 1280x800.
+    x: 0.8,
     y: 0,
-    z: -0.25,
-    // Village slime faces +Z; -90 deg faces hero (-X), +38 deg turns toward camera (+Z).
-    facingY: (-90 + 38) * DEG2RAD,
+    z: -2.2,
+    // Monster forward is +Z; -46 deg faces hero (-X, +Z) while staying angled toward camera (+Z).
+    facingY: (-90 + 44) * DEG2RAD,
     // Village slime raw height is ~1.42m; 0.72 yields ~1.02m (~0.6x hero visual height).
     slimeRawHeight: 1.42,
     slimeScale: 0.72,
