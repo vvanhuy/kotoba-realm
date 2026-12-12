@@ -3746,6 +3746,7 @@ export function openBattle(monsterId, profile, options = {}) {
   }
 
   try {
+    audio.setZone(getZoneForMonster(monster.id).id);
     audio.bgm(monster.isBoss ? 'boss' : 'battle');
     mountBattleShell();
     if (heroVrm) {

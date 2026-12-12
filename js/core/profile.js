@@ -1,12 +1,13 @@
 // Local profile management, character options, and validated JSON save export/import.
 
+import { normalizeAudioSettings } from './audio-synth.js';
 import { backfillBestiaryFromHistory } from './bestiary.js';
 import { LIMITS, STORAGE_PREFIX } from './config.js';
 import { isValidUserCard } from './data.js';
 import { DEFAULT_LANG, getLang, normalizeLang, t } from './i18n.js';
 import { load, profileKey, save } from './storage.js';
 
-export const PROFILE_SCHEMA_VERSION = 3;
+export const PROFILE_SCHEMA_VERSION = 4;
 
 export const TEXT = {
   get emptyName() { return t('profile.emptyName'); },
@@ -200,6 +201,7 @@ export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG, attempt
         : 'village',
     dailyDungeon: normalizeDailyDungeon(rawProfile.dailyDungeon),
     guildRegistered: Boolean(rawProfile.guildRegistered),
+    audio: normalizeAudioSettings(rawProfile.audio),
   };
 }
 

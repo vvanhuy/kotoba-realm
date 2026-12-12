@@ -88,7 +88,7 @@ export function openRunes(profile, options = {}) {
     if (next.length !== workingProfile.equippedRunes.length) {
       workingProfile = { ...workingProfile, equippedRunes: next };
       persistProfile();
-      audio.sfx('click');
+      audio.sfx('runeEquip');
       toast(t('runes.equippedToast', { word: card?.word || cardId }));
       render();
     }

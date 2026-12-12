@@ -274,6 +274,7 @@ function openMapFlow() {
     onSelectZone(zoneId, updated) {
       currentProfile = updated;
       setWorldZoneTheme(getZoneById(zoneId));
+      audio.setZone(zoneId);
       renderHud();
     },
     onStartBattle(monsterId, updated) {
@@ -455,6 +456,7 @@ function openQuickSettings() {
 
   const bgmPct = Math.round(audio.getVolume('bgm') * 100);
   const sfxPct = Math.round(audio.getVolume('sfx') * 100);
+  const muted = audio.isMuted();
   const curLang = getLang();
 
   overlayRoot.hidden = false;
@@ -466,7 +468,7 @@ function openQuickSettings() {
         <div class="quick-slider-row">
           <label class="quick-slider-label" for="kr-bgm-vol">
             <span>${esc(t('settings.bgmVolume'))}</span>
-            <span id="kr-bgm-val">${bgmPct}%</span>
+            <span id="kr-bgm-val">${muted ? '0%' : `${bgmPct}%`}</span>
           </label>
           <input id="kr-bgm-vol" class="quick-slider" type="range" min="0" max="100" value="${bgmPct}" />
         </div>
@@ -474,9 +476,16 @@ function openQuickSettings() {
         <div class="quick-slider-row">
           <label class="quick-slider-label" for="kr-sfx-vol">
             <span>${esc(t('settings.sfxVolume'))}</span>
-            <span id="kr-sfx-val">${sfxPct}%</span>
+            <span id="kr-sfx-val">${muted ? '0%' : `${sfxPct}%`}</span>
           </label>
           <input id="kr-sfx-vol" class="quick-slider" type="range" min="0" max="100" value="${sfxPct}" />
+        </div>
+
+        <div class="quick-slider-row">
+          <button type="button" class="btn-secondary ${muted ? 'is-active' : ''}" id="kr-mute-all-btn" aria-pressed="${muted ? 'true' : 'false'}">
+            ${esc(muted ? t('settings.unmuteAll') : t('settings.muteAll'))}
+          </button>
+          <span class="muted" id="kr-mute-hint" style="font-size:0.8rem;"${muted ? '' : ' hidden'}>${esc(t('settings.mutedHint'))}</span>
         </div>
 
         <div class="quick-slider-row">
@@ -524,23 +533,54 @@ function openQuickSettings() {
     });
   });
 
+  const persistAudioToProfile = () => {
+    if (!currentProfile) return;
+    currentProfile = { ...currentProfile, audio: audio.getSettings() };
+    saveProfile(currentProfile);
+  };
+
   const bgmInput = overlayRoot.querySelector('#kr-bgm-vol');
   const bgmVal = overlayRoot.querySelector('#kr-bgm-val');
-  bgmInput?.addEventListener('input', () => {
-    const val = Number(bgmInput.value) || 0;
-    if (bgmVal) bgmVal.textContent = `${val}%`;
-    audio.setVolume('bgm', val / 100);
-  });
-
   const sfxInput = overlayRoot.querySelector('#kr-sfx-vol');
   const sfxVal = overlayRoot.querySelector('#kr-sfx-val');
+  const muteBtn = overlayRoot.querySelector('#kr-mute-all-btn');
+  const muteHint = overlayRoot.querySelector('#kr-mute-hint');
+
+  const syncAudioControlsUi = () => {
+    const isMutedNow = audio.isMuted();
+    if (bgmVal) bgmVal.textContent = isMutedNow ? '0%' : `${Math.round(audio.getVolume('bgm') * 100)}%`;
+    if (sfxVal) sfxVal.textContent = isMutedNow ? '0%' : `${Math.round(audio.getVolume('sfx') * 100)}%`;
+    if (muteBtn) {
+      muteBtn.textContent = isMutedNow ? t('settings.unmuteAll') : t('settings.muteAll');
+      muteBtn.setAttribute('aria-pressed', isMutedNow ? 'true' : 'false');
+      muteBtn.classList.toggle('is-active', isMutedNow);
+    }
+    if (muteHint) muteHint.hidden = !isMutedNow;
+  };
+
+  bgmInput?.addEventListener('input', () => {
+    const val = Number(bgmInput.value) || 0;
+    audio.setVolume('bgm', val / 100);
+    persistAudioToProfile();
+    syncAudioControlsUi();
+  });
+
   sfxInput?.addEventListener('input', () => {
     const val = Number(sfxInput.value) || 0;
-    if (sfxVal) sfxVal.textContent = `${val}%`;
     audio.setVolume('sfx', val / 100);
+    persistAudioToProfile();
+    syncAudioControlsUi();
   });
   sfxInput?.addEventListener('change', () => {
     audio.sfx('click');
+  });
+
+  muteBtn?.addEventListener('click', () => {
+    const nextMuted = !audio.isMuted();
+    audio.setMuted(nextMuted);
+    persistAudioToProfile();
+    syncAudioControlsUi();
+    if (!nextMuted) audio.sfx('click');
   });
 
   overlayRoot.querySelector('#kr-quick-analytics')?.addEventListener('click', () => {
@@ -1054,6 +1094,8 @@ function enterWorld(profile) {
     resumeWorld();
   }
   setWorldZoneTheme(getZoneById(currentProfile.currentZone || 'village'));
+  audio.applyProfileSettings(currentProfile.audio);
+  audio.setZone(currentProfile.currentZone || 'village');
 
   // Preload & warm-compile hero VRM and battle monster GLBs with real progress overlay (non-blocking on error)
   if (!areBattleModelsSettled()) {
@@ -1321,6 +1363,17 @@ function setupDebugHook() {
     showLoadingDemo() {
       showLoadingDemo();
       return true;
+    },
+    testSfx(name = 'runeEquip') {
+      audio.unlock();
+      audio.sfx(name);
+      return name;
+    },
+    playZoneBgm(zoneId = 'village', mode = 'village') {
+      audio.unlock();
+      audio.setZone(zoneId);
+      audio.bgm(mode);
+      return { zoneId, mode };
     },
   };
 }

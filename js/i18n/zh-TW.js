@@ -513,4 +513,9 @@ export const ZH_TW = {
   'loading.fallback2d': '部分模型略過，將自動使用 2D 舞台繼續遊玩',
   'loading.assetHero': '載入主角 3D 模型（hero.vrm）',
   'loading.assetMonsters': '載入魔物 3D 模型',
+
+  // Audio Mute Toggle
+  'settings.muteAll': '🔇 全部靜音',
+  'settings.unmuteAll': '🔊 取消靜音',
+  'settings.mutedHint': '目前為靜音狀態',
 };

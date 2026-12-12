@@ -514,4 +514,9 @@ export const VI = {
   'loading.fallback2d': 'Một số mô hình bị bỏ qua — tự động dùng chế độ 2D để chơi tiếp',
   'loading.assetHero': 'Đang tải nhân vật 3D (hero.vrm)',
   'loading.assetMonsters': 'Đang tải mô hình quái vật 3D',
+
+  // Audio Mute Toggle
+  'settings.muteAll': '🔇 Tắt hết âm thanh',
+  'settings.unmuteAll': '🔊 Bật lại âm thanh',
+  'settings.mutedHint': 'Đang tắt toàn bộ âm thanh',
 };

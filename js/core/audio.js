@@ -1,6 +1,13 @@
-// Two-channel audio manager (BGM / SFX) with user-gesture unlock, persisted volume,
-// silent missing-file handling, and Web Audio synth fallback for SFX.
+// Two-channel audio manager (BGM / SFX) with user-gesture unlock, per-profile settings,
+// mute toggle, zero-file WebAudio synthesized looping BGM (distinct key per zone), and synth SFX.
 
+import {
+  DEFAULT_AUDIO_SETTINGS,
+  SYNTH_SFX_PRESETS,
+  effectiveVolume,
+  normalizeAudioSettings,
+  resolveBgmTrack,
+} from './audio-synth.js';
 import { STORAGE_PREFIX } from './config.js';
 import { load, save } from './storage.js';
 
@@ -8,18 +15,17 @@ const SETTINGS_KEY = `${STORAGE_PREFIX}settings`;
 const AUDIO_BASE_URL = new URL('../../assets/audio/', import.meta.url);
 const MANIFEST_URL = new URL('./manifest.json', AUDIO_BASE_URL).href;
 
-const DEFAULT_VOLUMES = {
-  bgm: 0.4,
-  sfx: 0.7,
-};
-
 let unlocked = false;
 let manifestPromise = null;
 let manifestData = null;
 let audioCtx = null;
 
+let currentZoneId = 'village';
 let currentBgmName = null;
 let currentBgmEl = null;
+let synthBgmTimer = null;
+let synthBgmStep = 0;
+let synthBgmTrackId = null;
 
 function clampVolume(value) {
   const num = Number(value);
@@ -32,25 +38,28 @@ function loadSettings() {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
 }
 
-function readPersistedVolumes() {
+function readPersistedState() {
   const settings = loadSettings();
-  const bgm =
-    typeof settings.bgmVolume === 'number'
-      ? clampVolume(settings.bgmVolume)
-      : DEFAULT_VOLUMES.bgm;
-  const sfx =
-    typeof settings.sfxVolume === 'number'
-      ? clampVolume(settings.sfxVolume)
-      : DEFAULT_VOLUMES.sfx;
-  return { bgm, sfx };
+  return normalizeAudioSettings({
+    bgmVolume:
+      typeof settings.bgmVolume === 'number'
+        ? settings.bgmVolume
+        : DEFAULT_AUDIO_SETTINGS.bgmVolume,
+    sfxVolume:
+      typeof settings.sfxVolume === 'number'
+        ? settings.sfxVolume
+        : DEFAULT_AUDIO_SETTINGS.sfxVolume,
+    muted: Boolean(settings.muted),
+  });
 }
 
-const volumes = readPersistedVolumes();
+let audioState = readPersistedState();
 
-function persistVolumes() {
+function persistSettings() {
   const settings = loadSettings();
-  settings.bgmVolume = volumes.bgm;
-  settings.sfxVolume = volumes.sfx;
+  settings.bgmVolume = audioState.bgmVolume;
+  settings.sfxVolume = audioState.sfxVolume;
+  settings.muted = audioState.muted;
   save(SETTINGS_KEY, settings);
 }
 
@@ -136,57 +145,81 @@ function playSynthTone(notes, volume) {
   }
 }
 
-const SYNTH_PRESETS = {
-  click: [{ freq: 620, endFreq: 740, dur: 0.045, type: 'sine' }],
-  hit: [
-    { freq: 360, endFreq: 540, dur: 0.07, type: 'triangle' },
-    { freq: 540, endFreq: 680, dur: 0.08, type: 'triangle' },
-  ],
-  crit: [
-    { freq: 523.25, dur: 0.06, type: 'triangle' },
-    { freq: 659.25, dur: 0.06, type: 'triangle' },
-    { freq: 1046.5, dur: 0.14, type: 'sine' },
-  ],
-  weak: [
-    { freq: 587.33, dur: 0.06, type: 'square' },
-    { freq: 880, dur: 0.12, type: 'triangle' },
-  ],
-  counter: [
-    { freq: 220, endFreq: 110, dur: 0.14, type: 'sawtooth' },
-  ],
-  dodge: [
-    { freq: 520, endFreq: 860, dur: 0.08, type: 'sine' },
-    { freq: 780, endFreq: 1040, dur: 0.09, type: 'triangle' },
-  ],
-  heal: [
-    { freq: 440, dur: 0.08, type: 'sine' },
-    { freq: 554.37, dur: 0.08, type: 'sine' },
-    { freq: 659.25, dur: 0.14, type: 'sine' },
-  ],
-  hint: [
-    { freq: 493.88, dur: 0.06, type: 'sine' },
-    { freq: 739.99, dur: 0.1, type: 'sine' },
-  ],
-  levelup: [
-    { freq: 523.25, dur: 0.08, type: 'triangle' },
-    { freq: 659.25, dur: 0.08, type: 'triangle' },
-    { freq: 783.99, dur: 0.08, type: 'triangle' },
-    { freq: 1046.5, dur: 0.22, type: 'triangle' },
-  ],
-  win: [
-    { freq: 523.25, dur: 0.09, type: 'triangle' },
-    { freq: 659.25, dur: 0.09, type: 'triangle' },
-    { freq: 783.99, dur: 0.1, type: 'triangle' },
-    { freq: 1046.5, dur: 0.25, type: 'sine' },
-  ],
-  lose: [
-    { freq: 349.23, dur: 0.12, type: 'triangle' },
-    { freq: 311.13, dur: 0.12, type: 'triangle' },
-    { freq: 261.63, dur: 0.24, type: 'sine' },
-  ],
-};
+function playBgmStepNote(ctx, freq, wave, gainPeak, durSec) {
+  if (!ctx || !freq || freq <= 0 || gainPeak <= 0.0005) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const env = ctx.createGain();
+
+  osc.type = wave;
+  osc.frequency.setValueAtTime(freq, now);
+
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(wave === 'sawtooth' ? 920 : 1850, now);
+
+  env.gain.setValueAtTime(0.0005, now);
+  env.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.025, durSec * 0.25));
+  env.gain.exponentialRampToValueAtTime(0.0005, now + durSec);
+
+  osc.connect(filter);
+  filter.connect(env);
+  env.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + durSec + 0.02);
+}
+
+function stopSynthBgm() {
+  if (synthBgmTimer !== null) {
+    clearInterval(synthBgmTimer);
+    synthBgmTimer = null;
+  }
+  synthBgmTrackId = null;
+}
+
+function startSynthBgm(trackName) {
+  stopSynthBgm();
+  if (!unlocked || !trackName) return;
+  const vol = effectiveVolume(audioState, 'bgm');
+  if (vol <= 0) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const track = resolveBgmTrack(trackName, currentZoneId);
+  synthBgmTrackId = track.id;
+  synthBgmStep = 0;
+
+  const tick = () => {
+    const liveVol = effectiveVolume(audioState, 'bgm');
+    if (!unlocked || liveVol <= 0 || !currentBgmName) {
+      stopSynthBgm();
+      return;
+    }
+    const c = getAudioContext();
+    if (!c || c.state !== 'running') return;
+
+    const idx = synthBgmStep % track.melody.length;
+    const melFreq = track.melody[idx] || 0;
+    const bassFreq = track.bass[idx % track.bass.length] || 0;
+    const noteDur = Math.max(0.11, track.stepSec * 0.92);
+
+    // Soft, non-fatiguing background gain
+    const melGain = Math.min(0.085, liveVol * 0.085);
+    const bassGain = Math.min(0.055, liveVol * 0.055);
+    if (melFreq > 0) playBgmStepNote(c, melFreq, track.wave, melGain, noteDur);
+    if (bassFreq > 0) playBgmStepNote(c, bassFreq, track.bassWave, bassGain, noteDur * 1.15);
+
+    synthBgmStep = (synthBgmStep + 1) % track.melody.length;
+  };
+
+  tick();
+  synthBgmTimer = setInterval(tick, Math.max(120, Math.round(track.stepSec * 1000)));
+}
 
 function stopBgmElement() {
+  stopSynthBgm();
   if (!currentBgmEl) return;
   try {
     currentBgmEl.pause();
@@ -219,24 +252,28 @@ function playAudioFile(fileName, volume, { loop = false } = {}) {
 
 async function startBgmIfReady(name) {
   stopBgmElement();
-  if (!unlocked || !name || volumes.bgm <= 0) return;
+  const vol = effectiveVolume(audioState, 'bgm');
+  if (!unlocked || !name || vol <= 0) return;
 
   const manifest = await ensureManifest();
   // Abort if BGM changed while awaiting manifest.
   if (currentBgmName !== name) return;
 
   const fileName = manifest.bgm?.[name];
-  if (typeof fileName !== 'string' || !fileName.trim()) {
-    return;
+  if (typeof fileName === 'string' && fileName.trim()) {
+    currentBgmEl = playAudioFile(fileName.trim(), vol, { loop: true });
+    if (currentBgmEl) return;
   }
-  currentBgmEl = playAudioFile(fileName.trim(), volumes.bgm, { loop: true });
+
+  // Zero-file WebAudio oscillator BGM fallback (distinct key per zone)
+  startSynthBgm(name);
 }
 
 export function unlock() {
   unlocked = true;
   getAudioContext();
   ensureManifest().then(() => {
-    if (currentBgmName && !currentBgmEl) {
+    if (currentBgmName && !currentBgmEl && synthBgmTimer === null) {
       startBgmIfReady(currentBgmName);
     }
   });
@@ -248,16 +285,17 @@ export function isUnlocked() {
 }
 
 export function sfx(name) {
-  if (!unlocked || !name || volumes.sfx <= 0) return;
+  const vol = effectiveVolume(audioState, 'sfx');
+  if (!unlocked || !name || vol <= 0) return;
 
   const playFromManifest = (manifest) => {
     const fileName = manifest.sfx?.[name];
     if (typeof fileName === 'string' && fileName.trim()) {
-      const el = playAudioFile(fileName.trim(), volumes.sfx, { loop: false });
+      const el = playAudioFile(fileName.trim(), vol, { loop: false });
       if (el) return;
     }
-    const preset = SYNTH_PRESETS[name] || SYNTH_PRESETS.click;
-    playSynthTone(preset, volumes.sfx);
+    const preset = SYNTH_SFX_PRESETS[name] || SYNTH_SFX_PRESETS.click;
+    playSynthTone(preset, vol);
   };
 
   if (manifestData) {
@@ -273,7 +311,8 @@ export function bgm(name) {
     stopBgmElement();
     return;
   }
-  if (currentBgmName === name && currentBgmEl) {
+  const desiredTrack = resolveBgmTrack(name, currentZoneId).id;
+  if (currentBgmName === name && (currentBgmEl || synthBgmTrackId === desiredTrack)) {
     return;
   }
   currentBgmName = name;
@@ -282,27 +321,71 @@ export function bgm(name) {
   }
 }
 
+export function setZone(zoneId) {
+  const next = ['village', 'market', 'library'].includes(String(zoneId || '').trim().toLowerCase())
+    ? String(zoneId).trim().toLowerCase()
+    : 'village';
+  if (next === currentZoneId) return;
+  currentZoneId = next;
+  if (unlocked && currentBgmName && !currentBgmEl) {
+    startBgmIfReady(currentBgmName);
+  }
+}
+
+function syncBgmOutput() {
+  const vol = effectiveVolume(audioState, 'bgm');
+  if (vol <= 0) {
+    stopBgmElement();
+  } else if (currentBgmEl) {
+    currentBgmEl.volume = vol;
+  } else if (unlocked && currentBgmName && synthBgmTimer === null) {
+    startBgmIfReady(currentBgmName);
+  }
+}
+
 export function setVolume(channel, value) {
   if (channel !== 'bgm' && channel !== 'sfx') return;
   const clamped = clampVolume(value);
-  volumes[channel] = clamped;
-  persistVolumes();
-
   if (channel === 'bgm') {
-    if (clamped <= 0) {
-      stopBgmElement();
-    } else if (currentBgmEl) {
-      currentBgmEl.volume = clamped;
-    } else if (unlocked && currentBgmName) {
-      startBgmIfReady(currentBgmName);
-    }
+    audioState = { ...audioState, bgmVolume: clamped };
+  } else {
+    audioState = { ...audioState, sfxVolume: clamped };
+  }
+  if (clamped > 0 && audioState.muted) {
+    audioState = { ...audioState, muted: false };
+  }
+  persistSettings();
+  if (channel === 'bgm') {
+    syncBgmOutput();
   }
 }
 
 export function getVolume(channel) {
-  if (channel === 'bgm') return volumes.bgm;
-  if (channel === 'sfx') return volumes.sfx;
+  if (channel === 'bgm') return audioState.bgmVolume;
+  if (channel === 'sfx') return audioState.sfxVolume;
   return 0;
+}
+
+export function setMuted(muted) {
+  audioState = { ...audioState, muted: Boolean(muted) };
+  persistSettings();
+  syncBgmOutput();
+  return audioState.muted;
+}
+
+export function isMuted() {
+  return Boolean(audioState.muted);
+}
+
+export function getSettings() {
+  return { ...audioState };
+}
+
+export function applyProfileSettings(profileAudio) {
+  audioState = normalizeAudioSettings(profileAudio);
+  persistSettings();
+  syncBgmOutput();
+  return getSettings();
 }
 
 export const audio = {
@@ -310,8 +393,13 @@ export const audio = {
   isUnlocked,
   sfx,
   bgm,
+  setZone,
   setVolume,
   getVolume,
+  setMuted,
+  isMuted,
+  getSettings,
+  applyProfileSettings,
 };
 
 export default audio;
