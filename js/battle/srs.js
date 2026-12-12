@@ -137,6 +137,7 @@ export function pickAdaptiveCard(
   {
     topic,
     topics,
+    prioritizeTopic = null,
     cardStats = {},
     attempts = [],
     equippedRunes = [],
@@ -187,9 +188,19 @@ export function pickAdaptiveCard(
       : candidates;
   let activePool = nonRepeating.length > 0 ? nonRepeating : candidates;
 
+  // Boss Phase 2 topic focus: prioritize words matching boss's weakTopic whenever available
+  let priorityApplied = false;
+  if (!dueOnly && prioritizeTopic) {
+    const priorityMatches = activePool.filter((c) => c.topic === prioritizeTopic);
+    if (priorityMatches.length >= 2) {
+      activePool = priorityMatches;
+      priorityApplied = true;
+    }
+  }
+
   // Multi-topic zone distribution: split evenly across zone topics, while equipped runes
   // boost the probability of drawing words from their topic (+RUNE_TOPIC_WEIGHT_BONUS per rune).
-  if (!dueOnly && preferredTopics.length >= 2) {
+  if (!dueOnly && !priorityApplied && preferredTopics.length >= 2) {
     const topicWeights = new Map();
     for (const tp of preferredTopics) {
       topicWeights.set(tp, 1);

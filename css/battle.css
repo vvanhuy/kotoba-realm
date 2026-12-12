@@ -3385,3 +3385,26 @@ html[data-lang="vi"] .battle-option-btn .option-text {
 .tutorial-actions > button {
   flex: 1 1 130px;
 }
+
+/* Boss Phase 2 (<50% HP) crimson aura & badge styles */
+.battle-arena.is-boss-phase2 {
+  box-shadow: inset 0 0 38px rgba(239, 68, 68, 0.36);
+}
+
+.battle-arena.is-boss-phase2 .stage-actor-enemy .stage-sprite-frame {
+  box-shadow: 0 0 26px rgba(239, 68, 68, 0.72), inset 0 0 16px rgba(249, 115, 22, 0.45);
+  border-color: #ef4444;
+}
+
+.stage-phase-pill.is-boss-phase2 {
+  background: #450a0a;
+  border-color: #ef4444;
+  color: #fee2e2;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.55);
+}
+
+.battle-phase-alert.is-boss-phase2 {
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid #ef4444;
+  color: #fef2f2;
+}

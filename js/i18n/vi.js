@@ -519,4 +519,9 @@ export const VI = {
   'settings.muteAll': '🔇 Tắt hết âm thanh',
   'settings.unmuteAll': '🔊 Bật lại âm thanh',
   'settings.mutedHint': 'Đang tắt toàn bộ âm thanh',
+
+  // Boss Phase 2 (<50% HP)
+  'battle.bossPhase2Tag': 'Giai đoạn 2',
+  'battle.bossPhase2Banner': '🔥 Giai đoạn 2!',
+  'battle.bossPhase2Desc': 'Boss nổi giận! Phản công mạnh hơn, né đòn còn 2.5s, câu hỏi ưu tiên chủ đề yếu “{topic}”!',
 };

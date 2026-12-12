@@ -1473,8 +1473,83 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
 
   const monsterAnimCtrl = createMonsterAnimController('slime');
   let activeMonster = null; // { id, root, matRecords, extraTextures }
+  let bossAura = null; // { group, ringMat, haloMat, phase2, elapsed }
+
+  function clearBossAura() {
+    if (!bossAura) return;
+    monsterAnchor.remove(bossAura.group);
+    disposeObjectSubtree(bossAura.group);
+    bossAura = null;
+  }
+
+  function buildBossAura() {
+    clearBossAura();
+    const group = new THREE.Group();
+    group.name = 'kr-boss-aura';
+
+    const ringGeo = new THREE.RingGeometry(0.95, 1.38, 40);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.04;
+    group.add(ringMesh);
+
+    const haloGeo = new THREE.CylinderGeometry(1.05, 1.25, 1.9, 24, 1, true);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.y = 0.98;
+    group.add(haloMesh);
+
+    monsterAnchor.add(group);
+    bossAura = { group, ringMesh, haloMesh, ringMat, haloMat, phase2: false, elapsed: 0 };
+  }
+
+  function setBossPhase2(enabled) {
+    if (disposed) return false;
+    const active = Boolean(enabled);
+    if (!bossAura && activeMonster && getMonster(activeMonster.id)?.isBoss) {
+      buildBossAura();
+    }
+    if (bossAura) {
+      bossAura.phase2 = active;
+      const colorHex = active ? 0xef4444 : 0xa78bfa;
+      bossAura.ringMat.color.setHex(colorHex);
+      bossAura.haloMat.color.setHex(colorHex);
+      bossAura.ringMat.opacity = active ? 0.82 : 0.55;
+      bossAura.haloMat.opacity = active ? 0.28 : 0.14;
+    }
+    if (activeMonster && Array.isArray(activeMonster.matRecords)) {
+      const enrageEmissive = new THREE.Color('#dc2626');
+      for (const rec of activeMonster.matRecords) {
+        if (!rec.mat?.emissive) continue;
+        if (active) {
+          rec.mat.emissive.copy(enrageEmissive);
+          rec.mat.emissiveIntensity = Math.max(rec.baseEmissiveIntensity, 0.36);
+        } else if (rec.baseEmissive) {
+          rec.mat.emissive.copy(rec.baseEmissive);
+          rec.mat.emissiveIntensity = rec.baseEmissiveIntensity;
+        }
+      }
+    }
+    return active;
+  }
 
   function clearActiveMonster() {
+    clearBossAura();
     if (!activeMonster) return;
     if (activeMonster.glbCtrl) {
       activeMonster.glbCtrl.dispose();
@@ -1604,6 +1679,9 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     const built = buildMonsterVisual(monsterId);
     activeMonster = { id: monsterId, ...built };
     monsterAnchor.add(built.root);
+    if (getMonster(monsterId)?.isBoss) {
+      buildBossAura();
+    }
     applyMonsterSample(monsterAnimCtrl.update(0), 0);
 
     const mType = built.modelType || monsterId;
@@ -2532,6 +2610,18 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
       applyMonsterSample(monsterAnimCtrl.update(delta), delta);
     }
 
+    if (bossAura) {
+      bossAura.elapsed += delta;
+      if (!reducedMotion) {
+        const speed = bossAura.phase2 ? 5.2 : 2.2;
+        const pulse = Math.sin(bossAura.elapsed * speed);
+        const baseScale = bossAura.phase2 ? 1.12 : 1.0;
+        bossAura.ringMesh.scale.setScalar(baseScale + pulse * (bossAura.phase2 ? 0.1 : 0.05));
+        bossAura.haloMesh.rotation.y += delta * (bossAura.phase2 ? 1.8 : 0.6);
+        bossAura.ringMat.opacity = (bossAura.phase2 ? 0.76 : 0.5) + pulse * 0.14;
+      }
+    }
+
     if (activeFx.size > 0) {
       for (const fx of Array.from(activeFx)) {
         fx.update(delta);
@@ -2627,6 +2717,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     projectToScreen,
     getDebugMetrics,
     setHandCloseup,
+    setBossPhase2,
     dispose,
   };
 }

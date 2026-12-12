@@ -9,6 +9,41 @@ const HEAL_STREAK_STEP = 4;
 const HEAL_AMOUNT = 15;
 const DEFAULT_PLAYER_MAX_HP = 100;
 
+export const BOSS_PHASE2_HP_RATIO = 0.5;
+export const BOSS_PHASE2_COUNTER_MULT = 1.4;
+export const DEFAULT_DODGE_LIMIT_MS = 3000;
+export const BOSS_PHASE2_DODGE_LIMIT_MS = 2500;
+export const BOSS_AURA_COLORS = Object.freeze({
+  phase1: '#a78bfa',
+  phase2: '#ef4444',
+});
+
+export function isBossPhase2(state) {
+  if (!state?.monster?.isBoss) return false;
+  const maxHp = Math.max(1, Number(state.enemyMaxHp ?? state.monster.maxHp) || 1);
+  const hp = Math.max(0, Number(state.enemyHp) || 0);
+  if (hp <= 0) return false;
+  return Boolean(state.bossPhase2) || hp / maxHp < BOSS_PHASE2_HP_RATIO;
+}
+
+export function counterDamageFor(state) {
+  const base = Math.max(0, Number(state?.monster?.counterDamage) || 0);
+  if (base <= 0) return 0;
+  if (isBossPhase2(state)) {
+    return Math.max(base + 1, Math.round(base * BOSS_PHASE2_COUNTER_MULT));
+  }
+  return base;
+}
+
+export function dodgeLimitMsFor(state) {
+  return isBossPhase2(state) ? BOSS_PHASE2_DODGE_LIMIT_MS : DEFAULT_DODGE_LIMIT_MS;
+}
+
+export function bossAuraColorFor(state) {
+  if (!state?.monster?.isBoss) return null;
+  return isBossPhase2(state) ? BOSS_AURA_COLORS.phase2 : BOSS_AURA_COLORS.phase1;
+}
+
 /**
  * Maps player level to the typical Leitner box of active words (1..5),
  * used to derive monster HP directly from real engine damageFor().
@@ -112,7 +147,9 @@ export function createBattle(monsterDef, playerHp = DEFAULT_PLAYER_MAX_HP) {
     correctCount: 0,
     wrongCount: 0,
     phase: 1,
+    bossPhase2: false,
     lastDamage: 0,
+    lastCounterDamage: 0,
     status: 'ongoing',
   };
 }
@@ -166,7 +203,7 @@ export function answer(
       };
     }
 
-    const counterDamage = Math.max(0, Number(state.monster?.counterDamage) || 0);
+    const counterDamage = counterDamageFor(state);
     const nextPlayerHp = Math.max(0, state.playerHp - counterDamage);
 
     const status = nextPlayerHp <= 0 ? 'lose' : 'ongoing';
@@ -182,6 +219,7 @@ export function answer(
         turn: nextTurn,
         wrongCount: (state.wrongCount || 0) + 1,
         lastDamage: 0,
+        lastCounterDamage: counterDamage,
         status,
       },
       events,
@@ -236,12 +274,20 @@ export function answer(
   }
 
   const nextPhase = phaseOf({ ...state, enemyHp: nextEnemyHp });
+  const wasBossPhase2 = Boolean(state.bossPhase2);
+  const nextBossPhase2 =
+    nextEnemyHp > 0 && isBossPhase2({ ...state, enemyHp: nextEnemyHp, bossPhase2: wasBossPhase2 });
   let status = 'ongoing';
   if (nextEnemyHp <= 0) {
     status = 'win';
     events.push('win');
-  } else if (nextPhase !== state.phase) {
-    events.push('phase');
+  } else {
+    if (nextPhase !== state.phase) {
+      events.push('phase');
+    }
+    if (!wasBossPhase2 && nextBossPhase2) {
+      events.push('bossPhase2');
+    }
   }
 
   return {
@@ -254,7 +300,9 @@ export function answer(
       turn: nextTurn,
       correctCount: (state.correctCount || 0) + 1,
       phase: nextPhase,
+      bossPhase2: nextBossPhase2,
       lastDamage: damage,
+      lastCounterDamage: 0,
       status,
     },
     events,

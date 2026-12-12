@@ -25,7 +25,14 @@ import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { selectAttackAnimationForJob } from '../three-d/hero-animator.js';
-import { answer, computeMonsterMaxHp, createBattle } from './engine.js';
+import {
+  answer,
+  computeMonsterMaxHp,
+  counterDamageFor,
+  createBattle,
+  dodgeLimitMsFor,
+  isBossPhase2,
+} from './engine.js';
 import { TOPIC_META, runeDamageMultiplier } from './runes.js';
 import { pickAdaptiveCard } from './srs.js';
 import { createTutorialState, markTutorialSeen, resolveTutorialMode } from './tutorial.js';
@@ -926,6 +933,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const attempts = getAttempts(workingProfile.id);
     return pickAdaptiveCard(pool, {
       ...opts,
+      prioritizeTopic: isBossPhase2(battleState) && monster.weakTopic ? monster.weakTopic : null,
       cardStats,
       attempts,
       equippedRunes: workingProfile.equippedRunes || [],
@@ -1013,7 +1021,44 @@ export function openBattle(monsterId, profile, options = {}) {
       getSkill: () => (activeSkill ? { ...activeSkill } : null),
       forceCrit: triggerDebugForceCrit,
       useSkill: triggerDebugUseSkill,
+      triggerBossPhase2: triggerDebugBossPhase2,
     });
+  }
+
+  function triggerDebugBossPhase2() {
+    if (!monster.isBoss || closed || resultShown) return false;
+    const targetHp = Math.max(1, Math.floor(battleState.enemyMaxHp * 0.45));
+    battleState = {
+      ...battleState,
+      enemyHp: Math.min(battleState.enemyHp, targetHp),
+      bossPhase2: true,
+    };
+    activateBossPhase2Visuals();
+    syncStageHud();
+    return {
+      enemyHp: battleState.enemyHp,
+      bossPhase2: true,
+      counterDamage: counterDamageFor(battleState),
+      dodgeLimitMs: dodgeLimitMsFor(battleState),
+      weakTopic: monster.weakTopic,
+    };
+  }
+
+  function activateBossPhase2Visuals() {
+    arenaHandle?.setBossPhase2?.(true);
+    const arenaEl = container.querySelector('#kr-battle-arena');
+    if (arenaEl) arenaEl.classList.add('is-boss-phase2');
+    const critBanner = container.querySelector('#kr-stage-crit-banner');
+    if (critBanner) {
+      critBanner.textContent = t('battle.bossPhase2Banner');
+      triggerAnimClass(critBanner, 'is-active', prefersReducedMotion() ? 600 : 1200);
+    }
+    audio.sfx('bossPhase');
+    toast(
+      t('battle.bossPhase2Desc', {
+        topic: monster.weakTopic ? topicName(monster.weakTopic) : '',
+      }),
+    );
   }
 
   function triggerDebugUseSkill(slotInput) {
@@ -1303,10 +1348,15 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const phasePill = container.querySelector('#kr-stage-phase-pill');
     if (phasePill) {
-      if (monster.isBoss && cfg.phaseName) {
-        phasePill.textContent = `P${battleState.phase} ${cfg.phaseName}`;
+      const p2Enrage = isBossPhase2(battleState);
+      if (monster.isBoss && (p2Enrage || cfg.phaseName)) {
+        phasePill.textContent = p2Enrage
+          ? `🔥 ${t('battle.bossPhase2Tag')}${cfg.phaseName ? ` · ${cfg.phaseName}` : ''}`
+          : `P${battleState.phase} ${cfg.phaseName}`;
+        phasePill.classList.toggle('is-boss-phase2', p2Enrage);
         phasePill.hidden = false;
       } else {
+        phasePill.classList.remove('is-boss-phase2');
         phasePill.hidden = true;
       }
     }
@@ -1465,14 +1515,15 @@ export function openBattle(monsterId, profile, options = {}) {
         }, reduced ? 20 : 180);
       } else {
         schedule(() => {
-          spawnFloatingText('player', `-${monster.counterDamage}`, 'counter');
+          const counterDmg = battleState.lastCounterDamage || counterDamageFor(battleState);
+          spawnFloatingText('player', `-${counterDmg}`, 'counter');
           triggerAnimClass(playerActor, 'is-hit', reduced ? 160 : 420);
           triggerAnimClass(arenaEl, 'is-danger-shake', reduced ? 200 : 480);
           setNarration(
             t('battle.narrDamage', {
               prefix: '',
               target: workingProfile.name,
-              dmg: monster.counterDamage,
+              dmg: counterDmg,
             }),
           );
         }, reduced ? 20 : 180);
@@ -1615,14 +1666,15 @@ export function openBattle(monsterId, profile, options = {}) {
           triggerAnimClass(arenaEl, 'is-danger-border-flash', ARENA_FX_CONFIG.dangerFlashMs);
         }
         syncStageHud();
+        const counterDmg = battleState.lastCounterDamage || counterDamageFor(battleState);
         setNarration(
           t('battle.narrDamage', {
             prefix: '',
             target: workingProfile.name,
-            dmg: monster.counterDamage,
+            dmg: counterDmg,
           }),
         );
-        spawn3dFloatingText('heroHead', `-${monster.counterDamage}`, 'counter', 0);
+        spawn3dFloatingText('heroHead', `-${counterDmg}`, 'counter', 0);
 
         await Promise.all([atkPromise, hitPromise]);
         if (closed || !arenaHandle) return;
@@ -1912,6 +1964,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     dodgeArea.textContent = '';
 
+    const activeDodgeLimitMs = dodgeLimitMsFor(battleState);
     const panel = el('div', 'battle-dodge-panel kr-dq-panel');
     panel.id = 'kr-dodge-panel';
 
@@ -1920,7 +1973,7 @@ export function openBattle(monsterId, profile, options = {}) {
     const timerLabel = el(
       'span',
       'battle-dodge-timer-label',
-      `${(DODGE_LIMIT_MS / 1000).toFixed(1)}${t('battle.timeSuffix')}`,
+      `${(activeDodgeLimitMs / 1000).toFixed(1)}${t('battle.timeSuffix')}`,
     );
     timerLabel.id = 'kr-dodge-timer-label';
     header.appendChild(timerLabel);
@@ -1975,8 +2028,8 @@ export function openBattle(monsterId, profile, options = {}) {
       }
 
       const elapsedMs =
-        choice === null ? DODGE_LIMIT_MS : Math.max(0, performance.now() - dodgeStartAt);
-      const verdict = judgeDodge(choice, dodgeQ.isTrue, elapsedMs, DODGE_LIMIT_MS);
+        choice === null ? activeDodgeLimitMs : Math.max(0, performance.now() - dodgeStartAt);
+      const verdict = judgeDodge(choice, dodgeQ.isTrue, elapsedMs, activeDodgeLimitMs);
 
       recordAttempt(workingProfile.id, {
         cardId: dodgeQ.cardId,
@@ -2003,7 +2056,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
     if (arenaHandle) {
       arenaHandle.monsterAnim('windup').catch(() => {});
-      arenaHandle.startDodgeRing(DODGE_LIMIT_MS, { reducedMotion: prefersReducedMotion() });
+      arenaHandle.startDodgeRing(activeDodgeLimitMs, { reducedMotion: prefersReducedMotion() });
     }
 
     const updateDodgeBar = () => {
@@ -2015,8 +2068,8 @@ export function openBattle(monsterId, profile, options = {}) {
         return;
       }
       const elapsed = performance.now() - dodgeStartAt;
-      const remain = Math.max(0, DODGE_LIMIT_MS - elapsed);
-      const pct = Math.max(0, Math.min(100, (remain / DODGE_LIMIT_MS) * 100));
+      const remain = Math.max(0, activeDodgeLimitMs - elapsed);
+      const pct = Math.max(0, Math.min(100, (remain / activeDodgeLimitMs) * 100));
 
       fill.style.width = `${pct}%`;
       timerLabel.textContent = `${(remain / 1000).toFixed(1)}${t('battle.timeSuffix')}`;
@@ -2191,6 +2244,9 @@ export function openBattle(monsterId, profile, options = {}) {
     if (prog.levelUp || turnRankUp) {
       schedule(() => audio.sfx('levelup'), 260);
     }
+    if (events.includes('bossPhase2')) {
+      schedule(() => activateBossPhase2Visuals(), 280);
+    }
 
     const is3dMode = Boolean(arenaHandle);
 
@@ -2273,6 +2329,17 @@ export function openBattle(monsterId, profile, options = {}) {
       topRow.appendChild(tagsWrap);
       cardEl.appendChild(topRow);
 
+      if (events.includes('bossPhase2')) {
+        cardEl.appendChild(
+          el(
+            'div',
+            'battle-phase-alert is-boss-phase2',
+            `${t('battle.bossPhase2Banner')} — ${t('battle.bossPhase2Desc', {
+              topic: monster.weakTopic ? topicName(monster.weakTopic) : '',
+            })}`,
+          ),
+        );
+      }
       const cfg = currentQuestionConfig(monster, battleState);
       if (events.includes('phase') && cfg.phaseName) {
         const weakText = cfg.weaknessLabel
@@ -2301,8 +2368,9 @@ export function openBattle(monsterId, profile, options = {}) {
         topRow.appendChild(el('strong', 'battle-feedback-title', `⚡ ${t('battle.dodgeSuccessBanner')}`));
         topRow.appendChild(el('span', 'battle-tag is-dodge', t('battle.dodgeSuccessTag')));
       } else {
+        const counterDmg = battleState.lastCounterDamage || counterDamageFor(battleState);
         topRow.appendChild(el('strong', 'battle-feedback-title', `💥 ${t('battle.wrongBanner')}`));
-        topRow.appendChild(el('span', 'battle-tag is-danger', `-${monster.counterDamage} HP`));
+        topRow.appendChild(el('span', 'battle-tag is-danger', `-${counterDmg} HP`));
       }
       cardEl.appendChild(topRow);
 
@@ -3011,6 +3079,7 @@ export function openBattle(monsterId, profile, options = {}) {
       isSkillMenu: () => isSkillMenuPhase,
       forceCrit: triggerDebugForceCrit,
       useSkill: triggerDebugUseSkill,
+      triggerBossPhase2: triggerDebugBossPhase2,
     });
   }
 

@@ -518,4 +518,9 @@ export const ZH_TW = {
   'settings.muteAll': '🔇 全部靜音',
   'settings.unmuteAll': '🔊 取消靜音',
   'settings.mutedHint': '目前為靜音狀態',
+
+  // Boss Phase 2 (<50% HP)
+  'battle.bossPhase2Tag': '第二階段',
+  'battle.bossPhase2Banner': '🔥 第二階段！',
+  'battle.bossPhase2Desc': '魔王狂暴化！反擊更痛、閃避剩 2.5 秒，題目轉為弱點主題「{topic}」！',
 };
