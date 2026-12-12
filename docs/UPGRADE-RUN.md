@@ -229,3 +229,45 @@ Tất cả bản dịch dưới đây được tự động hóa/soạn kỹ đ�
    - Đã đặt lệch khỏi khu vực spawn nhân vật và không chồng lên NPC/quái hiện có, nhưng nên dạo quanh quảng trường ở cả góc nhìn desktop và mobile để xác nhận dễ chạm/rê chuột và dễ đọc chữ trên canvas texture.
 4. **Dịch thuật tiếng Việt**:
    - Một số câu ví dụ hoặc lời thoại RPG có thể mang sắc thái "dịch sát" — cần Huy duyệt lại theo danh sách ở mục trên trước khi gộp về `main`.
+
+---
+
+## Sửa sau test 3 (10 lỗi phát hiện khi kiểm bằng mắt)
+
+- **Tổng kết test**: **137 / 137 PASS** (`npm.cmd test`, tăng +7 test thuần TDD từ 130 → 137, 0 fail, 0 rollback).
+- **Kiểm cú pháp toàn bộ**: **65 / 65** file `.js` ngoài `vendor/` qua `node --check` không lỗi.
+
+### Bảng Commit ("Sửa sau test 3")
+
+| Mục | Commit | Mô tả ngắn | Test tích luỹ |
+|---|---|---|---|
+| **1** | `c67f58d` | `fix(battle): use secondary zone topics for weakTopic and balance topic draws with rune weighting` — Đổi `weakTopic` của quái thường sang chủ đề PHỤ của vùng (`slime` → `nature`, `golem` → `battle`, `ink_slime` → `feelings`); ngân hàng câu hỏi chia đều các chủ đề của vùng, mỗi rune trang bị tăng trọng số `+1.5` cho chủ đề đó (test Monte Carlo 300 lượt: 0 rune ≤ 40% trúng điểm yếu; 4 rune đúng điểm yếu ≥ 60%). | 131 / 131 |
+| **2** | `b73ef76` | `fix(battle): compute monster HP from real engine damageFor by player level` — `computeMonsterMaxHp` gọi trực tiếp `damageFor()` thật theo `expectedBoxForPlayerLevel(playerLevel)` (Lv.1 Slime = **85 HP** → 6 đòn thường không streak, 5 đòn có streak; tự cân chỉnh theo cấp trong `battle-ui.js`; Boss ~10 đòn thường). | 131 / 131 |
+| **3** | `2052915` | `fix(battle-ui): give weakness and phase pills high-contrast dark background (>= 12:1)` — Đổi nền `.stage-weakness-pill` sang `#181d33` chữ `#fff4cc` (tương phản ~15:1, không còn chữ vàng trên nền vàng/trời sáng); cải thiện cả `.stage-phase-pill` và `.skill-weak-badge`. | 131 / 131 |
+| **5** | `e4d234f` | `fix(bestiary): backfill legacy encounters and wins from attempt history during profile migration` — Nâng `PROFILE_SCHEMA_VERSION = 3` và thêm hàm thuần `backfillBestiaryFromHistory`: dựng lại `seen` và `wins` từ `attempts[].monsterId` (gom cụm phiên cách nhau > 5 phút; ước lượng thắng khi phiên có ≥ 3 câu non-dodge đúng — khớp Slime 40 HP bản cũ) kết hợp `bossesDefeated`, không bao giờ giảm số đếm đã có. *(Lưu ý minh bạch: save cũ chỉ lưu từng câu trả lời có `monsterId` chứ không lưu sự kiện thắng trận riêng, nên số `wins` của quái thường từ lịch sử cũ là ước lượng bảo thủ theo phiên ≥ 3 câu đúng; mọi trận mới ghi nhận chính xác 100%).* | 132 / 132 |
+| **6** | `282c617` | `feat(daily): add persistent stage banner across 3 battles and end-of-run summary modal` — Hiện banner cố định `🌀 Hầm ngục · Trận x/3` (`🌀 每日地城 · 第 x/3 戰`) xuyên suốt 3 trận + màn tổng kết DQ sau trận 3 (liệt kê toàn bộ từ đã ôn kèm nút đọc 🔊, tổng XP, Bụi Rune nhận được và nút mở thẳng Trang Rune). | 133 / 133 |
+| **7** | `8bc44b0` | `fix(rwd): prevent Vietnamese label clipping on 375px skill menu, HUD, result, runes, map, and bestiary` — Cho `.skill-btn-name` xuống dòng + cỡ chữ `0.9rem` ở ≤ 480px (không còn cắt `"Chém Chính Tả"`, `"Sắp Xếp Câu"`); rà và sửa chống tràn/cắt nhãn trên HUD làng, badge điểm yếu trận, khung kết quả, Trang Rune, Bản đồ, Sổ quái. | 133 / 133 |
+| **8** | `c065b10` | `fix(intro): guard and format intro/dialogue page counter with tabular non-wrapping styling` — Tách hàm thuần `formatIntroPageCounter(frameIndex, totalFrames)` (luôn kẹp `1..total / total`, không bao giờ ra `"2 / 1"` hay `"3 / 1"`), áp cho cả cốt truyện mở đầu (`title.js`) lẫn hội thoại VN (`main.js`), thêm `white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums` tránh bị bóp/cắt chữ số trên 375px. | 134 / 134 |
+| **9** | `dcbb504` | `fix(world): move Daily Dungeon gate and nameplate clear of top-left HUD` — Dời cổng Hầm Ngục Mỗi Ngày từ `(-9.6, 0, -2.2)` (góc trên trái bị HUD che) xuống rìa tây nam quảng trường `(-4.4, 0, 5.2)` (chiếu vào giữa chiều dọc màn hình, cách xa HUD góc trên trái), hạ nhãn xuống `y = 3.95` và dời biển gỗ `Daily Trial` đi kèm sang `(-2.2, 5.5)`. | 134 / 134 |
+| **4 + 10** | `a497d79` | `fix(arena-3d): add per-weapon grips, floating grimoire, upright left-hand bow, finger curls, and hand close-up in arena-check` — Tách `WEAPON_GRIPS`, `getWeaponGrip`, `getHandGripFingerPose`, `sampleFloatingBookOffset`, `computeHandCloseupCamera` trong `arena-math.js`: **Sách phép** lơ lửng cạnh hông phải hero (~0.36m, trên `heroAnchor`, nhấp nhô/xoay chậm, tắt khi `prefers-reduced-motion`, cầu phép bắn ra từ sách); **Cung** gắn `leftHand` normalized bone, dựng dọc chuẩn, tâm cung nằm trong lòng bàn tay + gập 5 ngón tay trái thành nắm; **Kiếm** gắn `rightHand` normalized bone, chuôi trong lòng bàn tay, lưỡi chéo xuống + gập 5 ngón tay phải thành nắm; áp nắm ngón tay sau `animator.update` mỗi frame trước `heroVrm.update`; thêm `?weapon=sword\|book\|bow` và nút **🔍 Cận cảnh tay** (`?closeup=1`) vào `arena-check.html`. | **137 / 137** |
+
+### URL `arena-check.html` & lệnh cần kiểm bằng mắt cho từng mục
+
+1. **Mục 1 + 2 + 3 (Điểm yếu chủ đề phụ, HP theo sát thương engine, tương phản badge điểm yếu)**:
+   - `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=sword`
+   - Kiểm tra badge dưới HP Slime đọc rõ `Điểm yếu: Thiên nhiên` (chữ kem sáng trên nền xanh đen `#181d33`), HP Slime theo cấp nhân vật (~85 HP ở Lv.1).
+2. **Mục 4 + 10 (Vũ khí 3 nghề, ngón tay nắm, sách bay cạnh hông, cận cảnh tay không xuyên)**:
+   - **Kiếm (cận cảnh tay phải)**: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=sword&closeup=1`
+   - **Sách phép (lơ lửng cạnh hông phải)**: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=book&closeup=1`
+   - **Cung (tay trái dựng dọc, nắm ngón tay trái)**: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=bow&closeup=1`
+   - Bấm nút **🔍 Cận cảnh tay / 🔍 手部特寫** trên thanh công cụ để chuyển qua lại giữa góc nhìn trận đấu và góc nhìn soi tay/vũ khí; kiểm ở cả `1280×800` và `375×812` đảm bảo `arena-check` báo **ĐẠT / 通過**.
+3. **Mục 7 (375×812 tiếng Việt không cắt chữ "Chém Chính Tả" & toàn bộ nhãn)**:
+   - `http://localhost:8765/arena-check.html?monster=slime&w=375&h=812&mode=menu&lang=vi&weapon=sword`
+   - `http://localhost:8765/arena-check.html?monster=golem&w=375&h=812&mode=question&lang=vi&weapon=bow`
+   - `http://localhost:8765/arena-check.html?monster=boss1&w=375&h=812&mode=reorder&lang=vi&weapon=book`
+   - `http://localhost:8765/arena-check.html?monster=slime&w=375&h=812&mode=menu&lang=zh-TW&weapon=sword`
+4. **Mục 5, 6, 8, 9 (trong game chính `http://localhost:8765/?debug=1&lang=vi`)**:
+   - **Mục 5 (Sổ tay quái profile cũ)**: đăng nhập profile cũ (`Huy`/`dsad`/`sád`) → bấm `📘` (hoặc `window.__kr.openBestiary()`) → xác nhận quái từng đánh trong `attempts` / `bossesDefeated` đã hiển thị (không còn `0/9`).
+   - **Mục 6 (Banner & Tổng kết Hầm Ngục Mỗi Ngày)**: `window.__kr.startDailyDungeon()` để xem banner `🌀 Hầm ngục · Trận 1/3` trên đỉnh màn trận; hoặc gọi `window.__kr.openDailySummary()` để xem ngay màn tổng kết sau trận 3.
+   - **Mục 8 (Cốt truyện mở đầu)**: tạo 1 nhân vật mới từ màn Tiêu đề → kiểm bộ đếm góc trên phải hiển thị đúng `1 / 3`, `2 / 3`, `3 / 3`.
+   - **Mục 9 (Vị trí cổng Hầm Ngục Mỗi Ngày)**: vào làng → xác nhận cổng phát sáng màu teal và nhãn `Hầm Ngục Mỗi Ngày · 3 Trận` nằm thoáng ở rìa tây nam, hoàn toàn không bị thẻ HUD góc trên trái che.
