@@ -1,11 +1,12 @@
 // Local profile management, character options, and validated JSON save export/import.
 
+import { backfillBestiaryFromHistory } from './bestiary.js';
 import { LIMITS, STORAGE_PREFIX } from './config.js';
 import { isValidUserCard } from './data.js';
 import { DEFAULT_LANG, getLang, normalizeLang, t } from './i18n.js';
 import { load, profileKey, save } from './storage.js';
 
-export const PROFILE_SCHEMA_VERSION = 2;
+export const PROFILE_SCHEMA_VERSION = 3;
 
 export const TEXT = {
   get emptyName() { return t('profile.emptyName'); },
@@ -78,7 +79,19 @@ function loadProfilesMap() {
   if (!isPlainObject(raw)) return {};
   const out = {};
   for (const [key, value] of Object.entries(raw)) {
-    out[key] = isPlainObject(value) ? migrateProfile(value) : value;
+    if (isPlainObject(value)) {
+      const needsBestiaryBackfill =
+        (Number(value.schemaVersion) || 1) < PROFILE_SCHEMA_VERSION ||
+        !isPlainObject(value.bestiary) ||
+        Object.keys(value.bestiary).length === 0;
+      const attempts =
+        needsBestiaryBackfill && typeof value.id === 'string' && value.id
+          ? load(profileKey(value.id, 'attempts'), [])
+          : [];
+      out[key] = migrateProfile(value, { attempts });
+    } else {
+      out[key] = value;
+    }
   }
   return out;
 }
@@ -136,11 +149,19 @@ function normalizeDailyDungeon(raw) {
  * Pure versioned migration from legacy profile objects (v1 / unversioned) to PROFILE_SCHEMA_VERSION.
  * Never mutates input; preserves XP, stats, bossesDefeated, hintScrolls, and appearance verbatim.
  */
-export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG } = {}) {
+export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG, attempts = [] } = {}) {
   if (!isPlainObject(rawProfile)) return rawProfile;
   const now = new Date().toISOString();
   const stats = isPlainObject(rawProfile.stats) ? rawProfile.stats : {};
   const lang = normalizeLang(rawProfile.lang) || normalizeLang(defaultLang) || DEFAULT_LANG;
+  const bossesDefeated = Array.isArray(rawProfile.bossesDefeated)
+    ? rawProfile.bossesDefeated.filter((b) => typeof b === 'string')
+    : [];
+  const baseBestiary = normalizeBestiary(rawProfile.bestiary);
+  const bestiary =
+    (Array.isArray(attempts) && attempts.length > 0) || bossesDefeated.length > 0
+      ? backfillBestiaryFromHistory(baseBestiary, { attempts, bossesDefeated })
+      : baseBestiary;
 
   return {
     ...rawProfile,
@@ -155,9 +176,7 @@ export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG } = {}) 
       listening: isNonNegativeFinite(stats.listening) ? stats.listening : 0,
       talk: isNonNegativeFinite(stats.talk) ? stats.talk : 0,
     },
-    bossesDefeated: Array.isArray(rawProfile.bossesDefeated)
-      ? rawProfile.bossesDefeated.filter((b) => typeof b === 'string')
-      : [],
+    bossesDefeated,
     dailyQuest: isPlainObject(rawProfile.dailyQuest)
       ? {
           date: rawProfile.dailyQuest.date ?? null,
@@ -173,7 +192,7 @@ export function migrateProfile(rawProfile, { defaultLang = DEFAULT_LANG } = {}) 
     equippedRunes: normalizeEquippedRunes(rawProfile.equippedRunes),
     runeVisualBoosts: normalizeRuneBoosts(rawProfile.runeVisualBoosts),
     runeDust: isNonNegativeFinite(rawProfile.runeDust) ? Math.floor(rawProfile.runeDust) : 0,
-    bestiary: normalizeBestiary(rawProfile.bestiary),
+    bestiary,
     tutorialSeen: Boolean(rawProfile.tutorialSeen),
     currentZone:
       typeof rawProfile.currentZone === 'string' && rawProfile.currentZone.trim()
@@ -443,7 +462,11 @@ export function importSave(json) {
       targetId = makeProfileId();
     } while (Object.prototype.hasOwnProperty.call(profiles, targetId));
   }
-  const finalProfile = targetId === profile.id ? profile : { ...profile, id: targetId };
+  const migratedImported = migrateProfile(
+    targetId === profile.id ? profile : { ...profile, id: targetId },
+    { attempts: trimmedAttempts },
+  );
+  const finalProfile = migratedImported;
   profiles[finalProfile.id] = finalProfile;
 
   save(PROFILES_KEY, profiles);

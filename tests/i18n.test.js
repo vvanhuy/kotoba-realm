@@ -187,7 +187,10 @@ test('migrateProfile safely upgrades legacy profiles (dsad / sád / Huy) without
     assert.deepEqual(migrated.equippedRunes, []);
     assert.equal(migrated.runeDust, 0);
     assert.deepEqual(migrated.runeVisualBoosts, {});
-    assert.deepEqual(migrated.bestiary, {});
+    const expectedBestiary = legacy.bossesDefeated.length
+      ? Object.fromEntries(legacy.bossesDefeated.map((b) => [b, { seen: 1, wins: 1 }]))
+      : {};
+    assert.deepEqual(migrated.bestiary, expectedBestiary);
     assert.equal(migrated.tutorialSeen, false);
     assert.equal(migrated.currentZone, 'village');
     assert.deepEqual(migrated.dailyDungeon, { lastClearedDate: null, totalClears: 0 });
