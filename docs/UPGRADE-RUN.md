@@ -22,3 +22,16 @@
   - Danh sách bản dịch tiếng Việt cần người Việt rà lại sẽ được tổng hợp ở cuối báo cáo.
 - **Kết quả**: 111 / 111 PASS (+6 test mới ở `tests/i18n.test.js`), 45 / 45 file `.js` qua `node --check`.
 
+
+### TASK 1 — Rune + điểm yếu chủ đề (`weakTopic`) + cân bằng độ dài trận
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/runes.test.js`: mở khoá rune theo `seen > 0`, cấp rune = hộp Leitner 1–5, giới hạn tối đa 4 rune trang bị, cộng sát thương `+5%/cấp`, điểm yếu `weakTopic` ×1.5 cho `slime`/`golem`/`boss1` khác nhau, `computeMonsterMaxHp` + kiểm định Slime cần đúng 5–6 câu trả lời đúng thường (暴擊 vẫn vượt trội rõ rệt).
+  2. Tạo module thuần `js/battle/runes.js` (không import DOM/Three.js).
+  3. Cập nhật `js/battle/engine.js` (`computeMonsterMaxHp`, `runeMult`, `cardTopic` → `weakTopic` ×1.5) và `data/monsters.js` (`weakTopic` khác nhau + HP tính qua `computeMonsterMaxHp`).
+  4. Nối hiển thị badge `weakTopic` và tag sát thương `topicWeak` / `rune` trong `js/battle/battle-ui.js`.
+- **Lựa chọn an toàn**:
+  - Giữ 6 chủ đề có sẵn trong `data/words.js` (`battle`, `town`, `magic`, `adventure`, `nature`, `feelings`) để không phá vỡ 120 từ + `tests/words.test.js`.
+  - Khi trùng cả `weakTo` (×3 Boss P2) lẫn `weakTopic` (×1.5), lấy `Math.max` để không làm nổ số liệu sát thương.
+  - Trong `tests/engine.test.js`, giữ nguyên test cap 30% trên slime giả lập `maxHp: 40` để bảo toàn kiểm định biên cũ, đồng thời thêm test độ dài 5–6 lượt trên `MONSTERS.slime` mới (`130 HP`).
+- **Kết quả**: 114 / 114 PASS (+3 test mới ở `tests/runes.test.js`), 47 / 47 file `.js` qua `node --check`.
+

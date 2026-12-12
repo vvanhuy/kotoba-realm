@@ -4,9 +4,21 @@
 const COMBO_TABLE = [1, 1, 1.5, 2, 3];
 const DAMAGE_CAP_RATIO = 0.3;
 const CRIT_TIME_RATIO = 0.4;
+const TOPIC_WEAKNESS_MULT = 1.5;
 const HEAL_STREAK_STEP = 4;
 const HEAL_AMOUNT = 15;
 const DEFAULT_PLAYER_MAX_HP = 100;
+
+/**
+ * Pure HP balancer: derives monster maxHp from target number of normal correct answers
+ * and average damage per hit, rounded to the nearest multiple of 5 (min 20).
+ */
+export function computeMonsterMaxHp({ targetTurns = 5, avgDamage = 26 } = {}) {
+  const turns = Math.max(1, Number(targetTurns) || 5);
+  const avg = Math.max(5, Number(avgDamage) || 26);
+  const raw = Math.round((turns * avg) / 5) * 5;
+  return Math.max(20, raw);
+}
 
 export function damageFor({
   box,
@@ -15,6 +27,7 @@ export function damageFor({
   fast = false,
   maxHp,
   skillMult = 1,
+  runeMult = 1,
   applyCap = null,
 }) {
   const safeBox = Math.min(5, Math.max(1, Math.floor(Number(box) || 1)));
@@ -28,8 +41,9 @@ export function damageFor({
   const weakMult = Number(weakness) > 0 ? Number(weakness) : 1;
   const critMult = fast ? 2 : 1;
   const sMult = Number(skillMult) > 0 ? Number(skillMult) : 1;
+  const rMult = Number(runeMult) > 0 ? Number(runeMult) : 1;
 
-  const baseDamage = Math.round(base * combo * weakMult * critMult);
+  const baseDamage = Math.round(base * combo * weakMult * critMult * rMult);
   const raw = Math.round(baseDamage * sMult);
   // 30% maxHp cap applies ONLY to 拼字斬 (skillMult > 1 or applyCap === true), and only when exceeding cap.
   const shouldCap = applyCap === null ? sMult > 1 : Boolean(applyCap);
@@ -84,7 +98,18 @@ function activeWeaknessFor(state) {
 
 export function answer(
   state,
-  { correct, box = 1, questionType, elapsedMs, limitMs, hintLevel = 0, dodged = false, skillMult = 1 } = {},
+  {
+    correct,
+    box = 1,
+    questionType,
+    cardTopic = null,
+    runeMult = 1,
+    elapsedMs,
+    limitMs,
+    hintLevel = 0,
+    dodged = false,
+    skillMult = 1,
+  } = {},
 ) {
   if (!state || state.status !== 'ongoing') {
     return { state: state ? { ...state } : state, events: [] };
@@ -139,7 +164,13 @@ export function answer(
   const effectiveStreak = brokeCombo ? 0 : state.streak || 0;
 
   const weakTarget = activeWeaknessFor(state);
-  const weakness = questionType && weakTarget && questionType === weakTarget ? 3 : 1;
+  const typeWeakMult = questionType && weakTarget && questionType === weakTarget ? 3 : 1;
+  const topicWeakMatch = Boolean(
+    cardTopic && state.monster?.weakTopic && cardTopic === state.monster.weakTopic,
+  );
+  const topicWeakMult = topicWeakMatch ? TOPIC_WEAKNESS_MULT : 1;
+  const weakness = Math.max(typeWeakMult, topicWeakMult);
+  const safeRuneMult = Number(runeMult) > 1 ? Number(runeMult) : 1;
 
   const fast =
     typeof limitMs === 'number' &&
@@ -155,6 +186,7 @@ export function answer(
     fast,
     maxHp: state.enemyMaxHp,
     skillMult,
+    runeMult: safeRuneMult,
     applyCap: questionType === 'spell' || Number(skillMult) > 1,
   });
 
@@ -162,6 +194,8 @@ export function answer(
   events.push('hit');
   if (fast) events.push('crit');
   if (weakness > 1) events.push('weak');
+  if (topicWeakMatch) events.push('topicWeak');
+  if (safeRuneMult > 1) events.push('rune');
 
   const nextStreak = brokeCombo ? 0 : (state.streak || 0) + 1;
   const nextMaxStreak = Math.max(state.maxStreak || 0, nextStreak);

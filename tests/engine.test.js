@@ -280,8 +280,8 @@ test('B4 spellslash skillMult=2 doubles existing damage formula and still respec
   assert.equal(res.state.enemyHp, boss.maxHp - 40);
 });
 
-test('Slime 40 HP: normal < crit clearly, and 拼字斬 does not exceed 30% maxHp', () => {
-  const slime = MONSTERS.slime;
+test('Low-HP 40 Slime edge case: normal < crit clearly, and 拼字斬 does not exceed 30% maxHp', () => {
+  const slime = { ...MONSTERS.slime, maxHp: 40, weakTopic: null };
   assert.equal(slime.maxHp, 40);
 
   const normalHit = answer(createBattle(slime, 100), {

@@ -12,6 +12,7 @@ import {
   getLang,
   monsterName,
   t,
+  topicName,
 } from '../core/i18n.js';
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf, xpForLevel } from '../core/progression.js';
@@ -22,6 +23,7 @@ import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
+import { TOPIC_META, runeDamageMultiplier } from './runes.js';
 import {
   CLITE_TELEGRAPH_MS,
   createCliteDodge,
@@ -1259,8 +1261,15 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const weakPill = container.querySelector('#kr-stage-weakness-pill');
     if (weakPill) {
-      if (cfg.weaknessLabel) {
-        weakPill.textContent = `${t('battle.weaknessPrefix')}${cfg.weaknessLabel}`;
+      const parts = [];
+      if (cfg.weaknessLabel) parts.push(cfg.weaknessLabel);
+      if (monster.weakTopic) {
+        const meta = TOPIC_META[monster.weakTopic];
+        const tLabel = topicName(monster.weakTopic);
+        parts.push(meta ? `${meta.icon} ${tLabel}` : tLabel);
+      }
+      if (parts.length > 0) {
+        weakPill.textContent = `${t('battle.weaknessPrefix')}${parts.join(' · ')}`;
         weakPill.hidden = false;
       } else {
         weakPill.hidden = true;
@@ -1350,7 +1359,10 @@ export function openBattle(monsterId, profile, options = {}) {
             }),
           );
           if (events.includes('weak')) {
-            schedule(() => spawnFloatingText('enemy', t('battle.weakTag'), 'weak'), reduced ? 40 : 120);
+            const weakFloat = events.includes('topicWeak') && currentQuestion?.type !== 'order'
+              ? t('battle.topicWeakTag')
+              : t('battle.weakTag');
+            schedule(() => spawnFloatingText('enemy', weakFloat, 'weak'), reduced ? 40 : 120);
           }
           triggerAnimClass(enemyActor, 'is-hit', reduced ? 160 : 440);
 
@@ -1480,7 +1492,10 @@ export function openBattle(monsterId, profile, options = {}) {
           0,
         );
         if (steps.includes('weakText')) {
-          spawn3dFloatingText('monsterHead', t('battle.weakTag'), 'weak', -26);
+          const weakFloat = events.includes('topicWeak') && currentQuestion?.type !== 'order'
+            ? t('battle.topicWeakTag')
+            : t('battle.weakTag');
+          spawn3dFloatingText('monsterHead', weakFloat, 'weak', -26);
         }
 
         const parallelTasks = [castPromise];
@@ -2055,10 +2070,17 @@ export function openBattle(monsterId, profile, options = {}) {
       ? Math.max(1000, currentTimeLimitMs || 8000)
       : currentTimeLimitMs;
 
+    const currentStatsMap = getCardStats(workingProfile.id);
+    const activeRuneMult = currentCard
+      ? runeDamageMultiplier(currentCard.id, workingProfile.equippedRunes, currentStatsMap)
+      : 1;
+
     const { state: nextState, events } = answer(battleState, {
       correct: true,
       box: boxBefore,
       questionType: currentQuestion.type,
+      cardTopic: currentCard?.topic || null,
+      runeMult: activeRuneMult,
       elapsedMs: effectiveElapsedMs,
       limitMs: effectiveLimitMs,
       hintLevel,
@@ -2121,6 +2143,7 @@ export function openBattle(monsterId, profile, options = {}) {
       givenValue,
       events,
       gainedXp: prog.gainedXp,
+      runeMult: activeRuneMult,
     });
 
     if (is3dMode) {
@@ -2130,7 +2153,7 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
-  function renderFeedbackArea({ correct, givenValue, events, gainedXp, dodged = false }) {
+  function renderFeedbackArea({ correct, givenValue, events, gainedXp, dodged = false, runeMult = 1 }) {
     const feedbackRoot = container.querySelector('#kr-battle-feedback');
     if (!feedbackRoot) return;
     feedbackRoot.textContent = '';
@@ -2161,7 +2184,14 @@ export function openBattle(monsterId, profile, options = {}) {
       if (gainedXp > 0) tags.push(`+${gainedXp} XP`);
       if ((activeSkill?.skillMult || 1) > 1) tags.push(t('battle.skillSpellTag'));
       if (events.includes('crit')) tags.push(t('battle.critTag'));
-      if (events.includes('weak')) tags.push(t('battle.weakTag'));
+      if (events.includes('topicWeak')) {
+        tags.push(t('battle.topicWeakTag'));
+      } else if (events.includes('weak')) {
+        tags.push(t('battle.weakTag'));
+      }
+      if (events.includes('rune') && runeMult > 1) {
+        tags.push(t('battle.runeTag', { pct: Math.round((runeMult - 1) * 100) }));
+      }
       if (events.includes('heal')) tags.push(t('battle.healTag'));
 
       const tagsWrap = el('div', 'battle-feedback-tags');
