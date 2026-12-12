@@ -301,3 +301,29 @@ Khởi động server tĩnh cục bộ (`python -m http.server 8765`), sau đó 
 | **Task C — WebAudio tổng hợp & Cài đặt** | Mở `http://localhost:8765/?debug=1&lang=vi` → vào làng rồi bấm **⚙️ Cài đặt**; thử lệnh:<br>• `window.__kr.playZoneBgm('village', 'village')` / `'market'` / `'library'` / `'battle'`<br>• `window.__kr.testSfx('hit')`, `'crit'`, `'dodge'`, `'levelup'`, `'runeEquip'` | Nghe rõ nhạc nền tổng hợp đổi tông theo từng vùng (không cần file mp3), các SFX rõ nét; kéo 2 thanh âm lượng Nhạc / Hiệu ứng, bấm **🔇 Tắt hết âm thanh**, đổi profile và quay lại xác nhận cài đặt lưu riêng từng profile. |
 | **Task D — Boss 2 giai đoạn** | Mở `http://localhost:8765/?debug=1&lang=vi` → vào làng rồi chạy:<br>`window.__kr.openBattle('boss1')` → sau khi vào trận chạy `window.__kr.triggerBossPhase2()` | Aura Boss đổi từ tím sang đỏ rực, hiện thông báo **🔥 Giai đoạn 2**, badge đỏ dưới HP Boss; trả lời sai để kiểm thanh né đòn còn **2.5s** và sát thương phản công tăng (15 → 21 HP); mở câu hỏi tiếp theo kiểm câu hỏi ưu tiên từ chủ đề yếu của Boss (`Phép thuật`). |
 | **Task E — Chơi thử nhanh & Phiếu góp ý** | • Ở màn Tiêu đề (`http://localhost:8765/?debug=1&lang=vi`): bấm **⚡ Chơi thử nhanh**<br>• Xem ngay phiếu góp ý 3 câu: `window.__kr.openPlaytestFeedback()` | Tạo profile khách tạm (quay lại màn tiêu đề xác nhận profile thật không bị ghi đè), vào thẳng trận Slime có hộp hướng dẫn; phiếu góp ý hiện 3 câu chọn 1–5 sao + ô nhập ý kiến, bấm **📋 Sao chép kết quả** lưu vào `localStorage` (`kr.v1.playtestFeedback`) và sao chép văn bản gọn đẹp ở cả `vi` lẫn `zh-TW`. |
+
+---
+
+### Bổ sung sau Đợt 4 (Cô lập `arena-check` & Nâng cấp 3 vũ khí 3D)
+
+- **Tổng kết test**: **159 / 159 PASS** (`npm.cmd test`, tăng +5 test thuần TDD từ 154 → 159, 0 fail, 0 skipped).
+- **Kiểm cú pháp toàn bộ**: **76 / 76** file `.js` ngoài `vendor/` qua `node --check` (`failures=0`).
+- **Lưu ý môi trường**: Giữ đúng luật không khởi động python server / không `npx`, toàn bộ logic cô lập lưu trữ, giải phóng khoảng cách xương tay–sách (`computeBookHandClearance` FK 3D), hiển thị mũi tên chỉ lúc cast, và hiệu ứng phát sáng đại kiếm đều đã kiểm định bằng unit test tự động; kiểm hình ảnh bằng mắt trên trình duyệt qua bảng URL bên dưới.
+
+| Mục | Commit | Mô tả ngắn | Test tích luỹ |
+|---|---|---|---|
+| **1 — Fix `arena-check` storage** | `9137950` | `fix(arena-check): keep demo profile in memory and purge leaked test profiles by flag/id during migration` — Tách `createArenaCheckProfile` (`js/tools/arena-check-profile.js`) mang cờ `isArenaCheck: true`, `isTestHero: true` và ID `arena-check:demo`; chặn ghi `localStorage` trong `saveProfile`, `storage.js` (dùng Map trong bộ nhớ cho prefix `arena-check:`) và `battle-ui.js` (`persistStorage: false`); thêm migration `purgeArenaCheckProfiles()` tự xoá profile giả đã lọt theo cờ/ID tổng hợp (tuyệt đối KHÔNG dựa theo tên, bảo toàn người chơi thật nếu trùng tên `"檢驗勇者"`). | 156 / 156 |
+| **2 — Nâng cấp 3 vũ khí 3D** | `62b71a3` | `feat(weapons): upgrade bow cast-only arrow, shoulder floating open grimoire, and 1.1m engraved Kotoba greatsword` — Thiết kế gốc low-poly không sao chép anime/manga:<br>• **Cung (`bow`)**: ẩn mũi tên hoàn toàn lúc `idle` (`isBowArrowVisible`); chỉ hiện trên dây cung lúc `cast`/`shoot` tại mép ngoài phía trên bàn tay (`BOW_ARROW_REST_OFFSET`), không xuyên ngón.<br>• **Sách Ngôn Linh (`book`)**: lơ lửng ngang vai phải (`x: -0.58, y: 1.44, z: 0.24`), mở sẵn với trang phát sáng teal (canvas texture chữ tiếng Anh), nhấp nhô ±4cm, 3 trang rời lật nhanh lúc cast (`sampleBookPageFlip`) khớp gom chữ cái Task A; kiểm định FK 3D `computeBookHandClearance >= 0.3m` xuyên suốt mọi frame `idle`, `castBook`, `cast`.<br>• **Kiếm Ngôn Linh (`sword`)**: đại kiếm thép tối `#2b2f3a` dài ~1.1m, chuôi quấn da, chắn tay vàng đồng, dọc 2 mặt lưỡi khắc chữ cái tiếng Anh phát sáng teal (canvas emissive texture); trả lời đúng chữ sáng mạnh `0.4s` (`sampleSwordRuneGlow`), 暴擊 bùng hào quang teal-vàng (`pulseWeaponGlow`), giữ nguyên vệt chém chéo Task A. | **159 / 159** |
+
+#### URL `arena-check.html` để kiểm bằng mắt (`closeup=1` + 1280×800 & 375×812)
+1. **Cận cảnh vũ khí (`closeup=1`)** — bấm thêm **⚔️ Thử đánh** để xem mũi tên xuất hiện khi kéo cung, trang sách lật nhanh + chữ bay ra, và chữ khắc trên đại kiếm sáng rực:
+   - Cung: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=bow&closeup=1`
+   - Sách Ngôn Linh: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=book&closeup=1`
+   - Kiếm Ngôn Linh: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=sword&closeup=1`
+2. **Góc thường `1280×800` & `375×812`** (kiểm huy hiệu báo **✅ ĐẠT**, không tràn ngang, và mở lại `http://localhost:8765/` xác nhận danh sách nhân vật KHÔNG xuất hiện `"檢驗勇者"`):
+   - `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=sword`
+   - `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=book`
+   - `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=bow`
+   - `http://localhost:8765/arena-check.html?monster=slime&w=375&h=812&mode=menu&lang=vi&weapon=sword`
+   - `http://localhost:8765/arena-check.html?monster=golem&w=375&h=812&mode=question&lang=vi&weapon=book`
+   - `http://localhost:8765/arena-check.html?monster=boss1&w=375&h=812&mode=reorder&lang=vi&weapon=bow`
