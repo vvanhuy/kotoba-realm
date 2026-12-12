@@ -709,13 +709,17 @@ test('Task 4 portrait 375x812 camera pulls back and widens FOV so hero and all m
     { name: 'hero', x: ARENA_CONFIG.hero.x, z: ARENA_CONFIG.hero.z, w: 0.7, h: 1.86, d: 0.5 },
     { name: 'slime', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 1.32, h: 1.12, d: 1.29 },
     { name: 'golem', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 1.65, h: 1.8, d: 0.7 },
-    { name: 'boss1', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 2.5, h: 2.23, d: 1.55 },
+    // Include real rotated boss1.glb world bounds (width ~2.50m, depth ~1.86m, centered slightly right due to trident)
+    { name: 'boss1', x: ARENA_CONFIG.monster.x + 0.25, z: ARENA_CONFIG.monster.z - 0.15, w: 2.5, h: 2.23, d: 1.86 },
   ];
 
   for (const a of actors) {
     const b = projectBox(a.x, 0, a.z, a.w, a.h, a.d);
-    assert.ok(b.minX >= 0 && b.maxX <= W, `${a.name} horizontally clipped on 375x812: ${b.minX.toFixed(1)}..${b.maxX.toFixed(1)}`);
-    assert.ok(b.minY >= 132, `${a.name} overlaps top mobile HUD (minY=${b.minY.toFixed(1)})`);
+    assert.ok(
+      b.minX >= 10 && b.maxX <= W - 18,
+      `${a.name} horizontally clipped or too close to edge on 375x812: ${b.minX.toFixed(1)}..${b.maxX.toFixed(1)} (W=${W})`,
+    );
+    assert.ok(b.minY >= 140, `${a.name} overlaps top mobile HUD + phase badge (minY=${b.minY.toFixed(1)})`);
     assert.ok(b.maxY <= 500, `${a.name} overlaps bottom mobile command box (maxY=${b.maxY.toFixed(1)})`);
   }
 });

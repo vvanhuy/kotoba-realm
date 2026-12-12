@@ -51,13 +51,13 @@ export const ARENA_CONFIG = {
     targetY: 0.94,
     targetZ: 0.0,
   },
-  // Portrait camera (375x812, aspect ~0.456): pulls back and widens FOV so hero + all monsters fit between top HUD and bottom panel
+  // Portrait camera (375x812, aspect ~0.456): pulls back and widens FOV so hero + full rotated boss1 fit inside frame with clear side margins
   portraitCamera: {
-    fov: 56,
-    angleDeg: 18,
-    distance: 10.8,
+    fov: 58,
+    angleDeg: 14,
+    distance: 12.4,
     height: 2.1,
-    targetX: -0.15,
+    targetX: 0.1,
     targetY: 0.2,
     targetZ: -0.8,
   },

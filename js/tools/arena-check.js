@@ -37,6 +37,7 @@ const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
 const PANEL_TARGETS = [
   { selector: '.stage-topbar', name: '回合／連擊列 (.stage-topbar)' },
   { selector: '#kr-enemy-hud', name: '魔物 HP 面板 (#kr-enemy-hud)' },
+  { selector: '#kr-enemy-badges', name: '魔物階段／弱點標籤 (#kr-enemy-badges)' },
   { selector: '#kr-player-hud', name: '主角 HUD (#kr-player-hud)' },
   { selector: '#kr-battle-command-box', name: '戰鬥指令框 (.battle-command-box)' },
   { selector: '#kr-dodge-panel', name: '閃避面板 (#kr-dodge-panel)' },

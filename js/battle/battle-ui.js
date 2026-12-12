@@ -2498,13 +2498,16 @@ export function openBattle(monsterId, profile, options = {}) {
 
     arena.appendChild(el('div', 'stage-scrim'));
 
-    // Top bar: Turn · Combo + Boss phase/weakness
+    // Top bar: Turn · Combo pill
     const stageTopbar = el('div', 'stage-topbar');
     const turnComboPill = el('div', 'stage-turn-pill');
     turnComboPill.id = 'kr-stage-turn-combo';
     stageTopbar.appendChild(turnComboPill);
+    arena.appendChild(stageTopbar);
 
+    // Boss phase/weakness badges (placed directly under enemy HP HUD so 375x812 top bar never crowds between the two HP cards)
     const stageMetaRight = el('div', 'stage-meta-right');
+    stageMetaRight.id = 'kr-enemy-badges';
     const phasePill = el('span', 'stage-phase-pill');
     phasePill.id = 'kr-stage-phase-pill';
     phasePill.hidden = true;
@@ -2513,8 +2516,6 @@ export function openBattle(monsterId, profile, options = {}) {
     weakPill.hidden = true;
     stageMetaRight.appendChild(phasePill);
     stageMetaRight.appendChild(weakPill);
-    stageTopbar.appendChild(stageMetaRight);
-    arena.appendChild(stageTopbar);
 
     // Actors row
     const stageFloor = el('div', 'stage-floor');
@@ -2645,7 +2646,12 @@ export function openBattle(monsterId, profile, options = {}) {
     enemyHpWrap.appendChild(enemyHpTrack);
     enemyHead.appendChild(enemyHpWrap);
 
-    enemyActor.appendChild(enemyHead);
+    const enemyHudStack = el('div', 'enemy-hud-stack');
+    enemyHudStack.id = 'kr-enemy-hud-stack';
+    enemyHudStack.appendChild(enemyHead);
+    enemyHudStack.appendChild(stageMetaRight);
+
+    enemyActor.appendChild(enemyHudStack);
     enemyActor.appendChild(
       createSpriteWithFallback({
         src: artConfig.sprite,

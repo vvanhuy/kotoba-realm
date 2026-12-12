@@ -2127,15 +2127,40 @@
   pointer-events: auto;
 }
 
-/* 3D Enemy HUD anchored TOP-RIGHT (thin compact card) */
-.battle-overlay.is-3d-active #kr-enemy-hud {
+/* 3D Enemy HUD + Boss phase/weakness stack anchored TOP-RIGHT */
+.enemy-hud-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.battle-overlay.is-3d-active .enemy-hud-stack {
   position: absolute;
   top: 12px;
   right: 16px;
   width: min(240px, 30vw);
   max-width: 240px;
+  align-items: flex-end;
+  gap: 5px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.battle-overlay.is-3d-active #kr-enemy-hud {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 100%;
+  max-width: 100%;
   padding: 7px 10px;
   z-index: 12;
+}
+
+.battle-overlay.is-3d-active .enemy-hud-stack .stage-meta-right {
+  justify-content: flex-end;
+  gap: 5px;
 }
 
 /* 3D Turn pill anchored TOP-LEFT */
@@ -2518,14 +2543,29 @@
     padding: 2px 8px;
   }
 
-  /* Enemy card top-left */
-  .battle-overlay.is-3d-active #kr-enemy-hud {
+  /* Enemy card + phase/weakness pills stacked top-left so phase badge sits directly under enemy HP */
+  .battle-overlay.is-3d-active .enemy-hud-stack {
     top: 38px;
     left: 6px;
     right: auto;
     width: calc(50% - 9px);
     max-width: 176px;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .battle-overlay.is-3d-active #kr-enemy-hud {
+    top: auto;
+    left: auto;
+    right: auto;
+    width: 100%;
+    max-width: 100%;
     padding: 6px 8px;
+  }
+
+  .battle-overlay.is-3d-active .enemy-hud-stack .stage-meta-right {
+    justify-content: flex-start;
+    gap: 4px;
   }
 
   /* Compact Hero HUD moved to top-right on 375px */
