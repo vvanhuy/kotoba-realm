@@ -35,7 +35,14 @@ Vì đợt chạy đêm không mở trình duyệt/Playwright, Huy vui lòng ch�
    - Màn kết quả thắng: hiện `hero-victory.png`, chữ `戰鬥勝利！` font serif, thanh XP chạy mượt.
    - Chế độ 2D fallback (thử ngắt WebGL hoặc test không VRM): bố cục 16:9 xếp dọc vẫn hoạt động sạch.
 2. **TASK 2 (B5 Cut-in)**:
-   - Trả lời nhanh trong 40% thời gian (`⚡ 暴擊時機`): `hero-cutin.png` trượt từ trái vào cùng dải chéo teal-vàng + chữ `「言靈 · 暴擊」` (~0.6s) rồi mới bắn cầu phép vàng. Tổng lượt cảm giác gọn (< 1.9s).
+   - **Điều kiện ra bạo kích (`crit`) chính xác** (theo `js/battle/engine.js` & `js/battle/battle-ui.js`):
+     1. **Trả lời đúng** (`correct === true`).
+     2. **Kỹ năng có giới hạn thời gian** (`limitMs > 0`): chỉ áp dụng cho **火球 (`meaning`)** và **聆聽 (`listen`)** với `limitMs = 8000 ms` (Slime, Golem, Boss P1 & P2). Các kỹ năng không bấm giờ (**拼字斬 `spell`**, **重組 `order`**, **Boss P3 對話 `talk`**) có `limitMs = 0` nên không tự ra bạo kích.
+     3. **Thời gian trả lời nằm trong 40% đầu** (`0 <= elapsedMs <= limitMs * 0.4` = **≤ 3.2 giây** tính từ lúc hiện câu hỏi, khi huy hiệu `⚡ 暴擊時機` còn sáng; lưu ý có `NEW_QUESTION_GUARD_MS = 280 ms` nên cửa sổ bấm thực tế là `0.28s – 3.2s`).
+     4. Khi đạt cả 3 điều kiện: `engine.answer()` đẩy `'crit'` vào `events` (sát thương ×2 trước cap `ceil(30% maxHp)`), `buildTurnSequence()` chèn bước `'cutIn'` trước `'heroCast'` → `hero-cutin.png` trượt từ trái vào cùng dải chéo teal-vàng + chữ `「言靈 · 暴擊」` (~0.6s) rồi mới bắn cầu phép vàng, loé trắng, rung camera và hiện chữ `暴擊！`. Tổng lượt < 1.9s.
+   - **Cách test nhanh với `?debug=1`**: mở `http://localhost:8765/?debug=1`, vào trận và gọi `window.__kr.forceCrit()` trong Console:
+     - Đang ở câu hỏi chưa trả lời: tự động chấm đúng với `elapsedMs = 0` để kích hoạt ngay Cut-in B5 (`{ triggered: true, armed: false }`).
+     - Đang ở menu chọn skill / màn kết quả lượt / ngoài làng (hoặc truyền `window.__kr.forceCrit({ armOnly: true })`): bật cờ cho lượt trả lời đúng tiếp theo chắc chắn ra bạo kích + Cut-in (kể cả khi trả lời chậm hoặc dùng skill không bấm giờ). Hàm `forceCrit()` **chỉ tồn tại khi `?debug=1`**.
    - Bật `prefers-reduced-motion: reduce` trong DevTools: cut-in hiện tĩnh 0.3s, không trượt, con trỏ không nhấp nháy, thanh XP không chuyển động.
 3. **TASK 3 (B6 Boss + Slime GLB + Golem 3D)**:
    - Mở trận `boss1` (`window.__kr.openBattle('boss1')`): kiểm kích thước Demon ≈ 1.2× hero, đứng chạm đất không lơ lửng/lún, mặt quay đúng về phía hero, màu đỏ đã ngả tím sẫm (`#5a2a7a`). Kiểm animation `Idle`, `Weapon` (attack), `HitReact`, `Duck` (né), `Wave` (Phase 3), `Death`.

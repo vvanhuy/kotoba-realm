@@ -620,6 +620,13 @@ function setupDebugHook() {
       }
       return next;
     },
+    forceCrit(opts = {}) {
+      if (window.__kr.battle && typeof window.__kr.battle.forceCrit === 'function') {
+        return window.__kr.battle.forceCrit(opts);
+      }
+      window.__kr._pendingForceCrit = true;
+      return { triggered: false, armed: true };
+    },
   };
 }
 

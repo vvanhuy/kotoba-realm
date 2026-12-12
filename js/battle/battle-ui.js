@@ -385,6 +385,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let selectedSkillIndex = 0;
   let activeSkill = BATTLE_SKILLS[0];
   let isResolved = false;
+  let debugForceNextCrit = false;
   let confirmRetreat = false;
   let retreatArmedAt = 0;
   let hintLocked = false;
@@ -882,7 +883,21 @@ export function openBattle(monsterId, profile, options = {}) {
       getMonster: () => ({ ...monster }),
       getArena: () => arenaHandle,
       getSkill: () => (activeSkill ? { ...activeSkill } : null),
+      forceCrit: triggerDebugForceCrit,
     });
+  }
+
+  function triggerDebugForceCrit({ armOnly = false } = {}) {
+    if (typeof window === 'undefined' || !window.__kr || closed || resultShown) {
+      return { triggered: false, armed: false };
+    }
+    if (!armOnly && currentQuestion && !isResolved && !isAnimating && !isDodgePhase) {
+      debugForceNextCrit = true;
+      handleSubmission(true, currentQuestion.answer, 0);
+      return { triggered: true, armed: false };
+    }
+    debugForceNextCrit = true;
+    return { triggered: false, armed: true };
   }
 
   function spawnFloatingText(side, text, kind = 'hit') {
@@ -1764,12 +1779,24 @@ export function openBattle(monsterId, profile, options = {}) {
       return;
     }
 
+    const shouldForceCrit =
+      Boolean(typeof window !== 'undefined' && window.__kr) &&
+      (debugForceNextCrit || Boolean(window.__kr._pendingForceCrit));
+    if (shouldForceCrit) {
+      debugForceNextCrit = false;
+      window.__kr._pendingForceCrit = false;
+    }
+    const effectiveElapsedMs = shouldForceCrit ? 0 : elapsedMs;
+    const effectiveLimitMs = shouldForceCrit
+      ? Math.max(1000, currentTimeLimitMs || 8000)
+      : currentTimeLimitMs;
+
     const { state: nextState, events } = answer(battleState, {
       correct: true,
       box: boxBefore,
       questionType: currentQuestion.type,
-      elapsedMs,
-      limitMs: currentTimeLimitMs,
+      elapsedMs: effectiveElapsedMs,
+      limitMs: effectiveLimitMs,
       hintLevel,
       skillMult: activeSkill?.skillMult || 1,
     });
@@ -2569,6 +2596,7 @@ export function openBattle(monsterId, profile, options = {}) {
       getArena: () => arenaHandle,
       getSkill: () => (activeSkill ? { ...activeSkill } : null),
       isSkillMenu: () => isSkillMenuPhase,
+      forceCrit: triggerDebugForceCrit,
     });
   }
 
