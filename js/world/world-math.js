@@ -358,3 +358,50 @@ export function sampleBloomHaloPulse(
     opacity: Number(Math.max(0.15, Math.min(0.95, baseOpacity + wave * 0.1)).toFixed(3)),
   };
 }
+
+// --- Static Geometry Batching & Draw-Call Budget Planning ---
+
+export const DRAW_CALL_BUDGET = 200;
+
+export function planMaterialBuckets(entries = []) {
+  const list = Array.isArray(entries) ? entries : [];
+  const buckets = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.isOutline) {
+      buckets.add('__outline__');
+    } else {
+      const key = `${item.materialKey || 'default'}|c${item.castShadow ? 1 : 0}|r${item.receiveShadow ? 1 : 0}`;
+      buckets.add(key);
+    }
+  }
+  const inputMeshCount = list.length;
+  const mergedDrawCalls = buckets.size;
+  const reductionRatio =
+    inputMeshCount > 0 ? Number(((inputMeshCount - mergedDrawCalls) / inputMeshCount).toFixed(4)) : 0;
+  return {
+    inputMeshCount,
+    mergedDrawCalls,
+    reductionRatio,
+  };
+}
+
+export function estimateVillageDrawCalls({
+  staticMergedBuckets = 0,
+  staticShadowBuckets = 0,
+  instancedGroups = 0,
+  dynamicActorsAndUi = 0,
+  dynamicShadowCasters = 0,
+} = {}) {
+  const totalDrawCalls =
+    Math.max(0, Math.round(staticMergedBuckets)) +
+    Math.max(0, Math.round(staticShadowBuckets)) +
+    Math.max(0, Math.round(instancedGroups)) +
+    Math.max(0, Math.round(dynamicActorsAndUi)) +
+    Math.max(0, Math.round(dynamicShadowCasters));
+  return {
+    totalDrawCalls,
+    budget: DRAW_CALL_BUDGET,
+    withinBudget: totalDrawCalls < DRAW_CALL_BUDGET,
+  };
+}

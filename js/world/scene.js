@@ -2,6 +2,7 @@
 // Render-on-demand Three.js r160 loop, 3/4 follow camera, tap-to-move, rank-gated spawns, and pauseWorld/resumeWorld.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { t } from '../core/i18n.js';
 import { rankOf } from '../core/progression.js';
 import { toast } from '../core/ui.js';
@@ -56,7 +57,7 @@ function applyShadowFlags(root, { cast = false, receive = false } = {}) {
   root.traverse((obj) => {
     if (!obj.isMesh || obj.userData?.isOutline) return;
     if (obj.material && obj.material.visible === false) return;
-    if (cast) obj.castShadow = true;
+    if (cast && !obj.userData?.skipShadow) obj.castShadow = true;
     if (receive) obj.receiveShadow = true;
   });
 }
@@ -85,25 +86,54 @@ function buildDistantMountains() {
     { x: 50, z: -12, r: 14, h: 11.0, far: true, snow: false },
   ];
 
+  const farGeos = [];
+  const midGeos = [];
+  const capGeos = [];
+  const mat4 = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const sc = new THREE.Vector3();
+
   for (const p of peaks) {
-    const m = new THREE.Mesh(coneGeo, p.far ? farMat : midMat);
-    m.position.set(p.x, p.h / 2 - 0.5, p.z);
-    m.scale.set(p.r, p.h, p.r * 0.85);
-    m.rotation.y = p.x * 0.13;
-    m.raycast = () => {};
-    group.add(m);
+    const rotY = p.x * 0.13;
+    euler.set(0, rotY, 0);
+    quat.setFromEuler(euler);
+
+    const g = coneGeo.clone();
+    pos.set(p.x, p.h / 2 - 0.5, p.z);
+    sc.set(p.r, p.h, p.r * 0.85);
+    mat4.compose(pos, quat, sc);
+    g.applyMatrix4(mat4);
+    (p.far ? farGeos : midGeos).push(g);
 
     if (p.snow) {
-      const cap = new THREE.Mesh(coneGeo, capMat);
-      cap.position.set(p.x, p.h * 0.84 - 0.5, p.z);
-      cap.scale.set(p.r * 0.32, p.h * 0.32, p.r * 0.28);
-      cap.rotation.y = m.rotation.y;
-      cap.raycast = () => {};
-      group.add(cap);
+      const cap = coneGeo.clone();
+      pos.set(p.x, p.h * 0.84 - 0.5, p.z);
+      sc.set(p.r * 0.32, p.h * 0.32, p.r * 0.28);
+      mat4.compose(pos, quat, sc);
+      cap.applyMatrix4(mat4);
+      capGeos.push(cap);
     }
   }
+  coneGeo.dispose();
 
-  return { group, coneGeo, mats: [farMat, midMat, capMat] };
+  const mergedGeos = [];
+  const addMerged = (list, material) => {
+    if (list.length === 0) return;
+    const merged = mergeGeometries(list, false);
+    for (const g of list) g.dispose();
+    if (!merged) return;
+    mergedGeos.push(merged);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.raycast = () => {};
+    group.add(mesh);
+  };
+  addMerged(farGeos, farMat);
+  addMerged(midGeos, midMat);
+  addMerged(capGeos, capMat);
+
+  return { group, geos: mergedGeos, mats: [farMat, midMat, capMat] };
 }
 
 function buildVillageSkyDome() {
@@ -170,27 +200,40 @@ function buildVillageClouds() {
     { x: 28, y: 12.6, z: -32, s: 2.0, speed: 0.46 },
   ];
 
+  // Merge 4 sphere puffs into 1 shared cloud geometry (28 draw calls -> 7)
+  const puffs = [
+    [0, 0, 0, 1.45, 0.65, 1.0],
+    [-1.1, -0.1, 0.2, 1.05, 0.55, 0.85],
+    [1.15, -0.08, -0.15, 1.1, 0.58, 0.9],
+    [0.2, 0.32, 0.1, 0.95, 0.55, 0.8],
+  ];
+  const puffGeos = [];
+  const mat4 = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const sc = new THREE.Vector3();
+  for (const [px, py, pz, sx, sy, sz] of puffs) {
+    const g = geo.clone();
+    pos.set(px, py, pz);
+    sc.set(sx, sy, sz);
+    mat4.compose(pos, quat, sc);
+    g.applyMatrix4(mat4);
+    puffGeos.push(g);
+  }
+  geo.dispose();
+  const mergedCloudGeo = mergeGeometries(puffGeos, false);
+  for (const g of puffGeos) g.dispose();
+
   const items = specs.map((spec) => {
-    const cloud = new THREE.Group();
+    const cloud = new THREE.Mesh(mergedCloudGeo, mat);
     cloud.position.set(spec.x, spec.y, spec.z);
-    const puffs = [
-      [0, 0, 0, 1.45, 0.65, 1.0],
-      [-1.1, -0.1, 0.2, 1.05, 0.55, 0.85],
-      [1.15, -0.08, -0.15, 1.1, 0.58, 0.9],
-      [0.2, 0.32, 0.1, 0.95, 0.55, 0.8],
-    ];
-    for (const [px, py, pz, sx, sy, sz] of puffs) {
-      const puff = new THREE.Mesh(geo, mat);
-      puff.position.set(px * spec.s, py * spec.s, pz * spec.s);
-      puff.scale.set(sx * spec.s, sy * spec.s, sz * spec.s);
-      puff.raycast = () => {};
-      cloud.add(puff);
-    }
+    cloud.scale.setScalar(spec.s);
+    cloud.raycast = () => {};
     group.add(cloud);
     return { node: cloud, speed: spec.speed };
   });
 
-  return { group, items, geo, mat };
+  return { group, items, geo: mergedCloudGeo, mat };
 }
 
 function createSoftMoteTexture(size = 64) {
@@ -637,11 +680,9 @@ export function initWorld(canvas, profile) {
 
   const env = createVillageEnvironment();
   scene.add(env.group);
-  // Receive soft shadows on ground/plaza/roads; cast shadows selectively on hero, NPCs, houses & stalls
+  // Ground & plaza receive shadows; merged static meshes and instanced props configure shadows directly
   applyShadowFlags(env.ground, { receive: true });
   applyShadowFlags(env.plaza, { receive: true });
-  applyShadowFlags(env.northRoad, { receive: true });
-  applyShadowFlags(env.eastRoad, { receive: true });
   for (const caster of env.shadowCasters || []) {
     applyShadowFlags(caster, { cast: true, receive: true });
   }
@@ -847,10 +888,8 @@ export function initWorld(canvas, profile) {
       if (rt.clouds) rt.clouds.group.visible = false;
       if (rt.env?.wildlife?.group) rt.env.wildlife.group.visible = false;
       if (rt.strollers?.group) rt.strollers.group.visible = false;
-      if (Array.isArray(rt.env?.fountainDroplets)) {
-        for (let i = 0; i < rt.env.fountainDroplets.length; i += 1) {
-          rt.env.fountainDroplets[i].visible = i % 2 === 0;
-        }
+      if (rt.env?.dropletInst) {
+        rt.env.dropletInst.count = 8;
       }
       console.log(
         `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> shadows=off, pixelRatio<=1.0, fillLight=off, wildlife=off, strollers=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
@@ -1029,7 +1068,7 @@ export function disposeWorld() {
   }
   if (rt.mountains) {
     rt.scene.remove(rt.mountains.group);
-    rt.mountains.coneGeo.dispose();
+    for (const g of rt.mountains.geos || []) g.dispose();
     for (const m of rt.mountains.mats) m.dispose();
   }
   if (rt.clouds) {

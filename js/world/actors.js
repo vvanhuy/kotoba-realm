@@ -83,6 +83,132 @@ export function makeToonMesh(
   return mesh;
 }
 
+function normalizeGeometryForMerge(rawGeo) {
+  const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+  g.clearGroups();
+  if (!g.getAttribute('normal')) {
+    g.computeVertexNormals();
+  }
+  const posAttr = g.getAttribute('position');
+  if (!g.getAttribute('uv') && posAttr) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posAttr.count * 2), 2));
+  }
+  for (const attrName of Object.keys(g.attributes)) {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+      g.deleteAttribute(attrName);
+    }
+  }
+  return g;
+}
+
+function mergeTransformedParts(parts) {
+  const geos = [];
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+  const euler = new THREE.Euler();
+  for (const part of parts) {
+    const g = normalizeGeometryForMerge(part.geo);
+    pos.set(part.x || 0, part.y || 0, part.z || 0);
+    euler.set(part.rx || 0, part.ry || 0, part.rz || 0);
+    quat.setFromEuler(euler);
+    scale.set(part.sx ?? 1, part.sy ?? 1, part.sz ?? 1);
+    mat4.compose(pos, quat, scale);
+    g.applyMatrix4(mat4);
+    geos.push(g);
+  }
+  const merged = geos.length > 0 ? mergeGeometries(geos, false) : null;
+  for (const g of geos) g.dispose();
+  return merged;
+}
+
+function getStaticMaterialBucketKey(mat, { isOutline, castShadow, receiveShadow }) {
+  if (isOutline) return '__outline__';
+  const colorHex = mat?.color ? mat.color.getHexString() : 'none';
+  const emissiveHex = mat?.emissive ? mat.emissive.getHexString() : 'none';
+  const emissiveInt = Number(mat?.emissiveIntensity || 0).toFixed(2);
+  const mapId = mat?.map ? mat.map.uuid : 'nomap';
+  const side = mat?.side ?? THREE.FrontSide;
+  const transp = mat?.transparent ? 1 : 0;
+  return `${mat?.type || 'mat'}|${colorHex}|${emissiveHex}|${emissiveInt}|${mapId}|s${side}|t${transp}|c${castShadow ? 1 : 0}|r${receiveShadow ? 1 : 0}`;
+}
+
+export function mergeStaticGroupByMaterial(sourceGroup, targetParent) {
+  sourceGroup.updateMatrixWorld(true);
+  const buckets = new Map();
+  const lineSegmentsCoords = [];
+  const disposableGeos = new Set();
+
+  sourceGroup.traverse((obj) => {
+    if (obj.isLine && obj.geometry) {
+      const posAttr = obj.geometry.getAttribute('position');
+      if (posAttr && posAttr.count >= 2) {
+        const a = new THREE.Vector3();
+        const b = new THREE.Vector3();
+        for (let i = 0; i < posAttr.count - 1; i += 1) {
+          a.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+          b.fromBufferAttribute(posAttr, i + 1).applyMatrix4(obj.matrixWorld);
+          lineSegmentsCoords.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        }
+      }
+      disposableGeos.add(obj.geometry);
+      return;
+    }
+    if (!obj.isMesh || !obj.geometry || !obj.material) return;
+    if (Array.isArray(obj.material) || obj.material.visible === false) return;
+
+    const isOutline = Boolean(obj.userData?.isOutline);
+    const castShadow = isOutline ? false : Boolean(obj.castShadow);
+    const receiveShadow = isOutline ? false : Boolean(obj.receiveShadow);
+    const mat = isOutline ? getOutlineMaterial() : obj.material;
+    const key = getStaticMaterialBucketKey(mat, { isOutline, castShadow, receiveShadow });
+
+    const g = normalizeGeometryForMerge(obj.geometry);
+    g.applyMatrix4(obj.matrixWorld);
+    disposableGeos.add(obj.geometry);
+
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        material: mat,
+        castShadow,
+        receiveShadow,
+        isOutline,
+        geos: [],
+      });
+    }
+    buckets.get(key).geos.push(g);
+  });
+
+  const mergedMeshes = [];
+  for (const bucket of buckets.values()) {
+    const mergedGeo = mergeGeometries(bucket.geos, false);
+    for (const g of bucket.geos) g.dispose();
+    if (!mergedGeo) continue;
+    const mesh = new THREE.Mesh(mergedGeo, bucket.material);
+    mesh.castShadow = bucket.castShadow;
+    mesh.receiveShadow = bucket.receiveShadow;
+    if (bucket.isOutline) mesh.userData.isOutline = true;
+    mesh.raycast = () => {};
+    targetParent.add(mesh);
+    mergedMeshes.push(mesh);
+  }
+
+  if (lineSegmentsCoords.length > 0) {
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineSegmentsCoords, 3));
+    const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: 0x475569 }));
+    lines.raycast = () => {};
+    targetParent.add(lines);
+  }
+
+  for (const g of disposableGeos) {
+    g.dispose?.();
+  }
+
+  return mergedMeshes;
+}
+
 export function createNameplate(label, accent = '#38bdf8') {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -541,7 +667,7 @@ function buildStylizedNpcHumanoid({
   const pantsMat = makeToonMaterial('#334155');
   const accentMat = makeToonMaterial(accentColor);
 
-  // Clear stylized legs (thighs + boots, ~0.62m tall)
+  // Clear stylized legs (thighs + boots, ~0.62m tall; no tiny per-part outlines to keep draw calls low)
   const legUpperGeo = new THREE.CylinderGeometry(0.082, 0.072, 0.34, 8);
   const bootGeo = new THREE.CylinderGeometry(0.072, 0.084, 0.3, 8);
 
@@ -550,10 +676,10 @@ function buildStylizedNpcHumanoid({
     pivot.position.set(xOff, 0.62, 0);
     const thigh = new THREE.Mesh(legUpperGeo, pantsMat);
     thigh.position.y = -0.17;
-    addToonOutline(thigh, 1.06);
+    thigh.userData.skipShadow = true;
     const boot = new THREE.Mesh(bootGeo, bootMat);
     boot.position.y = -0.47;
-    addToonOutline(boot, 1.06);
+    boot.userData.skipShadow = true;
     pivot.add(thigh, boot);
     return pivot;
   };
@@ -561,20 +687,22 @@ function buildStylizedNpcHumanoid({
   const rightLegPivot = makeLeg(0.12);
   bodyPivot.add(leftLegPivot, rightLegPivot);
 
-  // Slender stylized torso + tunic skirt + belt
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), outfitMat);
-  torso.position.y = 0.92;
-  addToonOutline(torso, 1.05);
-  bodyPivot.add(torso);
-
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.24, 10), outfitMat);
-  skirt.position.y = 0.64;
-  addToonOutline(skirt, 1.05);
-  bodyPivot.add(skirt);
+  // Merged torso + tunic skirt into 1 draw call (with single toon outline + shadow caster)
+  const torsoRaw = new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10);
+  const skirtRaw = new THREE.CylinderGeometry(0.19, 0.27, 0.24, 10);
+  const tunicGeo = mergeTransformedParts([
+    { geo: torsoRaw, y: 0.92 },
+    { geo: skirtRaw, y: 0.64 },
+  ]);
+  torsoRaw.dispose();
+  skirtRaw.dispose();
+  const tunic = new THREE.Mesh(tunicGeo, outfitMat);
+  addToonOutline(tunic, 1.045);
+  bodyPivot.add(tunic);
 
   const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 10), accentMat);
   belt.position.y = 0.76;
-  addToonOutline(belt, 1.05);
+  belt.userData.skipShadow = true;
   bodyPivot.add(belt);
 
   // Clear shoulders, arms, and hands
@@ -585,10 +713,10 @@ function buildStylizedNpcHumanoid({
     pivot.position.set(xOff, 1.15, 0);
     const sleeve = new THREE.Mesh(armGeo, outfitMat);
     sleeve.position.y = -0.2;
-    addToonOutline(sleeve, 1.07);
+    sleeve.userData.skipShadow = true;
     const hand = new THREE.Mesh(handGeo, skinMat);
     hand.position.y = -0.43;
-    addToonOutline(hand, 1.07);
+    hand.userData.skipShadow = true;
     pivot.add(sleeve, hand);
     return pivot;
   };
@@ -599,6 +727,7 @@ function buildStylizedNpcHumanoid({
   // Neck + smaller refined head (NPC_PROPORTIONS.headRadius = 0.24)
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 8), skinMat);
   neck.position.y = 1.24;
+  neck.userData.skipShadow = true;
   bodyPivot.add(neck);
 
   const headGroup = new THREE.Group();
@@ -610,34 +739,42 @@ function buildStylizedNpcHumanoid({
   addToonOutline(head, 1.05);
   headGroup.add(head);
 
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.08, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hairMat,
-  );
-  hairCap.position.y = 0.02;
-  addToonOutline(hairCap, 1.045);
-  headGroup.add(hairCap);
+  // Merged hair cap + back hair into 1 mesh
+  const hairCapRaw = new THREE.SphereGeometry(r * 1.08, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const backHairRaw = new THREE.BoxGeometry(r * 1.65, r * 1.25, r * 0.6);
+  const hairMergedGeo = mergeTransformedParts([
+    { geo: hairCapRaw, y: 0.02 },
+    { geo: backHairRaw, y: -0.05, z: -r * 0.68 },
+  ]);
+  hairCapRaw.dispose();
+  backHairRaw.dispose();
+  const hairMesh = new THREE.Mesh(hairMergedGeo, hairMat);
+  hairMesh.userData.skipShadow = true;
+  headGroup.add(hairMesh);
 
-  const backHair = new THREE.Mesh(new THREE.BoxGeometry(r * 1.65, r * 1.25, r * 0.6), hairMat);
-  backHair.position.set(0, -0.05, -r * 0.68);
-  addToonOutline(backHair, 1.05);
-  headGroup.add(backHair);
-
-  const eyeGeo = new THREE.SphereGeometry(0.032, 8, 8);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.085, -0.01, r * 0.92);
-  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.085, -0.01, r * 0.92);
-  headGroup.add(leftEye, rightEye);
+  // Merged pair of eyes into 1 mesh
+  const eyeRaw = new THREE.SphereGeometry(0.032, 8, 8);
+  const eyesGeo = mergeTransformedParts([
+    { geo: eyeRaw, x: -0.085, y: -0.01, z: r * 0.92 },
+    { geo: eyeRaw, x: 0.085, y: -0.01, z: r * 0.92 },
+  ]);
+  eyeRaw.dispose();
+  const eyesMesh = new THREE.Mesh(eyesGeo, new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+  eyesMesh.userData.skipShadow = true;
+  headGroup.add(eyesMesh);
 
   if (hasWizardHat) {
-    const brim = makeToonMesh(new THREE.CylinderGeometry(0.46, 0.5, 0.06, 14), '#3b2466');
-    brim.position.y = r * 0.88;
-    const cone = makeToonMesh(new THREE.ConeGeometry(0.28, 0.58, 12), '#4c2d85');
-    cone.position.y = r * 0.88 + 0.3;
-    cone.rotation.z = -0.1;
-    headGroup.add(brim, cone);
+    const brimRaw = new THREE.CylinderGeometry(0.46, 0.5, 0.06, 14);
+    const coneRaw = new THREE.ConeGeometry(0.28, 0.58, 12);
+    const hatGeo = mergeTransformedParts([
+      { geo: brimRaw, y: r * 0.88 },
+      { geo: coneRaw, y: r * 0.88 + 0.3, rz: -0.1 },
+    ]);
+    brimRaw.dispose();
+    coneRaw.dispose();
+    const hatMesh = new THREE.Mesh(hatGeo, makeToonMaterial('#4c2d85'));
+    hatMesh.userData.skipShadow = true;
+    headGroup.add(hatMesh);
   }
 
   return {
@@ -1015,6 +1152,7 @@ export function createBossGate() {
   group.position.copy(position);
   group.userData.interact = { kind: 'gate', id: 'boss1' };
 
+  const frameSource = new THREE.Group();
   const pillarGeo = new THREE.BoxGeometry(0.95, 4.4, 0.95);
   const leftPillar = makeToonMesh(pillarGeo, '#475569');
   leftPillar.position.set(-2.1, 2.2, 0);
@@ -1026,6 +1164,8 @@ export function createBossGate() {
 
   const crest = makeToonMesh(new THREE.OctahedronGeometry(0.45, 0), '#f5b942');
   crest.position.set(0, 5.25, 0.2);
+  frameSource.add(leftPillar, rightPillar, lintel, crest);
+  mergeStaticGroupByMaterial(frameSource, group);
 
   const portalRingMat = makeToonMaterial('#64748b');
   const portalRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.14, 10, 24), portalRingMat);
@@ -1051,7 +1191,7 @@ export function createBossGate() {
   );
   hitbox.position.set(0, 2.3, 0);
 
-  group.add(leftPillar, rightPillar, lintel, crest, portalRing, portalDisc, gateBloom.sprite, hitbox);
+  group.add(portalRing, portalDisc, gateBloom.sprite, hitbox);
 
   let nameplateSprite = null;
   let nameplateTex = null;
@@ -1108,8 +1248,8 @@ export function createDailyGate() {
   group.rotation.y = rotY;
   group.userData.interact = { kind: 'dailyGate', id: 'daily_dungeon' };
 
-  const archGroup = new THREE.Group();
-  archGroup.scale.setScalar(scale);
+  const archSource = new THREE.Group();
+  archSource.scale.setScalar(scale);
 
   const pillarGeo = new THREE.BoxGeometry(0.65, 3.3, 0.65);
   const leftPillar = makeToonMesh(pillarGeo, '#1e3a5f');
@@ -1125,9 +1265,11 @@ export function createDailyGate() {
     emissiveIntensity: 0.45,
   });
   ring.position.set(0, 1.68, 0);
+  archSource.add(leftPillar, rightPillar, arch, ring);
+  mergeStaticGroupByMaterial(archSource, group);
 
   const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(1.06, 20),
+    new THREE.CircleGeometry(1.06 * scale, 20),
     new THREE.MeshBasicMaterial({
       color: 0x2ec4b6,
       transparent: true,
@@ -1135,8 +1277,7 @@ export function createDailyGate() {
       side: THREE.DoubleSide,
     }),
   );
-  disc.position.set(0, 1.68, 0);
-  archGroup.add(leftPillar, rightPillar, arch, ring, disc);
+  disc.position.set(0, 1.68 * scale, 0);
 
   const dailyBloom = createSoftGlowSprite('rgba(46, 196, 182, 0.72)', bloomScale, 0.45);
   dailyBloom.sprite.position.set(0, 1.75 * scale, 0.12);
@@ -1147,7 +1288,7 @@ export function createDailyGate() {
   );
   hitbox.position.set(0, 1.8 * scale, 0);
 
-  group.add(archGroup, dailyBloom.sprite, hitbox);
+  group.add(disc, dailyBloom.sprite, hitbox);
 
   let nameplateSprite = null;
   let nameplateTex = null;
@@ -1453,7 +1594,7 @@ function buildStoneBench(x, z, rotY = 0) {
   return bench;
 }
 
-function buildFlowerbed(x, z, rotY = 0) {
+function buildFlowerbedBase(x, z, rotY = 0) {
   const bed = new THREE.Group();
   bed.position.set(x, 0, z);
   bed.rotation.y = rotY;
@@ -1462,47 +1603,207 @@ function buildFlowerbed(x, z, rotY = 0) {
   const soil = makeToonMesh(new THREE.BoxGeometry(1.62, 0.22, 0.52), '#5c4033', { outline: false });
   soil.position.y = 0.18;
   bed.add(rim, soil);
-
-  const colors = ['#f472b6', '#facc15', '#38bdf8', '#fb7185', '#a7f3d0'];
-  for (let i = 0; i < 5; i += 1) {
-    const px = -0.62 + i * 0.31;
-    const pz = (i % 2 === 0 ? 1 : -1) * 0.1;
-    const bush = makeToonMesh(new THREE.DodecahedronGeometry(0.2, 0), '#3fa35b', { outline: false });
-    bush.position.set(px, 0.36, pz);
-    const bloom = makeToonMesh(new THREE.OctahedronGeometry(0.11, 0), colors[i % colors.length], { outline: false });
-    bloom.position.set(px, 0.52, pz);
-    bed.add(bush, bloom);
-  }
   return bed;
 }
 
-function buildLanternPost(x, z, extraTextures, bloomHalos) {
-  const post = new THREE.Group();
-  post.position.set(x, 0, z);
-  const base = makeToonMesh(new THREE.CylinderGeometry(0.18, 0.24, 0.28, 6), '#334155');
-  base.position.y = 0.14;
-  const pole = makeToonMesh(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 6), '#1e293b');
-  pole.position.y = 1.48;
-  const arm = makeToonMesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), '#1e293b');
-  arm.position.set(0.18, 2.75, 0);
-  const cap = makeToonMesh(new THREE.ConeGeometry(0.2, 0.16, 6), '#334155');
-  cap.position.set(0.34, 2.66, 0);
-  const globe = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.16, 1),
-    new THREE.MeshStandardMaterial({
-      color: '#fef08a',
-      emissive: new THREE.Color('#f59e0b'),
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
-    }),
+function buildInstancedTrees(treeCoords) {
+  const count = treeCoords.length;
+  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.34, 1.35, 8);
+  const crownLowGeo = new THREE.ConeGeometry(1.35, 1.9, 8);
+  const crownHighGeo = new THREE.ConeGeometry(0.95, 1.5, 8);
+  const outlineGeo = mergeTransformedParts([
+    { geo: trunkGeo, y: 0.68, sx: 1.05, sy: 1.05, sz: 1.05 },
+    { geo: crownLowGeo, y: 2.0, sx: 1.05, sy: 1.05, sz: 1.05 },
+    { geo: crownHighGeo, y: 3.05, sx: 1.05, sy: 1.05, sz: 1.05 },
+  ]);
+
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, makeToonMaterial('#7c4a2d'), count);
+  const crownLowInst = new THREE.InstancedMesh(crownLowGeo, makeToonMaterial('#2e7d4f'), count);
+  const crownHighInst = new THREE.InstancedMesh(crownHighGeo, makeToonMaterial('#3da368'), count);
+  const outlineInst = new THREE.InstancedMesh(outlineGeo, getOutlineMaterial(), count);
+  outlineInst.userData.isOutline = true;
+
+  trunkInst.castShadow = true;
+  crownLowInst.castShadow = true;
+
+  const mat = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const sc = new THREE.Vector3();
+
+  for (let i = 0; i < count; i += 1) {
+    const [tx, tz, s] = treeCoords[i];
+    sc.set(s, s, s);
+
+    pos.set(tx, 0.68 * s, tz);
+    mat.compose(pos, quat, sc);
+    trunkInst.setMatrixAt(i, mat);
+
+    pos.set(tx, 2.0 * s, tz);
+    mat.compose(pos, quat, sc);
+    crownLowInst.setMatrixAt(i, mat);
+
+    pos.set(tx, 3.05 * s, tz);
+    mat.compose(pos, quat, sc);
+    crownHighInst.setMatrixAt(i, mat);
+
+    pos.set(tx, 0, tz);
+    mat.compose(pos, quat, sc);
+    outlineInst.setMatrixAt(i, mat);
+  }
+  for (const inst of [trunkInst, crownLowInst, crownHighInst, outlineInst]) {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.raycast = () => {};
+  }
+  return [trunkInst, crownLowInst, crownHighInst, outlineInst];
+}
+
+function buildInstancedLanterns(lanternPositions, extraTextures, bloomHalos) {
+  const count = lanternPositions.length;
+  const baseRaw = new THREE.CylinderGeometry(0.18, 0.24, 0.28, 6);
+  const poleRaw = new THREE.CylinderGeometry(0.06, 0.08, 2.7, 6);
+  const armRaw = new THREE.BoxGeometry(0.42, 0.06, 0.06);
+  const capRaw = new THREE.ConeGeometry(0.2, 0.16, 6);
+
+  const slateGeo = mergeTransformedParts([
+    { geo: baseRaw, y: 0.14 },
+    { geo: capRaw, x: 0.34, y: 2.66 },
+  ]);
+  const darkGeo = mergeTransformedParts([
+    { geo: poleRaw, y: 1.48 },
+    { geo: armRaw, x: 0.18, y: 2.75 },
+  ]);
+  const outlineGeo = mergeTransformedParts([
+    { geo: baseRaw, y: 0.14, sx: 1.05, sy: 1.05, sz: 1.05 },
+    { geo: poleRaw, y: 1.48, sx: 1.06, sy: 1.02, sz: 1.06 },
+    { geo: armRaw, x: 0.18, y: 2.75, sx: 1.05, sy: 1.06, sz: 1.06 },
+    { geo: capRaw, x: 0.34, y: 2.66, sx: 1.05, sy: 1.05, sz: 1.05 },
+  ]);
+  baseRaw.dispose();
+  poleRaw.dispose();
+  armRaw.dispose();
+  capRaw.dispose();
+
+  const globeGeo = new THREE.OctahedronGeometry(0.16, 1);
+  const globeMat = new THREE.MeshStandardMaterial({
+    color: '#fef08a',
+    emissive: new THREE.Color('#f59e0b'),
+    emissiveIntensity: 1.45,
+    roughness: 0.2,
+  });
+
+  const slateInst = new THREE.InstancedMesh(slateGeo, makeToonMaterial('#334155'), count);
+  const darkInst = new THREE.InstancedMesh(darkGeo, makeToonMaterial('#1e293b'), count);
+  const outlineInst = new THREE.InstancedMesh(outlineGeo, getOutlineMaterial(), count);
+  const globeInst = new THREE.InstancedMesh(globeGeo, globeMat, count);
+  outlineInst.userData.isOutline = true;
+  darkInst.castShadow = true;
+
+  const mat = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const sc = new THREE.Vector3(1, 1, 1);
+  const glowSprites = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const [lx, lz] = lanternPositions[i];
+    pos.set(lx, 0, lz);
+    mat.compose(pos, quat, sc);
+    slateInst.setMatrixAt(i, mat);
+    darkInst.setMatrixAt(i, mat);
+    outlineInst.setMatrixAt(i, mat);
+
+    pos.set(lx + 0.34, 2.46, lz);
+    mat.compose(pos, quat, sc);
+    globeInst.setMatrixAt(i, mat);
+
+    const glow = createSoftGlowSprite('rgba(251, 191, 36, 0.78)', 1.35, 0.58);
+    glow.sprite.position.set(lx + 0.34, 2.46, lz);
+    extraTextures.push(glow.tex);
+    bloomHalos.push({ sprite: glow.sprite, baseScale: 1.35, baseOpacity: 0.58 });
+    glowSprites.push(glow.sprite);
+  }
+
+  for (const inst of [slateInst, darkInst, outlineInst, globeInst]) {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.raycast = () => {};
+  }
+
+  return [slateInst, darkInst, outlineInst, globeInst, ...glowSprites];
+}
+
+function buildInstancedFlora(flowerbeds, meadowFlowers) {
+  const bushPositions = [];
+  const bloomEntries = [];
+  const bedColors = ['#f472b6', '#facc15', '#38bdf8', '#fb7185', '#a7f3d0'];
+
+  for (const [bx, bz, brot] of flowerbeds) {
+    const cos = Math.cos(brot);
+    const sin = Math.sin(brot);
+    for (let i = 0; i < 5; i += 1) {
+      const lx = -0.62 + i * 0.31;
+      const lz = (i % 2 === 0 ? 1 : -1) * 0.1;
+      const wx = bx + lx * cos + lz * sin;
+      const wz = bz - lx * sin + lz * cos;
+      bushPositions.push([wx, 0.36, wz]);
+      bloomEntries.push({ x: wx, y: 0.52, z: wz, sy: 1, color: bedColors[i % bedColors.length] });
+    }
+  }
+  for (const [fx, fz, col] of meadowFlowers) {
+    bloomEntries.push({ x: fx + 0.12, y: 0.24, z: fz + 0.08, sy: 0.65, color: col });
+  }
+
+  const bushInst = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.2, 0),
+    makeToonMaterial('#3fa35b'),
+    bushPositions.length,
   );
-  globe.position.set(0.34, 2.46, 0);
-  const glow = createSoftGlowSprite('rgba(251, 191, 36, 0.78)', 1.35, 0.58);
-  glow.sprite.position.set(0.34, 2.46, 0);
-  extraTextures.push(glow.tex);
-  bloomHalos.push({ sprite: glow.sprite, baseScale: 1.35, baseOpacity: 0.58 });
-  post.add(base, pole, arm, cap, globe, glow.sprite);
-  return post;
+  const tuftInst = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.12, 0.3, 4),
+    makeToonMaterial('#47994b'),
+    meadowFlowers.length,
+  );
+  const bloomInst = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.12, 0),
+    makeToonMaterial('#ffffff'),
+    bloomEntries.length,
+  );
+
+  const mat = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const sc = new THREE.Vector3(1, 1, 1);
+  const tmpColor = new THREE.Color();
+
+  bushPositions.forEach(([x, y, z], i) => {
+    pos.set(x, y, z);
+    sc.set(1, 1, 1);
+    mat.compose(pos, quat, sc);
+    bushInst.setMatrixAt(i, mat);
+  });
+
+  meadowFlowers.forEach(([fx, fz], i) => {
+    pos.set(fx, 0.14, fz);
+    sc.set(1, 1, 1);
+    mat.compose(pos, quat, sc);
+    tuftInst.setMatrixAt(i, mat);
+  });
+
+  bloomEntries.forEach((b, i) => {
+    pos.set(b.x, b.y, b.z);
+    sc.set(1, b.sy, 1);
+    mat.compose(pos, quat, sc);
+    bloomInst.setMatrixAt(i, mat);
+    tmpColor.set(b.color);
+    bloomInst.setColorAt(i, tmpColor);
+  });
+
+  for (const inst of [bushInst, tuftInst, bloomInst]) {
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.raycast = () => {};
+  }
+  return [bushInst, tuftInst, bloomInst];
 }
 
 function buildPennantBunting(pA, pB, count = 9) {
@@ -1638,12 +1939,24 @@ export function createVillageEnvironment() {
   const extraTextures = [];
   const bloomHalos = [];
 
+  // Static geometry batch container: houses, stalls, benches, flowerbed rims, bunting, roads, fountain stone
+  const staticBatchSource = new THREE.Group();
+
+  const markStaticShadows = (obj, { cast = false, receive = false } = {}) => {
+    obj.traverse((child) => {
+      if (!child.isMesh || child.userData?.isOutline) return;
+      if (cast) child.castShadow = true;
+      if (receive) child.receiveShadow = true;
+    });
+  };
+
   // Main meadow ground (raycast target for tap-to-move)
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(76, 76),
     makeToonMaterial('#62b25c'),
   );
   ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
   ground.name = 'kr-ground';
   group.add(ground);
 
@@ -1656,30 +1969,29 @@ export function createVillageEnvironment() {
   );
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(0, 0.02, -0.5);
+  plaza.receiveShadow = true;
   plaza.raycast = () => {};
   group.add(plaza);
 
-  // Subtle decorative plaza rim ring
+  // Static stonework (plaza rim + roads) batched into staticBatchSource
   const plazaRim = new THREE.Mesh(
     new THREE.RingGeometry(6.25, 6.65, 36),
     makeToonMaterial('#bfa984'),
   );
   plazaRim.rotation.x = -Math.PI / 2;
   plazaRim.position.set(0, 0.023, -0.5);
-  plazaRim.raycast = () => {};
-  group.add(plazaRim);
+  plazaRim.receiveShadow = true;
+  staticBatchSource.add(plazaRim);
 
-  // Road to Boss Gate (north)
   const northRoad = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 13),
     makeToonMaterial('#d6c6a5'),
   );
   northRoad.rotation.x = -Math.PI / 2;
   northRoad.position.set(0, 0.025, -8.4);
-  northRoad.raycast = () => {};
-  group.add(northRoad);
+  northRoad.receiveShadow = true;
+  staticBatchSource.add(northRoad);
 
-  // Road to eastern forest / golem
   const eastRoad = new THREE.Mesh(
     new THREE.PlaneGeometry(9.5, 2.2),
     makeToonMaterial('#d6c6a5'),
@@ -1687,14 +1999,22 @@ export function createVillageEnvironment() {
   eastRoad.rotation.x = -Math.PI / 2;
   eastRoad.position.set(5.4, 0.022, -4.6);
   eastRoad.rotation.z = 0.25;
-  eastRoad.raycast = () => {};
-  group.add(eastRoad);
+  eastRoad.receiveShadow = true;
+  staticBatchSource.add(eastRoad);
 
-  // Central Word Crystal Fountain with UV-scrolling water, splash droplets, and rotating glowing crystal
-  const fountain = new THREE.Group();
-  fountain.position.set(0, 0, -1.6);
+  // Central Word Crystal Fountain: static stone merged, animated water/crystal/droplet InstancedMesh dynamic
+  const fountainStatic = new THREE.Group();
+  fountainStatic.position.set(0, 0, -1.6);
   const basin = makeToonMesh(new THREE.CylinderGeometry(1.5, 1.65, 0.55, 14), '#94a3b8');
   basin.position.y = 0.28;
+  const pedestal = makeToonMesh(new THREE.CylinderGeometry(0.38, 0.48, 1.2, 10), '#cbd5e1');
+  pedestal.position.y = 0.9;
+  fountainStatic.add(basin, pedestal);
+  markStaticShadows(fountainStatic, { cast: true, receive: true });
+  staticBatchSource.add(fountainStatic);
+
+  const fountain = new THREE.Group();
+  fountain.position.set(0, 0, -1.6);
   const waterTex = createWaterRippleTexture();
   extraTextures.push(waterTex);
   const water = new THREE.Mesh(
@@ -1708,8 +2028,7 @@ export function createVillageEnvironment() {
     }),
   );
   water.position.y = 0.38;
-  const pedestal = makeToonMesh(new THREE.CylinderGeometry(0.38, 0.48, 1.2, 10), '#cbd5e1');
-  pedestal.position.y = 0.9;
+  water.receiveShadow = true;
   const crystal = makeToonMesh(new THREE.OctahedronGeometry(0.55, 0), '#7dd3fc', {
     emissive: '#2ec4b6',
     emissiveIntensity: 0.85,
@@ -1720,48 +2039,62 @@ export function createVillageEnvironment() {
   extraTextures.push(crystalGlow.tex);
   bloomHalos.push({ sprite: crystalGlow.sprite, baseScale: 1.75, baseOpacity: 0.55 });
 
-  // Fountain water splash droplets
-  const dropletGeo = new THREE.OctahedronGeometry(0.065, 0);
-  const dropletMat = new THREE.MeshBasicMaterial({
-    color: '#e0f2fe',
-    transparent: true,
-    opacity: 0.85,
-  });
-  const fountainDroplets = [];
-  for (let i = 0; i < 16; i += 1) {
-    const drop = new THREE.Mesh(dropletGeo, dropletMat);
-    drop.raycast = () => {};
-    const s = sampleFountainSplash(i, 16, 0);
-    drop.position.set(s.x, s.y, s.z);
-    fountain.add(drop);
-    fountainDroplets.push(drop);
+  // Fountain water splash droplets as a single InstancedMesh (1 draw call instead of 16)
+  const DROPLET_TOTAL = 16;
+  const dropletInst = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.065, 0),
+    new THREE.MeshBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 0.85,
+    }),
+    DROPLET_TOTAL,
+  );
+  dropletInst.raycast = () => {};
+  const dropMat4 = new THREE.Matrix4();
+  const dropPos = new THREE.Vector3();
+  const dropQuat = new THREE.Quaternion();
+  const dropScale = new THREE.Vector3();
+  for (let i = 0; i < DROPLET_TOTAL; i += 1) {
+    const s = sampleFountainSplash(i, DROPLET_TOTAL, 0);
+    dropPos.set(s.x, s.y, s.z);
+    dropScale.setScalar(s.scale);
+    dropMat4.compose(dropPos, dropQuat, dropScale);
+    dropletInst.setMatrixAt(i, dropMat4);
   }
+  dropletInst.instanceMatrix.needsUpdate = true;
 
-  fountain.add(basin, water, pedestal, crystal, crystalGlow.sprite);
+  fountain.add(water, crystal, crystalGlow.sprite, dropletInst);
   group.add(fountain);
   colliders.push({ x: 0, z: -1.6, r: 1.9 });
 
-  // Flowerbeds, Stone Benches, Lantern Posts & Festive Teal-Gold Bunting
+  // Flowerbed stone rims & soil (static merged) + InstancedMesh bushes & flowers below
   const flowerbeds = [
     [-5.8, -1.6, 1.4],
     [5.8, -1.4, -1.4],
     [4.1, 3.6, -0.75],
   ];
   for (const [bx, bz, brot] of flowerbeds) {
-    group.add(buildFlowerbed(bx, bz, brot));
+    const bed = buildFlowerbedBase(bx, bz, brot);
+    markStaticShadows(bed, { receive: true });
+    staticBatchSource.add(bed);
     colliders.push({ x: bx, z: bz, r: 0.95 });
   }
 
+  // Stone benches (static merged)
   const benches = [
     [-4.8, 0.4, 1.35],
     [4.9, 0.2, -1.35],
     [0.0, 5.2, Math.PI],
   ];
   for (const [sx, sz, srot] of benches) {
-    group.add(buildStoneBench(sx, sz, srot));
+    const bench = buildStoneBench(sx, sz, srot);
+    markStaticShadows(bench, { cast: true, receive: true });
+    staticBatchSource.add(bench);
     colliders.push({ x: sx, z: sz, r: 0.85 });
   }
 
+  // Lantern posts (InstancedMesh: 4 draw calls total instead of 36)
   const lanternPositions = [
     [-4.9, -4.2],
     [5.0, -3.8],
@@ -1769,18 +2102,20 @@ export function createVillageEnvironment() {
     [4.8, 2.4],
   ];
   for (const [lx, lz] of lanternPositions) {
-    group.add(buildLanternPost(lx, lz, extraTextures, bloomHalos));
     colliders.push({ x: lx, z: lz, r: 0.35 });
   }
+  for (const obj of buildInstancedLanterns(lanternPositions, extraTextures, bloomHalos)) {
+    group.add(obj);
+  }
 
-  // Teal-gold bunting lines between Guild Hall, Lanterns & Mentor House
-  group.add(
+  // Teal-gold bunting lines (merged flags + merged rope segments)
+  staticBatchSource.add(
     buildPennantBunting({ x: -5.2, y: 3.1, z: -6.2 }, { x: -4.9, y: 2.8, z: -4.2 }, 6),
     buildPennantBunting({ x: -4.9, y: 2.8, z: -4.2 }, { x: 5.0, y: 2.8, z: -3.8 }, 11),
     buildPennantBunting({ x: 5.0, y: 2.8, z: -3.8 }, { x: 4.8, y: 2.9, z: -9.2 }, 8),
   );
 
-  // 2 Striped-Awning Market Stalls + cargo crates
+  // 2 Striped-Awning Market Stalls + cargo crates (static merged)
   const stallWest = buildMarketStall({
     x: -9.4,
     z: -2.2,
@@ -1797,14 +2132,16 @@ export function createVillageEnvironment() {
     stripeB: '#fde68a',
     extraTextures,
   });
-  group.add(stallWest, stallEast);
+  markStaticShadows(stallWest, { cast: true, receive: true });
+  markStaticShadows(stallEast, { cast: true, receive: true });
+  staticBatchSource.add(stallWest, stallEast);
   colliders.push({ x: -9.4, z: -2.2, r: 1.85 }, { x: 9.5, z: -1.2, r: 1.85 });
 
   // Living wildlife: butterflies over plaza & circling birds overhead
   const wildlife = buildLivingWildlife();
   group.add(wildlife.group);
 
-  // Adventurer's Guild Hall (west-north)
+  // Adventurer's Guild Hall (west-north) & Mentor's Grimoire Cottage (east-north) — static merged
   const guildHall = buildHouse({
     x: -7.4,
     z: -7.8,
@@ -1815,10 +2152,10 @@ export function createVillageEnvironment() {
     roofColor: '#b83b45',
     rotY: 0.3,
   });
-  group.add(guildHall);
+  markStaticShadows(guildHall, { cast: true, receive: true });
+  staticBatchSource.add(guildHall);
   colliders.push({ x: -7.4, z: -7.8, r: 3.2 });
 
-  // Mentor's Grimoire Cottage (east-north)
   const mentorHouse = buildHouse({
     x: 6.4,
     z: -10.8,
@@ -1829,10 +2166,14 @@ export function createVillageEnvironment() {
     roofColor: '#4c3a8a',
     rotY: -0.45,
   });
-  group.add(mentorHouse);
+  markStaticShadows(mentorHouse, { cast: true, receive: true });
+  staticBatchSource.add(mentorHouse);
   colliders.push({ x: 6.4, z: -10.8, r: 2.7 });
 
-  // Perimeter trees framing Starting Village & forest road
+  // Merge ALL static village geometry by material (houses, stalls, benches, flowerbeds, bunting, roads, fountain stone)
+  const mergedStaticMeshes = mergeStaticGroupByMaterial(staticBatchSource, group);
+
+  // Perimeter trees as InstancedMesh (4 draw calls for 12 trees instead of 72)
   const treeCoords = [
     [-12.5, -11.5, 1.15],
     [-13.2, -5.0, 1.05],
@@ -1848,11 +2189,13 @@ export function createVillageEnvironment() {
     [4.8, -14.2, 1.1],
   ];
   for (const [tx, tz, sc] of treeCoords) {
-    group.add(buildTree(tx, tz, sc));
     colliders.push({ x: tx, z: tz, r: 1.05 * sc });
   }
+  for (const inst of buildInstancedTrees(treeCoords)) {
+    group.add(inst);
+  }
 
-  // Back-layer treeline for depth against distant horizon mountains (kept low enough not to obscure sky)
+  // Back-layer treeline for depth against distant horizon mountains (single merged mesh)
   const backTreeSpots = [
     [-22, -20, 1.2], [-16, -22, 1.3], [-10, -23, 1.15], [-3, -24, 1.2],
     [4, -24, 1.2], [11, -22, 1.3], [17, -20, 1.15], [23, -17, 1.25],
@@ -1881,7 +2224,7 @@ export function createVillageEnvironment() {
     group.add(backTreeMesh);
   }
 
-  // Sunlit wildflower & grass accents along meadow edges, merged per material (20 draw calls -> 5 merged meshes)
+  // InstancedMesh for ALL flowerbed bushes + meadow grass tufts + colored blooms (3 draw calls for 50 props)
   const flowerSpots = [
     [-8.2, -2.1, '#fef08a'],
     [-7.8, 5.4, '#f9a8d4'],
@@ -1894,52 +2237,9 @@ export function createVillageEnvironment() {
     [-9.6, -8.4, '#93c5fd'],
     [10.2, -8.6, '#fef08a'],
   ];
-  const flowerGeo = new THREE.OctahedronGeometry(0.14, 0);
-  const tuftGeo = new THREE.ConeGeometry(0.12, 0.3, 4);
-  const tuftMat = makeToonMaterial('#47994b');
-  const tuftGeos = [];
-  const bloomGeosByColor = new Map();
-  const helperMatrix = new THREE.Matrix4();
-  const helperPos = new THREE.Vector3();
-  const helperQuat = new THREE.Quaternion();
-  const helperScale = new THREE.Vector3();
-
-  for (const [fx, fz, col] of flowerSpots) {
-    const tClone = tuftGeo.clone();
-    helperPos.set(fx, 0.14, fz);
-    helperScale.set(1, 1, 1);
-    helperMatrix.compose(helperPos, helperQuat, helperScale);
-    tClone.applyMatrix4(helperMatrix);
-    tuftGeos.push(tClone);
-
-    if (!bloomGeosByColor.has(col)) bloomGeosByColor.set(col, []);
-    const bClone = flowerGeo.clone();
-    helperPos.set(fx + 0.12, 0.24, fz + 0.08);
-    helperScale.set(1, 0.65, 1);
-    helperMatrix.compose(helperPos, helperQuat, helperScale);
-    bClone.applyMatrix4(helperMatrix);
-    bloomGeosByColor.get(col).push(bClone);
+  for (const inst of buildInstancedFlora(flowerbeds, flowerSpots)) {
+    group.add(inst);
   }
-
-  const mergedTufts = mergeGeometries(tuftGeos, false);
-  for (const g of tuftGeos) g.dispose();
-  if (mergedTufts) {
-    const tuftMesh = new THREE.Mesh(mergedTufts, tuftMat);
-    tuftMesh.raycast = () => {};
-    group.add(tuftMesh);
-  }
-
-  for (const [col, geos] of bloomGeosByColor.entries()) {
-    const mergedBlooms = mergeGeometries(geos, false);
-    for (const g of geos) g.dispose();
-    if (mergedBlooms) {
-      const bloomMesh = new THREE.Mesh(mergedBlooms, makeToonMaterial(col));
-      bloomMesh.raycast = () => {};
-      group.add(bloomMesh);
-    }
-  }
-  flowerGeo.dispose();
-  tuftGeo.dispose();
 
   // Destination tap marker ring
   const tapMarkerMat = new THREE.MeshBasicMaterial({
@@ -1963,12 +2263,16 @@ export function createVillageEnvironment() {
     crystal.position.y = 2.15 + Math.sin(elapsedSec * 1.8) * 0.08;
     crystalGlow.sprite.position.y = crystal.position.y;
 
-    for (let i = 0; i < fountainDroplets.length; i += 1) {
-      const drop = fountainDroplets[i];
-      if (!drop.visible) continue;
-      const s = sampleFountainSplash(i, fountainDroplets.length, elapsedSec);
-      drop.position.set(s.x, s.y, s.z);
-      drop.scale.setScalar(s.scale);
+    if (dropletInst.visible && dropletInst.count > 0) {
+      const n = dropletInst.count;
+      for (let i = 0; i < n; i += 1) {
+        const s = sampleFountainSplash(i, DROPLET_TOTAL, elapsedSec);
+        dropPos.set(s.x, s.y, s.z);
+        dropScale.setScalar(s.scale);
+        dropMat4.compose(dropPos, dropQuat, dropScale);
+        dropletInst.setMatrixAt(i, dropMat4);
+      }
+      dropletInst.instanceMatrix.needsUpdate = true;
     }
 
     if (wildlife.group.visible) {
@@ -1993,13 +2297,12 @@ export function createVillageEnvironment() {
     group,
     ground,
     plaza,
-    northRoad,
-    eastRoad,
-    shadowCasters: [guildHall, mentorHouse, stallWest, stallEast, fountain],
+    mergedStaticCount: mergedStaticMeshes.length,
+    shadowCasters: [],
     colliders,
     tapMarker,
     tapMarkerMat,
-    fountainDroplets,
+    dropletInst,
     wildlife,
     bloomHalos,
     extraTextures,
