@@ -1188,6 +1188,47 @@ export function resolveWeaponId(weaponOrJob) {
  *          the -1.22 rad resting arm drop so the bow stands upright vertically with arrow pointing forward (+Z).
  * - book:  NOT attached to hand; floats beside hero's right hip (~0.36m lateral) on heroAnchor.
  */
+export const BOW_ARROW_REST_OFFSET = Object.freeze({
+  x: 0.044, // outer side of riser/hand so shaft never pierces curled fingers
+  y: 0.06,  // rests on shelf above left palm grip
+  z: 0.14,
+});
+
+export function isBowArrowVisible(animatorState) {
+  return animatorState === 'shoot' || animatorState === 'cast';
+}
+
+export const GREATSWORD_SPEC = Object.freeze({
+  bladeColor: '#2b2f3a',
+  bladeLengthM: 1.1,
+  bladeWidthM: 0.135,
+  gripColor: '#4a2e1f',
+  guardColor: '#d4a64a',
+  runeColor: '#2ec4b6',
+  critAuraColor: '#facc15',
+  glowDurationSec: 0.4,
+});
+
+export function sampleSwordRuneGlow(
+  elapsedSec = -1,
+  { durationSec = GREATSWORD_SPEC.glowDurationSec, crit = false, reducedMotion = false } = {},
+) {
+  const baseEmissive = 0.78;
+  if (!Number.isFinite(elapsedSec) || elapsedSec < 0 || durationSec <= 0 || elapsedSec >= durationSec) {
+    return { emissiveIntensity: baseEmissive, auraOpacity: 0, auraScale: 1, critBlend: 0 };
+  }
+  const t = clamp01(elapsedSec / durationSec);
+  const pulse = reducedMotion
+    ? 1 - t
+    : phaseCurve(t, { attack: 0.18, hold: 0.34, release: 0.48 });
+  const peak = crit ? 3.4 : 2.55;
+  const emissiveIntensity = Number((baseEmissive + (peak - baseEmissive) * pulse).toFixed(3));
+  const auraOpacity = crit ? Number((pulse * 0.78).toFixed(3)) : 0;
+  const auraScale = crit ? Number((1 + pulse * 0.24).toFixed(3)) : 1;
+  const critBlend = crit ? Number((pulse * 0.72).toFixed(3)) : 0;
+  return { emissiveIntensity, auraOpacity, auraScale, critBlend };
+}
+
 export const WEAPON_GRIPS = Object.freeze({
   sword: Object.freeze({
     weaponId: 'sword',
@@ -1210,8 +1251,9 @@ export const WEAPON_GRIPS = Object.freeze({
     job: 'mage',
     attachTarget: 'heroAnchor',
     gripHand: null,
-    position: Object.freeze({ x: -0.36, y: 0.96, z: 0.16 }),
-    rotation: Object.freeze({ x: 0.22, y: 0.34, z: -0.08 }),
+    // Floats open at right-shoulder level, ~0.55m outward (-X) and slightly forward (+Z)
+    position: Object.freeze({ x: -0.58, y: 1.44, z: 0.24 }),
+    rotation: Object.freeze({ x: 0.18, y: 0.42, z: -0.06 }),
   }),
 });
 
@@ -1287,7 +1329,7 @@ export function getHandGripFingerPose(handSide, forwardSign = 1) {
 }
 
 /**
- * Pure slow floating bob/sway animation for the Mage's grimoire beside the hero's right hip.
+ * Pure slow floating bob/sway animation for the Mage's grimoire beside the hero's right shoulder (+-4cm).
  * Completely static (all zeros) when prefers-reduced-motion is active.
  */
 export function sampleFloatingBookOffset(elapsedSec = 0, { reducedMotion = false } = {}) {
@@ -1295,12 +1337,96 @@ export function sampleFloatingBookOffset(elapsedSec = 0, { reducedMotion = false
     return { dx: 0, dy: 0, dz: 0, dRotY: 0, dRotZ: 0 };
   }
   return {
-    dx: Math.sin(elapsedSec * 0.9) * 0.012,
-    dy: Math.sin(elapsedSec * 1.6) * 0.045,
+    dx: Math.sin(elapsedSec * 0.9) * 0.01,
+    dy: Math.sin(elapsedSec * 1.8) * 0.04,
     dz: Math.cos(elapsedSec * 1.1) * 0.01,
-    dRotY: Math.sin(elapsedSec * 0.85) * 0.22,
-    dRotZ: Math.cos(elapsedSec * 1.1) * 0.05,
+    dRotY: Math.sin(elapsedSec * 0.85) * 0.16,
+    dRotZ: Math.cos(elapsedSec * 1.1) * 0.04,
   };
+}
+
+/**
+ * Pure page-flip angle (radians) for the open grimoire's inner pages.
+ * Gentle flutter at idle, rapid page flipping during cast, frozen under reducedMotion.
+ */
+export function sampleBookPageFlip(elapsedSec = 0, { casting = false, reducedMotion = false } = {}) {
+  if (reducedMotion || !Number.isFinite(elapsedSec)) return 0;
+  if (casting) {
+    return Math.sin(elapsedSec * 22.0) * 0.88;
+  }
+  return Math.sin(elapsedSec * 2.1) * 0.12;
+}
+
+function rotateVecByEulerXYZ(v, rot) {
+  if (!rot) return { ...v };
+  const rx = Number(rot.x) || 0;
+  const ry = Number(rot.y) || 0;
+  const rz = Number(rot.z) || 0;
+  // Standard Three.js intrinsic XYZ = R_x * R_y * R_z * v
+  const cz = Math.cos(rz);
+  const sz = Math.sin(rz);
+  const x1 = v.x * cz - v.y * sz;
+  const y1 = v.x * sz + v.y * cz;
+  const z1 = v.z;
+
+  const cy = Math.cos(ry);
+  const sy = Math.sin(ry);
+  const x2 = x1 * cy + z1 * sy;
+  const y2 = y1;
+  const z2 = -x1 * sy + z1 * cy;
+
+  const cx = Math.cos(rx);
+  const sx = Math.sin(rx);
+  return {
+    x: x2,
+    y: y2 * cx - z2 * sx,
+    z: y2 * sx + z2 * cx,
+  };
+}
+
+/**
+ * Pure forward-kinematics estimate of rightHand bone position in VRM 1.0 heroAnchor space
+ * (hips -> spine -> chest -> rightShoulder -> rightUpperArm -> rightLowerArm -> rightHand).
+ */
+export function computeRightHandPosInHeroSpace(pose) {
+  const b = pose?.bones || {};
+  const hp = pose?.hipsPos || { x: 0, y: 0, z: 0 };
+  const chain = [
+    { offset: { x: 0, y: 0.16, z: 0 }, rot: b.hips },
+    { offset: { x: 0, y: 0.2, z: 0 }, rot: b.spine },
+    { offset: { x: -0.08, y: 0.1, z: 0 }, rot: b.chest },
+    { offset: { x: -0.1, y: 0, z: 0 }, rot: b.rightShoulder },
+    { offset: { x: -0.27, y: 0, z: 0 }, rot: b.rightUpperArm },
+    { offset: { x: -0.26, y: 0, z: 0 }, rot: b.rightLowerArm },
+  ];
+
+  // Compose from leaf back to root so each parent rotation applies to all descendant offsets
+  let pos = { x: 0, y: 0, z: 0 };
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const step = chain[i];
+    const combined = {
+      x: pos.x + step.offset.x,
+      y: pos.y + step.offset.y,
+      z: pos.z + step.offset.z,
+    };
+    pos = rotateVecByEulerXYZ(combined, step.rot);
+  }
+  return {
+    x: pos.x + (Number(hp.x) || 0),
+    y: 1.0 + pos.y + (Number(hp.y) || 0),
+    z: pos.z + (Number(hp.z) || 0),
+  };
+}
+
+/**
+ * Pure 3D distance (meters) between the floating grimoire center and hero's rightHand bone.
+ */
+export function computeBookHandClearance(pose, bookPos = WEAPON_GRIPS.book.position) {
+  const hand = computeRightHandPosInHeroSpace(pose);
+  const bx = Number(bookPos?.x) || 0;
+  const by = Number(bookPos?.y) || 0;
+  const bz = Number(bookPos?.z) || 0;
+  return Math.hypot(bx - hand.x, by - hand.y, bz - hand.z);
 }
 
 /**

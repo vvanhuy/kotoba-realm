@@ -4,11 +4,14 @@ import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
+  BOW_ARROW_REST_OFFSET,
+  GREATSWORD_SPEC,
   MONSTER_ANIM_NAMES,
   WEAPON_GRIPS,
   analyzeLayoutOcclusion,
   buildTurnSequence,
   computeArenaCamera,
+  computeBookHandClearance,
   computeHandCloseupCamera,
   computeNormalizedModelScale,
   computeRectOverlapArea,
@@ -17,10 +20,12 @@ import {
   getHandGripFingerPose,
   getWeaponGrip,
   isArenaPropClear,
+  isBowArrowVisible,
   ndcToContainerPx,
   resolveJobId,
   resolveMonsterClipName,
   resolveWeaponId,
+  sampleBookPageFlip,
   sampleCameraShake,
   sampleDodgeRing,
   sampleFloatingBookOffset,
@@ -31,10 +36,12 @@ import {
   sampleProjectileArc,
   sampleStraightArrow,
   sampleConvergingLetter,
+  sampleSwordRuneGlow,
   createMonsterAnimController,
   createPerfMeter,
   createRenderPauseState,
 } from '../js/three-d/arena-math.js';
+import { sampleActionPose, sampleIdlePose } from '../js/three-d/hero-animator.js';
 
 test('ARENA_CONFIG places hero on left facing right and monster on right facing left', () => {
   assert.ok(ARENA_CONFIG.hero.x < 0);
@@ -797,12 +804,13 @@ test('WEAPON_GRIPS and getWeaponGrip define valid separate grips for sword, floa
     }
   }
 
-  // Book floats beside right hip (~0.35m), NOT attached to a hand bone
+  // Book floats at right-shoulder height, ~0.55m outward & slightly forward, NOT attached to hand bone
   const book = getWeaponGrip('mage', 1);
   assert.equal(book.attachTarget, 'heroAnchor');
   assert.equal(book.gripHand, null);
-  assert.ok(Math.abs(book.position.x) >= 0.28 && Math.abs(book.position.x) <= 0.45);
-  assert.ok(book.position.y >= 0.75 && book.position.y <= 1.2);
+  assert.ok(Math.abs(book.position.x) >= 0.48 && Math.abs(book.position.x) <= 0.68);
+  assert.ok(book.position.y >= 1.32 && book.position.y <= 1.56);
+  assert.ok(book.position.z >= 0.12 && book.position.z <= 0.4);
 
   // Bow attaches to leftHand, upright vertical compensation, grip centered in palm
   const bow = getWeaponGrip('archer', 1);
@@ -909,4 +917,80 @@ test('sampleStraightArrow flies straight to monster and sampleConvergingLetter g
   assert.ok(rStart > 0.18, `Expected spread-out letters near t=0, got r=${rStart}`);
   assert.ok(rMid < rStart && rEnd < 0.02, `Expected letters to converge into orb: ${rStart} -> ${rMid} -> ${rEnd}`);
   assert.ok(lMid.opacity > 0.5);
+});
+
+test('Task 2 Bow hides arrow at idle, shows only during cast/shoot on outer edge of hand without finger clipping', () => {
+  assert.equal(isBowArrowVisible('idle'), false);
+  assert.equal(isBowArrowVisible('hit'), false);
+  assert.equal(isBowArrowVisible('dodge'), false);
+  assert.equal(isBowArrowVisible('victory'), false);
+  assert.equal(isBowArrowVisible('defeat'), false);
+  assert.equal(isBowArrowVisible('cast'), true);
+  assert.equal(isBowArrowVisible('shoot'), true);
+
+  // Outer shelf offset keeps arrow outside grip shaft and above curled fingers
+  assert.ok(Math.abs(BOW_ARROW_REST_OFFSET.x) >= 0.032, 'Arrow must sit on outer edge of bow/hand');
+  assert.ok(BOW_ARROW_REST_OFFSET.y >= 0.04, 'Arrow must rest above hand grip without piercing fingers');
+});
+
+test('Task 2 Floating Grimoire stays >= 0.3m from rightHand in both idle and cast poses, bobs +-4cm, and flips pages fast on cast', () => {
+  const bookGrip = getWeaponGrip('mage', 1);
+  const idlePose = sampleIdlePose(0);
+
+  // Check clearance across idle cycle
+  for (const sec of [0, 0.5, 1.0, 2.0, 3.0]) {
+    const p = sampleIdlePose(sec);
+    const bob = sampleFloatingBookOffset(sec, { reducedMotion: false });
+    assert.ok(Math.abs(bob.dy) <= 0.041, `Book bob should stay within +-4cm, got ${bob.dy}`);
+    const bookCenter = {
+      x: bookGrip.position.x + bob.dx,
+      y: bookGrip.position.y + bob.dy,
+      z: bookGrip.position.z + bob.dz,
+    };
+    const dist = computeBookHandClearance(p, bookCenter);
+    assert.ok(dist >= 0.3, `Book center too close to rightHand at idle t=${sec}s: ${dist.toFixed(3)}m`);
+  }
+
+  // Check clearance across full castBook and cast animations
+  for (const animName of ['castBook', 'cast']) {
+    for (let i = 0; i <= 10; i += 1) {
+      const progress = i / 10;
+      const { pose } = sampleActionPose(animName, progress, idlePose);
+      const dist = computeBookHandClearance(pose, bookGrip.position);
+      assert.ok(
+        dist >= 0.3,
+        `Book center too close to rightHand during ${animName} at t=${progress}: ${dist.toFixed(3)}m`,
+      );
+    }
+  }
+
+  // Page flip is faster & wider during cast than idle, and zero under reducedMotion
+  assert.equal(sampleBookPageFlip(0.4, { casting: true, reducedMotion: true }), 0);
+  let maxIdle = 0;
+  let maxCast = 0;
+  for (let i = 0; i < 40; i += 1) {
+    const t = i * 0.02;
+    maxIdle = Math.max(maxIdle, Math.abs(sampleBookPageFlip(t, { casting: false })));
+    maxCast = Math.max(maxCast, Math.abs(sampleBookPageFlip(t, { casting: true })));
+  }
+  assert.ok(maxCast > maxIdle * 2, `Cast page flip (${maxCast}) should be much faster/wider than idle (${maxIdle})`);
+});
+
+test('Task 2 Kotoba Greatsword defines ~1.1m dark steel blade (#2b2f3a) and 0.4s rune glow + crit teal-gold aura', () => {
+  assert.equal(GREATSWORD_SPEC.bladeColor, '#2b2f3a');
+  assert.ok(GREATSWORD_SPEC.bladeLengthM >= 1.0 && GREATSWORD_SPEC.bladeLengthM <= 1.2);
+  assert.equal(GREATSWORD_SPEC.glowDurationSec, 0.4);
+
+  const idleGlow = sampleSwordRuneGlow(-1);
+  const hitPeak = sampleSwordRuneGlow(0.12, { crit: false });
+  const hitAfter = sampleSwordRuneGlow(0.45, { crit: false });
+  const critPeak = sampleSwordRuneGlow(0.12, { crit: true });
+
+  assert.ok(hitPeak.emissiveIntensity > idleGlow.emissiveIntensity * 2);
+  assert.equal(hitPeak.auraOpacity, 0);
+  assert.equal(hitAfter.emissiveIntensity, idleGlow.emissiveIntensity);
+
+  assert.ok(critPeak.emissiveIntensity > hitPeak.emissiveIntensity);
+  assert.ok(critPeak.auraOpacity > 0.5);
+  assert.ok(critPeak.critBlend > 0.3);
 });

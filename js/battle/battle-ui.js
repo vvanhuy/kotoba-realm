@@ -1562,6 +1562,7 @@ export function openBattle(monsterId, profile, options = {}) {
         const attackSpec = selectAttackAnimationForJob(workingProfile.job, {
           reducedMotion: reduced,
         });
+        arenaHandle.pulseWeaponGlow?.({ crit: isCrit, reducedMotion: reduced });
         const castPromise = arenaHandle.animator.play(attackSpec.actionName, {
           reducedMotion: reduced,
           durationSec: attackSpec.durationSec,

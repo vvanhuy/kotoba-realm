@@ -116,6 +116,7 @@ async function runEmbedMode({ monster, mode, lang, weapon, closeup }) {
     const arena = window.__kr?.battle?.getArena?.();
     if (!arena) return false;
     const spec = selectAttackAnimationForJob(job, { reducedMotion });
+    arena.pulseWeaponGlow?.({ crit, reducedMotion });
     const animP = arena.animator.play(spec.actionName, {
       reducedMotion,
       durationSec: spec.durationSec,

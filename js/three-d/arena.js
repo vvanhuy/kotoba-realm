@@ -21,6 +21,8 @@ import {
   ARENA_CONFIG,
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
+  BOW_ARROW_REST_OFFSET,
+  GREATSWORD_SPEC,
   computeArenaCamera,
   computeHandCloseupCamera,
   computeSafeModelScale,
@@ -29,10 +31,12 @@ import {
   getHandGripFingerPose,
   getWeaponGrip,
   isArenaPropClear,
+  isBowArrowVisible,
   ndcToContainerPx,
   resolveJobId,
   resolveMonsterClipName,
   resolveWeaponId,
+  sampleBookPageFlip,
   sampleCameraShake,
   sampleConvergingLetter,
   sampleDodgeRing,
@@ -41,6 +45,7 @@ import {
   sampleHealParticle,
   sampleProjectileArc,
   sampleStraightArrow,
+  sampleSwordRuneGlow,
 } from './arena-math.js';
 import { createHeroAnimator, selectAttackAnimationForJob } from './hero-animator.js';
 
@@ -370,6 +375,64 @@ function buildClearingEnvironment(theme = null) {
   return group;
 }
 
+function makeGrimoirePageTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#e6fffb';
+    ctx.fillRect(0, 0, 128, 192);
+    ctx.strokeStyle = '#2ec4b6';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 112, 176);
+
+    ctx.fillStyle = '#0f766e';
+    ctx.font = 'bold 16px Georgia, serif';
+    ctx.textAlign = 'center';
+    const lines = ['A B C D', 'W O R D', 'S P E L L', 'L I G H T', 'R U N E', 'K O T O B A'];
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, 64, 38 + idx * 26);
+    });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBladeRuneTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 512);
+    // Engraved central teal channel + luminous English letters along the blade
+    ctx.strokeStyle = 'rgba(46, 196, 182, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(64, 24);
+    ctx.lineTo(64, 488);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.shadowColor = '#2ec4b6';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#5eead4';
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const chars = ['K', 'O', 'T', 'O', 'B', 'A', 'W', 'O', 'R', 'D'];
+    chars.forEach((ch, i) => {
+      ctx.fillText(ch, 64, 52 + i * 44);
+    });
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildHeroWeapon(jobInput, forwardSign = 1) {
   const job = resolveJobId(jobInput);
   const grip = getWeaponGrip(job, forwardSign);
@@ -380,173 +443,330 @@ function buildHeroWeapon(jobInput, forwardSign = 1) {
 
   const tipMarker = new THREE.Object3D();
   tipMarker.name = 'kr-weapon-tip';
+  const extraTextures = [];
 
   if (grip.weaponId === 'book') {
-    // Glowing arcane grimoire floating beside hero's right hip (~0.36m lateral) — NOT attached to hand
-    const coverMat = makeToonMaterial('#23354d');
-    const goldMat = makeToonMaterial('#d9b468');
-    const pageMat = makeToonMaterial('#f4f1ea');
+    // Open Kotoba Grimoire floating beside right shoulder (~0.58m outward, +0.24m forward)
+    const coverMat = makeToonMaterial('#1e2d45');
+    const goldMat = makeToonMaterial('#d4a64a');
+    const pageTex = makeGrimoirePageTexture();
+    extraTextures.push(pageTex);
+
+    const pageMat = new THREE.MeshStandardMaterial({
+      color: '#ecfeff',
+      map: pageTex,
+      emissive: new THREE.Color('#2ec4b6'),
+      emissiveMap: pageTex,
+      emissiveIntensity: 0.72,
+      roughness: 0.35,
+      metalness: 0.05,
+    });
+    const flipPageMat = new THREE.MeshStandardMaterial({
+      color: '#f0fdfa',
+      emissive: new THREE.Color('#2ec4b6'),
+      emissiveIntensity: 0.85,
+      side: THREE.DoubleSide,
+      roughness: 0.3,
+    });
     const sigilMat = new THREE.MeshStandardMaterial({
       color: '#2ec4b6',
       emissive: new THREE.Color('#2ec4b6'),
-      emissiveIntensity: 1.25,
+      emissiveIntensity: 1.35,
       roughness: 0.2,
       metalness: 0.1,
     });
 
     const bookGroup = new THREE.Group();
 
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.04), goldMat);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.3, 0.044), goldMat);
     bookGroup.add(spine);
 
-    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.26, 0.02), coverMat);
-    leftCover.position.set(-0.085, 0, 0.022);
-    leftCover.rotation.y = 0.35;
+    // Wide-open covers (pre-opened grimoire)
+    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.022), coverMat);
+    leftCover.position.set(-0.105, 0, 0.03);
+    leftCover.rotation.y = 0.42;
     bookGroup.add(leftCover);
 
-    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.26, 0.02), coverMat);
-    rightCover.position.set(0.085, 0, 0.022);
-    rightCover.rotation.y = -0.35;
+    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.022), coverMat);
+    rightCover.position.set(0.105, 0, 0.03);
+    rightCover.rotation.y = -0.42;
     bookGroup.add(rightCover);
 
-    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.225, 0.022), pageMat);
-    leftPages.position.set(-0.078, 0, 0.038);
-    leftPages.rotation.y = 0.32;
+    // Open glowing teal pages
+    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.265, 0.024), pageMat);
+    leftPages.position.set(-0.095, 0, 0.048);
+    leftPages.rotation.y = 0.38;
     bookGroup.add(leftPages);
 
-    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.225, 0.022), pageMat);
-    rightPages.position.set(0.078, 0, 0.038);
-    rightPages.rotation.y = -0.32;
+    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.265, 0.024), pageMat);
+    rightPages.position.set(0.095, 0, 0.048);
+    rightPages.rotation.y = -0.38;
     bookGroup.add(rightPages);
 
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.062, 0), sigilMat);
-    crystal.position.set(0, 0.02, 0.16);
+    // Hinged flipping pages pivoted along the spine (flutter at idle, flip fast on cast)
+    const flipPages = [];
+    for (let i = 0; i < 3; i += 1) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, 0, 0.036 + i * 0.005);
+      const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.25), flipPageMat);
+      leaf.position.set(0.082, 0, 0);
+      pivot.add(leaf);
+      bookGroup.add(pivot);
+      flipPages.push(pivot);
+    }
+
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), sigilMat);
+    crystal.position.set(0, 0.02, 0.19);
     bookGroup.add(crystal);
 
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.098, 0.012, 8, 20),
-      new THREE.MeshBasicMaterial({ color: '#f0d28c' }),
+      new THREE.TorusGeometry(0.105, 0.011, 8, 22),
+      new THREE.MeshBasicMaterial({ color: '#5eead4' }),
     );
-    halo.position.set(0, 0.02, 0.16);
+    halo.position.set(0, 0.02, 0.19);
     bookGroup.add(halo);
 
-    // Spell orb launches directly from the floating grimoire crystal
-    tipMarker.position.set(0, 0.02, 0.23);
+    // Spell orb & converging letters spawn in front of the open grimoire pages
+    tipMarker.position.set(0, 0.02, 0.26);
     bookGroup.add(tipMarker);
     group.add(bookGroup);
-    return { group, tipMarker, animatedPart: crystal, grip };
+    return {
+      group,
+      tipMarker,
+      animatedPart: crystal,
+      flipPages,
+      pageMat,
+      extraTextures,
+      grip,
+    };
   }
 
   if (grip.weaponId === 'bow') {
-    // Low-poly upright recurve bow centered on the grip handle inside leftHand palm
+    // Low-poly upright recurve bow centered on grip inside leftHand palm.
+    // Arrow is HIDDEN at idle and only appears on the outer edge/shelf during cast/shoot.
     const woodMat = makeToonMaterial('#8a5a36');
-    const goldMat = makeToonMaterial('#d9b468');
+    const goldMat = makeToonMaterial('#d4a64a');
     const stringMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
     const arrowMat = new THREE.MeshStandardMaterial({
       color: '#2ec4b6',
       emissive: new THREE.Color('#2ec4b6'),
-      emissiveIntensity: 1.0,
+      emissiveIntensity: 1.05,
       roughness: 0.25,
     });
 
     const bowGroup = new THREE.Group();
 
-    // Grip cylinder centered at (0,0,0) so the bow's center rests inside the curled left palm
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 6), goldMat);
     bowGroup.add(handle);
 
-    const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.018, 0.36, 6), woodMat);
-    upperLimb.position.set(0, 0.23, -0.05);
+    const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.018, 0.38, 6), woodMat);
+    upperLimb.position.set(0, 0.24, -0.05);
     upperLimb.rotation.x = -0.34;
     bowGroup.add(upperLimb);
 
-    const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.013, 0.36, 6), woodMat);
-    lowerLimb.position.set(0, -0.23, -0.05);
+    const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.013, 0.38, 6), woodMat);
+    lowerLimb.position.set(0, -0.24, -0.05);
     lowerLimb.rotation.x = 0.34;
     bowGroup.add(lowerLimb);
 
     const upperTip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.08, 6), goldMat);
-    upperTip.position.set(0, 0.41, -0.12);
+    upperTip.position.set(0, 0.43, -0.12);
     upperTip.rotation.x = -0.5;
     bowGroup.add(upperTip);
 
     const lowerTip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.08, 6), goldMat);
-    lowerTip.position.set(0, -0.41, -0.12);
+    lowerTip.position.set(0, -0.43, -0.12);
     lowerTip.rotation.x = Math.PI + 0.5;
     bowGroup.add(lowerTip);
 
-    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.8, 4), stringMat);
+    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.84, 4), stringMat);
     bowString.position.set(0, 0, -0.13);
     bowGroup.add(bowString);
 
+    // Nocked arrow positioned strictly on outer edge above curled fingers — HIDDEN at idle!
+    const sideSign = forwardSign < 0 ? -1 : 1;
     const nockedArrow = new THREE.Group();
-    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.52, 5), arrowMat);
+    nockedArrow.position.set(
+      BOW_ARROW_REST_OFFSET.x * sideSign,
+      BOW_ARROW_REST_OFFSET.y,
+      BOW_ARROW_REST_OFFSET.z,
+    );
+    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.56, 5), arrowMat);
     arrowShaft.rotation.x = Math.PI / 2;
-    arrowShaft.position.set(0, 0.02, 0.14);
     nockedArrow.add(arrowShaft);
 
-    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.09, 4), arrowMat);
+    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.095, 4), arrowMat);
     arrowHead.rotation.x = Math.PI / 2;
-    arrowHead.position.set(0, 0.02, 0.42);
+    arrowHead.position.set(0, 0, 0.3);
     nockedArrow.add(arrowHead);
+
+    nockedArrow.visible = false; // Never visible when standing idle
     bowGroup.add(nockedArrow);
 
-    tipMarker.position.set(0, 0.02, 0.47);
+    tipMarker.position.set(
+      BOW_ARROW_REST_OFFSET.x * sideSign,
+      BOW_ARROW_REST_OFFSET.y,
+      BOW_ARROW_REST_OFFSET.z + 0.34,
+    );
     bowGroup.add(tipMarker);
     group.add(bowGroup);
-    return { group, tipMarker, animatedPart: arrowHead, nockedArrow, bowString, grip };
+    return {
+      group,
+      tipMarker,
+      animatedPart: null,
+      nockedArrow,
+      nockedArrowBaseZ: BOW_ARROW_REST_OFFSET.z,
+      bowString,
+      extraTextures,
+      grip,
+    };
   }
 
-  // Default: Swordsman (劍士) — Runic Longsword centered on handle inside rightHand palm
-  const gripMat = makeToonMaterial('#3d2c24');
-  const goldMat = makeToonMaterial('#d9b468');
+  // Default: Swordsman (劍士) — Original Low-Poly Kotoba Greatsword (~1.1m dark steel blade #2b2f3a)
+  const leatherMat = makeToonMaterial(GREATSWORD_SPEC.gripColor);
+  const wrapMat = makeToonMaterial('#2d1b12');
+  const guardMat = new THREE.MeshStandardMaterial({
+    color: GREATSWORD_SPEC.guardColor,
+    roughness: 0.32,
+    metalness: 0.58,
+  });
   const bladeMat = new THREE.MeshStandardMaterial({
-    color: '#e2ecf8',
-    emissive: new THREE.Color('#2ec4b6'),
-    emissiveIntensity: 0.22,
-    roughness: 0.28,
-    metalness: 0.55,
+    color: GREATSWORD_SPEC.bladeColor,
+    emissive: new THREE.Color('#0f2c33'),
+    emissiveIntensity: 0.18,
+    roughness: 0.34,
+    metalness: 0.62,
+  });
+  const bladeRuneTex = makeBladeRuneTexture();
+  extraTextures.push(bladeRuneTex);
+  const bladeRuneMat = new THREE.MeshStandardMaterial({
+    color: GREATSWORD_SPEC.runeColor,
+    map: bladeRuneTex,
+    emissive: new THREE.Color(GREATSWORD_SPEC.runeColor),
+    emissiveMap: bladeRuneTex,
+    emissiveIntensity: 0.78,
+    transparent: true,
+    roughness: 0.2,
+    metalness: 0.1,
+    depthWrite: false,
   });
   const gemMat = new THREE.MeshStandardMaterial({
-    color: '#2ec4b6',
-    emissive: new THREE.Color('#2ec4b6'),
+    color: GREATSWORD_SPEC.runeColor,
+    emissive: new THREE.Color(GREATSWORD_SPEC.runeColor),
     emissiveIntensity: 1.0,
     roughness: 0.2,
+  });
+  const critAuraMat = new THREE.MeshBasicMaterial({
+    color: GREATSWORD_SPEC.runeColor,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
 
   const swordGroup = new THREE.Group();
 
-  // Handle cylinder centered at (0,0,0) inside the curled right palm; blade extends along +Y
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.17, 6), gripMat);
+  // Leather-wrapped handle centered at (0, 0, 0) inside curled right palm
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.22, 6), leatherMat);
   swordGroup.add(handle);
+  for (const ry of [-0.07, -0.025, 0.02, 0.065]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0045, 5, 10), wrapMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = ry;
+    swordGroup.add(band);
+  }
 
-  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), gemMat);
-  pommel.position.set(0, -0.095, 0);
+  // Faceted bronze-gold pommel with teal crystal core
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), guardMat);
+  pommel.position.set(0, -0.125, 0);
   swordGroup.add(pommel);
+  const pommelGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), gemMat);
+  pommelGem.position.set(0, -0.15, 0);
+  swordGroup.add(pommelGem);
 
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.034, 0.044), goldMat);
-  guard.position.set(0, 0.095, 0);
-  swordGroup.add(guard);
+  // Sculpted bronze-gold crossguard
+  const guardCore = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.044, 0.056), guardMat);
+  guardCore.position.set(0, 0.125, 0);
+  swordGroup.add(guardCore);
 
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.6, 0.016), bladeMat);
-  blade.position.set(0, 0.405, 0);
-  swordGroup.add(blade);
+  const guardWingL = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.09, 4), guardMat);
+  guardWingL.position.set(-0.16, 0.14, 0);
+  guardWingL.rotation.z = 1.25;
+  swordGroup.add(guardWingL);
 
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 4), bladeMat);
-  bladeTip.position.set(0, 0.78, 0);
+  const guardWingR = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.09, 4), guardMat);
+  guardWingR.position.set(0.16, 0.14, 0);
+  guardWingR.rotation.z = -1.25;
+  swordGroup.add(guardWingR);
+
+  const guardGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), gemMat);
+  guardGem.position.set(0, 0.125, 0.03);
+  swordGroup.add(guardGem);
+
+  // Broad dark-steel greatsword blade (#2b2f3a), total blade length ~1.10m (0.90m body + 0.20m point)
+  const bladeBodyLen = 0.9;
+  const bladeTipLen = 0.2;
+  const bladeBody = new THREE.Mesh(
+    new THREE.BoxGeometry(GREATSWORD_SPEC.bladeWidthM, bladeBodyLen, 0.026),
+    bladeMat,
+  );
+  bladeBody.position.set(0, 0.145 + bladeBodyLen / 2, 0);
+  swordGroup.add(bladeBody);
+
+  // Chamfered steel edge bevels for low-poly greatsword silhouette
+  const bladeEdge = new THREE.Mesh(
+    new THREE.BoxGeometry(GREATSWORD_SPEC.bladeWidthM + 0.024, bladeBodyLen - 0.02, 0.01),
+    bladeMat,
+  );
+  bladeEdge.position.set(0, 0.145 + bladeBodyLen / 2, 0);
+  swordGroup.add(bladeEdge);
+
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.096, bladeTipLen, 4), bladeMat);
+  bladeTip.position.set(0, 0.145 + bladeBodyLen + bladeTipLen / 2, 0);
   bladeTip.rotation.y = Math.PI / 4;
-  bladeTip.scale.set(1.0, 1.0, 0.35);
+  bladeTip.scale.set(1.0, 1.0, 0.24);
   swordGroup.add(bladeTip);
+
+  // Engraved glowing teal English letters along BOTH sides of the dark-steel blade
+  const runePlaneGeo = new THREE.PlaneGeometry(0.095, 0.8);
+  const runeStripFront = new THREE.Mesh(runePlaneGeo, bladeRuneMat);
+  runeStripFront.position.set(0, 0.16 + bladeBodyLen / 2, 0.0155);
+  swordGroup.add(runeStripFront);
+
+  const runeStripBack = new THREE.Mesh(runePlaneGeo, bladeRuneMat);
+  runeStripBack.position.set(0, 0.16 + bladeBodyLen / 2, -0.0155);
+  runeStripBack.rotation.y = Math.PI;
+  swordGroup.add(runeStripBack);
+
+  // Crit teal-gold aura shell (hidden at idle; flares on crit)
+  const critAuraMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(GREATSWORD_SPEC.bladeWidthM + 0.07, bladeBodyLen + 0.16, 0.08),
+    critAuraMat,
+  );
+  critAuraMesh.position.set(0, 0.18 + bladeBodyLen / 2, 0);
+  critAuraMesh.visible = false;
+  swordGroup.add(critAuraMesh);
 
   const baseMarker = new THREE.Object3D();
   baseMarker.name = 'kr-weapon-base';
-  baseMarker.position.set(0, 0.14, 0);
+  baseMarker.position.set(0, 0.18, 0);
   swordGroup.add(baseMarker);
 
-  tipMarker.position.set(0, 0.87, 0);
+  tipMarker.position.set(0, 0.145 + bladeBodyLen + bladeTipLen, 0);
   swordGroup.add(tipMarker);
   group.add(swordGroup);
-  return { group, tipMarker, baseMarker, animatedPart: null, grip };
+  return {
+    group,
+    tipMarker,
+    baseMarker,
+    animatedPart: null,
+    bladeRuneMat,
+    critAuraMesh,
+    critAuraMat,
+    extraTextures,
+    grip,
+  };
 }
 
 function buildPlaceholderBlock({ width, height, depth, bodyColor, accentColor, label, crown = false }) {
@@ -1405,9 +1625,24 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
   scene.add(heroAnchor);
 
   let animator = createNoopAnimator();
-  let attachedWeapon = null; // { group, tipMarker, animatedPart, parentBone, grip, fingerPose }
+  let attachedWeapon = null; // { group, tipMarker, animatedPart, parentBone, grip, fingerPose, ... }
   let weaponElapsed = 0;
+  let arrowInFlight = false;
+  let swordGlowPulse = null; // { elapsed, duration, crit, reducedMotion }
+  const SWORD_TEAL_COLOR = new THREE.Color(GREATSWORD_SPEC.runeColor);
+  const SWORD_GOLD_COLOR = new THREE.Color(GREATSWORD_SPEC.critAuraColor);
+  const SWORD_TMP_COLOR = new THREE.Color();
   const heroForwardSign = heroVrm && heroVrm.meta && heroVrm.meta.metaVersion === '0' ? -1 : 1;
+
+  function pulseWeaponGlow({ crit = false, reducedMotion = false } = {}) {
+    if (disposed || !attachedWeapon) return;
+    swordGlowPulse = {
+      elapsed: 0,
+      duration: GREATSWORD_SPEC.glowDurationSec,
+      crit: Boolean(crit),
+      reducedMotion: Boolean(reducedMotion),
+    };
+  }
 
   function applyHandFingerGrip() {
     if (!heroVrm?.humanoid || !attachedWeapon?.fingerPose) return;
@@ -1970,6 +2205,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     scene.add(fxGroup);
 
     const nocked = attachedWeapon?.nockedArrow || null;
+    arrowInFlight = true;
     if (nocked) nocked.visible = false;
 
     return new Promise((resolve) => {
@@ -1990,7 +2226,8 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
         cleanup() {
           if (!activeFx.has(fx)) return;
           activeFx.delete(fx);
-          if (nocked) nocked.visible = true;
+          arrowInFlight = false;
+          if (nocked) nocked.visible = isBowArrowVisible(animator.current);
           scene.remove(fxGroup);
           shaftGeo.dispose();
           shaftMat.dispose();
@@ -2588,7 +2825,11 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     }
     if (attachedWeapon) {
       weaponElapsed += delta;
-      if (attachedWeapon.grip?.weaponId === 'book' && attachedWeapon.basePos && attachedWeapon.baseRot) {
+      const wId = attachedWeapon.grip?.weaponId;
+      const curState = animator.current;
+
+      if (wId === 'book' && attachedWeapon.basePos && attachedWeapon.baseRot) {
+        const isBookCasting = curState === 'castBook' || curState === 'cast';
         const off = sampleFloatingBookOffset(weaponElapsed, { reducedMotion });
         attachedWeapon.group.position.set(
           attachedWeapon.basePos.x + off.dx,
@@ -2600,7 +2841,59 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
           attachedWeapon.baseRot.y + off.dRotY,
           attachedWeapon.baseRot.z + off.dRotZ,
         );
+        if (Array.isArray(attachedWeapon.flipPages)) {
+          attachedWeapon.flipPages.forEach((pivot, idx) => {
+            const angle = sampleBookPageFlip(weaponElapsed + idx * 0.16, {
+              casting: isBookCasting,
+              reducedMotion,
+            });
+            pivot.rotation.y = -0.35 - Math.abs(angle);
+          });
+        }
+        if (attachedWeapon.pageMat) {
+          attachedWeapon.pageMat.emissiveIntensity = isBookCasting ? 1.45 : 0.72;
+        }
       }
+
+      if (wId === 'bow' && attachedWeapon.nockedArrow) {
+        const showArrow = isBowArrowVisible(curState) && !arrowInFlight;
+        attachedWeapon.nockedArrow.visible = showArrow;
+        if (showArrow && Number.isFinite(attachedWeapon.nockedArrowBaseZ)) {
+          const drawPull = reducedMotion ? 0 : Math.sin(weaponElapsed * 10) * 0.035;
+          attachedWeapon.nockedArrow.position.z = attachedWeapon.nockedArrowBaseZ - Math.abs(drawPull);
+        }
+      }
+
+      if (wId === 'sword' && attachedWeapon.bladeRuneMat) {
+        let glowSample;
+        if (swordGlowPulse) {
+          swordGlowPulse.elapsed += delta;
+          glowSample = sampleSwordRuneGlow(swordGlowPulse.elapsed, {
+            durationSec: swordGlowPulse.duration,
+            crit: swordGlowPulse.crit,
+            reducedMotion: swordGlowPulse.reducedMotion || reducedMotion,
+          });
+          if (swordGlowPulse.elapsed >= swordGlowPulse.duration) {
+            swordGlowPulse = null;
+          }
+        } else {
+          glowSample = sampleSwordRuneGlow(-1);
+        }
+        attachedWeapon.bladeRuneMat.emissiveIntensity = glowSample.emissiveIntensity;
+        SWORD_TMP_COLOR.copy(SWORD_TEAL_COLOR).lerp(SWORD_GOLD_COLOR, glowSample.critBlend);
+        attachedWeapon.bladeRuneMat.emissive.copy(SWORD_TMP_COLOR);
+
+        if (attachedWeapon.critAuraMesh && attachedWeapon.critAuraMat) {
+          const showAura = glowSample.auraOpacity > 0.01;
+          attachedWeapon.critAuraMesh.visible = showAura;
+          if (showAura) {
+            attachedWeapon.critAuraMat.opacity = glowSample.auraOpacity;
+            attachedWeapon.critAuraMat.color.copy(SWORD_TMP_COLOR);
+            attachedWeapon.critAuraMesh.scale.set(glowSample.auraScale, 1, glowSample.auraScale);
+          }
+        }
+      }
+
       if (attachedWeapon.animatedPart && !reducedMotion) {
         attachedWeapon.animatedPart.rotation.y += delta * 2.2;
       }
@@ -2682,7 +2975,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
       if (attachedWeapon.parentBone && attachedWeapon.group.parent === attachedWeapon.parentBone) {
         attachedWeapon.parentBone.remove(attachedWeapon.group);
       }
-      disposeObjectSubtree(attachedWeapon.group);
+      disposeObjectSubtree(attachedWeapon.group, attachedWeapon.extraTextures || []);
       attachedWeapon = null;
     }
 
@@ -2718,6 +3011,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     getDebugMetrics,
     setHandCloseup,
     setBossPhase2,
+    pulseWeaponGlow,
     dispose,
   };
 }

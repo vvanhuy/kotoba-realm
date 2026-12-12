@@ -652,11 +652,11 @@ export function sampleActionPose(actionName, progress, idlePose, options = {}) {
     channelPose.bones.spine.x = 0.1;
     channelPose.bones.chest.y = -0.18;
     channelPose.bones.head.y = 0.12;
-    // Right hand lifts out toward the floating grimoire beside right hip
-    channelPose.bones.rightUpperArm.x = -0.16;
-    channelPose.bones.rightUpperArm.y = 0.62;
-    channelPose.bones.rightUpperArm.z = 0.42;
-    channelPose.bones.rightLowerArm.y = 0.38;
+    // Right hand lifts gracefully toward the floating grimoire beside right shoulder (keeping >= 0.35m clearance)
+    channelPose.bones.rightUpperArm.x = -0.14;
+    channelPose.bones.rightUpperArm.y = 0.82;
+    channelPose.bones.rightUpperArm.z = 0.56;
+    channelPose.bones.rightLowerArm.y = 0.62;
     channelPose.bones.rightLowerArm.z = 0;
     channelPose.bones.leftUpperArm.y = -0.35;
     channelPose.bones.leftUpperArm.z = -0.82;
