@@ -1151,9 +1151,9 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
   scene.background = new THREE.Color('#87c4f2');
   scene.fog = new THREE.Fog('#e9c89f', 15, 40);
 
-  const camSpec = computeArenaCamera(ARENA_CONFIG);
   const initialW = Math.max(container.clientWidth || 780, 1);
   const initialH = Math.max(container.clientHeight || Math.round((initialW * 9) / 16), 1);
+  const camSpec = computeArenaCamera(ARENA_CONFIG, initialW / initialH);
 
   const camera = new THREE.PerspectiveCamera(
     camSpec.fov,
@@ -1826,13 +1826,22 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman' }
     return { x: px.x, y: px.y, visible: projVec.z >= -1 && projVec.z <= 1 };
   }
 
-  // Responsive sizing via ResizeObserver + window fallback
+  // Responsive sizing via ResizeObserver + window fallback (adapts portrait camera FOV/distance automatically)
   function syncSize() {
     if (disposed) return;
     const w = Math.max(container.clientWidth || 0, 1);
     const h = Math.max(container.clientHeight || 0, 1);
     if (w <= 1 || h <= 1) return;
-    camera.aspect = w / h;
+    const aspect = w / h;
+    const nextCam = computeArenaCamera(ARENA_CONFIG, aspect);
+    camera.fov = nextCam.fov;
+    camera.aspect = aspect;
+    baseCamPos.set(nextCam.position.x, nextCam.position.y, nextCam.position.z);
+    baseCamTarget.set(nextCam.target.x, nextCam.target.y, nextCam.target.z);
+    if (!cameraShake) {
+      camera.position.copy(baseCamPos);
+      camera.lookAt(baseCamTarget);
+    }
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h, false);

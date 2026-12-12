@@ -2433,25 +2433,36 @@
     z-index: 11;
   }
 
+  .battle-overlay.is-3d-active .stage-turn-pill {
+    font-size: 14px;
+    padding: 3px 10px;
+  }
+
+  .battle-overlay.is-3d-active .stage-phase-pill,
+  .battle-overlay.is-3d-active .stage-weakness-pill {
+    font-size: 14px;
+    padding: 2px 8px;
+  }
+
   /* Enemy card top-left */
   .battle-overlay.is-3d-active #kr-enemy-hud {
-    top: 32px;
+    top: 38px;
     left: 6px;
     right: auto;
-    width: calc(50% - 10px);
-    max-width: 174px;
-    padding: 5px 7px;
+    width: calc(50% - 9px);
+    max-width: 176px;
+    padding: 6px 8px;
   }
 
   /* Compact Hero HUD moved to top-right on 375px */
   .battle-overlay.is-3d-active #kr-player-hud {
-    top: 32px;
+    top: 38px;
     right: 6px;
     bottom: auto;
     left: auto;
-    width: calc(50% - 10px);
+    width: calc(50% - 9px);
     max-width: 176px;
-    padding: 5px 7px;
+    padding: 6px 8px;
   }
 
   .battle-overlay.is-3d-active #kr-player-hud .hero-hud-layout {
@@ -2464,20 +2475,26 @@
     border-radius: 6px;
   }
 
-  .battle-overlay.is-3d-active #kr-player-hud .stage-actor-name {
-    font-size: 0.72rem;
+  .battle-overlay.is-3d-active #kr-player-hud .stage-actor-name,
+  .battle-overlay.is-3d-active #kr-enemy-hud .stage-actor-name {
+    font-size: 14px;
   }
 
   .battle-overlay.is-3d-active #kr-player-hud .stage-actor-sub {
     display: inline;
-    font-size: 0.62rem;
+    font-size: 14px;
+  }
+
+  .battle-overlay.is-3d-active #kr-player-hud .stage-bar-labels,
+  .battle-overlay.is-3d-active #kr-enemy-hud .stage-bar-labels {
+    font-size: 14px;
   }
 
   .battle-overlay.is-3d-active #kr-player-hud .battle-rank-pill {
     display: none;
   }
 
-  /* Full-width question box anchored at bottom */
+  /* Full-width question box anchored at bottom (zero horizontal overflow, >= 14px text, >= 44px controls) */
   .battle-overlay.is-3d-active .battle-command-box {
     left: 6px;
     right: 6px;
@@ -2487,6 +2504,25 @@
     max-width: none;
     overflow: visible;
     padding: 10px 10px 8px;
+  }
+
+  .battle-command-box.kr-dq-panel .dq-panel-title {
+    font-size: 16px;
+  }
+
+  .battle-command-box.kr-dq-panel .dq-panel-box,
+  .battle-command-box.kr-dq-panel .battle-timer-label,
+  .battle-command-box.kr-dq-panel .battle-crit-badge,
+  .battle-command-box.kr-dq-panel .battle-order-progress,
+  .battle-command-box.kr-dq-panel .order-key-hint {
+    font-size: 14px;
+  }
+
+  .battle-command-box.kr-dq-panel .battle-util-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+    font-size: 14px;
   }
 
   .battle-command-box.kr-dq-panel .battle-options-grid {
@@ -2501,19 +2537,59 @@
   }
 
   .battle-command-box.kr-dq-panel .option-cursor {
-    width: 11px;
-    font-size: 0.78rem;
+    width: 12px;
+    font-size: 14px;
   }
 
   .battle-command-box.kr-dq-panel .option-key {
-    width: 20px;
-    height: 20px;
-    font-size: 0.7rem;
+    width: 22px;
+    height: 22px;
+    font-size: 14px;
   }
 
   .battle-command-box.kr-dq-panel .option-text {
     font-size: 17px;
     line-height: 1.2;
+  }
+
+  .battle-overlay.is-3d-active .battle-command-box .battle-feedback-title,
+  .battle-overlay.is-3d-active .battle-command-box .battle-word-recap,
+  .battle-overlay.is-3d-active .battle-command-box .battle-mentor-body,
+  .battle-overlay.is-3d-active .battle-command-box .battle-mentor-example,
+  .battle-overlay.is-3d-active .battle-command-box .battle-tag {
+    font-size: 14px;
+  }
+
+  .battle-overlay.is-3d-active .battle-command-box .battle-feedback-actions > button,
+  .battle-overlay.is-3d-active .battle-command-box .battle-speak-mini,
+  .battle-overlay.is-3d-active .battle-command-box .battle-order-actions > button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+
+  .battle-dodge-badge,
+  .battle-dodge-timer-label,
+  .battle-dodge-instruction,
+  .dodge-btn-key {
+    font-size: 14px;
+  }
+
+  .battle-dodge-prompt {
+    font-size: 18px;
+  }
+
+  .battle-result-card.kr-dq-panel {
+    padding: 16px 14px;
+    max-width: 100%;
+  }
+
+  .battle-result-reviewed-title,
+  .battle-reviewed-chip,
+  .battle-result-xp-labels,
+  .battle-result-xp-sub,
+  .result-stat-label,
+  .battle-result-keyhint {
+    font-size: 14px;
   }
 
   .battle-narration-line {
@@ -2724,9 +2800,19 @@
 
 @media (max-width: 480px) {
   .cutin-band {
+    width: 108%;
     height: 112px;
-    gap: 10px;
-    padding: 0 8%;
+    gap: 8px;
+    padding: 0 6%;
+  }
+
+  .cutin-art-wrap {
+    height: 116%;
+  }
+
+  .cutin-kicker {
+    font-size: 14px;
+    letter-spacing: 0.14em;
   }
 
   .cutin-title {
@@ -2921,21 +3007,34 @@
   }
 
   .battle-skill-btn {
-    min-height: 52px;
-    padding: 7px 8px;
+    min-height: 54px;
+    padding: 8px 8px;
     gap: 5px;
   }
 
   .skill-btn-name {
-    font-size: 1rem;
+    font-size: 16px;
   }
 
   .skill-btn-desc {
-    font-size: 0.68rem;
+    font-size: 14px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .skill-weak-badge {
+    font-size: 14px;
   }
 
   .battle-spell-form {
     flex-direction: column;
+  }
+
+  .battle-spell-input,
+  .battle-spell-submit,
+  .battle-listen-replay {
+    min-height: 46px;
+    font-size: 16px;
   }
 }
 

@@ -643,3 +643,78 @@ test('Task 1 analyzeLayoutOcclusion & evaluateArenaCheck compute exact overlap %
   assert.equal(failOccluded.pass, false);
   assert.equal(failOccluded.occlusionOk, false);
 });
+
+test('Task 4 portrait 375x812 camera pulls back and widens FOV so hero and all monsters stay inside viewport clear of mobile HUDs', () => {
+  const W = 367;
+  const H = 804;
+  const aspect = W / H;
+  const landscapeCam = computeArenaCamera(ARENA_CONFIG, 1264 / 784);
+  const portraitCam = computeArenaCamera(ARENA_CONFIG, aspect);
+
+  // Portrait camera widens FOV and pulls back compared to landscape
+  assert.ok(portraitCam.fov > landscapeCam.fov, 'Expected portrait FOV > landscape FOV');
+  const landDist = Math.hypot(
+    landscapeCam.position.x - landscapeCam.target.x,
+    landscapeCam.position.z - landscapeCam.target.z,
+  );
+  const portDist = Math.hypot(
+    portraitCam.position.x - portraitCam.target.x,
+    portraitCam.position.z - portraitCam.target.z,
+  );
+  assert.ok(portDist > landDist, 'Expected portrait camera distance > landscape distance');
+
+  const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const cross = (a, b) => ({
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  });
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+
+  const forward = norm(sub(portraitCam.target, portraitCam.position));
+  const right = norm(cross(forward, { x: 0, y: 1, z: 0 }));
+  const up = cross(right, forward);
+  const f = 1 / Math.tan(((portraitCam.fov * Math.PI) / 180) / 2);
+
+  const projectBox = (cx, cy0, cz, w, h, d) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const dx of [-w / 2, w / 2]) {
+      for (const dy of [0, h]) {
+        for (const dz of [-d / 2, d / 2]) {
+          const rel = sub({ x: cx + dx, y: cy0 + dy, z: cz + dz }, portraitCam.position);
+          const vx = dot(rel, right);
+          const vy = dot(rel, up);
+          const vz = dot(rel, forward);
+          const px = (((vx * (f / aspect)) / vz) * 0.5 + 0.5) * W;
+          const py = (-((vy * f) / vz) * 0.5 + 0.5) * H;
+          minX = Math.min(minX, px);
+          maxX = Math.max(maxX, px);
+          minY = Math.min(minY, py);
+          maxY = Math.max(maxY, py);
+        }
+      }
+    }
+    return { minX, maxX, minY, maxY };
+  };
+
+  const actors = [
+    { name: 'hero', x: ARENA_CONFIG.hero.x, z: ARENA_CONFIG.hero.z, w: 0.7, h: 1.86, d: 0.5 },
+    { name: 'slime', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 1.32, h: 1.12, d: 1.29 },
+    { name: 'golem', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 1.65, h: 1.8, d: 0.7 },
+    { name: 'boss1', x: ARENA_CONFIG.monster.x, z: ARENA_CONFIG.monster.z, w: 2.5, h: 2.23, d: 1.55 },
+  ];
+
+  for (const a of actors) {
+    const b = projectBox(a.x, 0, a.z, a.w, a.h, a.d);
+    assert.ok(b.minX >= 0 && b.maxX <= W, `${a.name} horizontally clipped on 375x812: ${b.minX.toFixed(1)}..${b.maxX.toFixed(1)}`);
+    assert.ok(b.minY >= 132, `${a.name} overlaps top mobile HUD (minY=${b.minY.toFixed(1)})`);
+    assert.ok(b.maxY <= 500, `${a.name} overlaps bottom mobile command box (maxY=${b.maxY.toFixed(1)})`);
+  }
+});

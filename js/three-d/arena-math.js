@@ -51,6 +51,16 @@ export const ARENA_CONFIG = {
     targetY: 0.94,
     targetZ: 0.0,
   },
+  // Portrait camera (375x812, aspect ~0.456): pulls back and widens FOV so hero + all monsters fit between top HUD and bottom panel
+  portraitCamera: {
+    fov: 56,
+    angleDeg: 18,
+    distance: 10.8,
+    height: 2.1,
+    targetX: -0.15,
+    targetY: 0.2,
+    targetZ: -0.8,
+  },
   lights: {
     hemi: {
       skyColor: 0xfff4e0,
@@ -108,18 +118,32 @@ export const ARENA_CONFIG = {
 /**
  * Compute JRPG ~22-25 deg side-angled camera position & lookAt target.
  * Placed on the front-right (+X, +Z) so the hero on the left shows their face clearly.
+ * When aspect < 1.15 (portrait/narrow mobile viewports like 375x812), smoothly pulls back
+ * and widens FOV so both hero and monster remain fully inside the viewport clear of HUD panels.
  */
-export function computeArenaCamera(config = ARENA_CONFIG) {
+export function computeArenaCamera(config = ARENA_CONFIG, aspect = 16 / 9) {
   const c = config.camera;
-  const rad = (c.angleDeg * Math.PI) / 180;
-  const x = c.targetX + Math.sin(rad) * c.distance;
-  const z = c.targetZ + Math.cos(rad) * c.distance;
+  const p = config.portraitCamera || ARENA_CONFIG.portraitCamera;
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.1 ? aspect : 16 / 9;
+  const portraitBlend = p ? clamp01((1.15 - safeAspect) / (1.15 - 0.456)) : 0;
+
+  const fov = portraitBlend > 0 ? lerp(c.fov, p.fov, portraitBlend) : c.fov;
+  const angleDeg = portraitBlend > 0 ? lerp(c.angleDeg, p.angleDeg, portraitBlend) : c.angleDeg;
+  const distance = portraitBlend > 0 ? lerp(c.distance, p.distance, portraitBlend) : c.distance;
+  const height = portraitBlend > 0 ? lerp(c.height, p.height, portraitBlend) : c.height;
+  const targetX = portraitBlend > 0 ? lerp(c.targetX, p.targetX, portraitBlend) : c.targetX;
+  const targetY = portraitBlend > 0 ? lerp(c.targetY, p.targetY, portraitBlend) : c.targetY;
+  const targetZ = portraitBlend > 0 ? lerp(c.targetZ, p.targetZ, portraitBlend) : c.targetZ;
+
+  const rad = (angleDeg * Math.PI) / 180;
+  const x = targetX + Math.sin(rad) * distance;
+  const z = targetZ + Math.cos(rad) * distance;
   return {
-    fov: c.fov,
+    fov,
     near: c.near,
     far: c.far,
-    position: { x, y: c.height, z },
-    target: { x: c.targetX, y: c.targetY, z: c.targetZ },
+    position: { x, y: height, z },
+    target: { x: targetX, y: targetY, z: targetZ },
   };
 }
 
