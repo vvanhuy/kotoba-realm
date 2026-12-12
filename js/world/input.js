@@ -28,7 +28,7 @@ function findHoverSign(obj) {
 
 export function attachWorldInput(
   canvas,
-  { camera, ground, getInteractables, getHoverables, onGroundTap, onInteractTap, onHoverSign },
+  { camera, ground, getInteractables, getHoverables, onGroundTap, onInteractTap, onHoverSign, onWheelZoom },
 ) {
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -128,11 +128,19 @@ export function attachWorldInput(
     activePointerId = null;
   }
 
+  function handleWheel(ev) {
+    if (!enabled || typeof onWheelZoom !== 'function') return;
+    if (!Number.isFinite(ev.deltaY) || ev.deltaY === 0) return;
+    ev.preventDefault();
+    onWheelZoom(ev.deltaY);
+  }
+
   canvas.addEventListener('pointerdown', handlePointerDown);
   canvas.addEventListener('pointerup', handlePointerUp);
   canvas.addEventListener('pointercancel', handlePointerCancel);
   canvas.addEventListener('pointermove', handlePointerMove);
   canvas.addEventListener('pointerleave', handlePointerLeave);
+  canvas.addEventListener('wheel', handleWheel, { passive: false });
 
   return {
     setEnabled(nextEnabled) {
@@ -149,6 +157,7 @@ export function attachWorldInput(
       canvas.removeEventListener('pointercancel', handlePointerCancel);
       canvas.removeEventListener('pointermove', handlePointerMove);
       canvas.removeEventListener('pointerleave', handlePointerLeave);
+      canvas.removeEventListener('wheel', handleWheel);
     },
   };
 }

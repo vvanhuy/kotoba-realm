@@ -17,13 +17,17 @@ import {
   createVillageNpcs,
 } from './actors.js';
 import { attachWorldInput } from './input.js';
+import {
+  VILLAGE_CAMERA_CONFIG,
+  clampCameraZoom,
+  computeVillageCameraPose,
+  stepCameraLerp,
+} from './world-math.js';
 
 const RANK_ORDER = { F: 0, E: 1, D: 2, C: 3, B: 4 };
 const WORLD_BOUNDS = { minX: -14.8, maxX: 14.8, minZ: -14.8, maxZ: 10.6 };
 const PLAYER_SPEED = 6.2; // units per second
 const PLAYER_RADIUS = 0.55;
-const CAMERA_OFFSET = new THREE.Vector3(0, 10.4, 11.0);
-const CAMERA_LOOK_OFFSET = new THREE.Vector3(0, 0.9, -0.4);
 const VILLAGE_MOTE_COUNT = 84; // Subtle daytime soft-dot motes (<= 300 cap)
 const VILLAGE_CLOUD_SPAN = 96;
 
@@ -40,8 +44,53 @@ function prefersReducedMotion() {
   );
 }
 
+function buildDistantMountains() {
+  const group = new THREE.Group();
+  group.name = 'kr-horizon-mountains';
+
+  const farMat = new THREE.MeshBasicMaterial({ color: '#6b8ab8', fog: true });
+  const midMat = new THREE.MeshBasicMaterial({ color: '#4f739e', fog: true });
+  const capMat = new THREE.MeshBasicMaterial({ color: '#eef4ff', fog: true });
+  const coneGeo = new THREE.ConeGeometry(1, 1, 5);
+
+  const peaks = [
+    // Northern & side skyline ring visible over village rooftops & trees
+    { x: -46, z: -42, r: 15, h: 19, far: true, snow: true },
+    { x: -24, z: -50, r: 17, h: 24, far: true, snow: true },
+    { x: 0, z: -54, r: 20, h: 27, far: true, snow: true },
+    { x: 25, z: -49, r: 16, h: 22, far: true, snow: true },
+    { x: 47, z: -40, r: 15, h: 18, far: true, snow: true },
+    { x: -34, z: -35, r: 12, h: 13, far: false, snow: false },
+    { x: -11, z: -39, r: 13, h: 15, far: false, snow: false },
+    { x: 14, z: -38, r: 13, h: 14, far: false, snow: false },
+    { x: 36, z: -33, r: 12, h: 12, far: false, snow: false },
+    { x: -50, z: -12, r: 14, h: 15, far: true, snow: false },
+    { x: 50, z: -10, r: 14, h: 15, far: true, snow: false },
+  ];
+
+  for (const p of peaks) {
+    const m = new THREE.Mesh(coneGeo, p.far ? farMat : midMat);
+    m.position.set(p.x, p.h / 2 - 0.5, p.z);
+    m.scale.set(p.r, p.h, p.r * 0.85);
+    m.rotation.y = p.x * 0.13;
+    m.raycast = () => {};
+    group.add(m);
+
+    if (p.snow) {
+      const cap = new THREE.Mesh(coneGeo, capMat);
+      cap.position.set(p.x, p.h * 0.84 - 0.5, p.z);
+      cap.scale.set(p.r * 0.32, p.h * 0.32, p.r * 0.28);
+      cap.rotation.y = m.rotation.y;
+      cap.raycast = () => {};
+      group.add(cap);
+    }
+  }
+
+  return { group, coneGeo, mats: [farMat, midMat, capMat] };
+}
+
 function buildVillageSkyDome() {
-  const geo = new THREE.SphereGeometry(78, 24, 16);
+  const geo = new THREE.SphereGeometry(96, 24, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -245,15 +294,30 @@ function applyRankVisibility(rt, profile) {
   rt.bossGate.setUnlocked(gateUnlocked);
 }
 
-function syncCamera(rt, immediate = false) {
-  const desiredPos = rt.player.group.position.clone().add(CAMERA_OFFSET);
-  if (immediate) {
-    rt.camera.position.copy(desiredPos);
-  } else {
-    rt.camera.position.lerp(desiredPos, 0.16);
+function syncCamera(rt, immediate = false, dt = 0.016) {
+  const aspect = rt.camera.aspect || 16 / 9;
+  const pose = computeVillageCameraPose({
+    playerPos: rt.player.group.position,
+    zoom: rt.cameraZoom,
+    aspect,
+  });
+
+  if (Math.abs(rt.camera.fov - pose.fov) > 0.05) {
+    rt.camera.fov = pose.fov;
+    rt.camera.updateProjectionMatrix();
   }
-  const lookTarget = rt.player.group.position.clone().add(CAMERA_LOOK_OFFSET);
-  rt.camera.lookAt(lookTarget);
+
+  if (immediate) {
+    rt.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    rt.cameraLookAt.set(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+  } else {
+    const nextPos = stepCameraLerp(rt.camera.position, pose.position, dt);
+    const nextLook = stepCameraLerp(rt.cameraLookAt, pose.lookAt, dt);
+    rt.camera.position.set(nextPos.x, nextPos.y, nextPos.z);
+    rt.cameraLookAt.set(nextLook.x, nextLook.y, nextLook.z);
+  }
+  rt.camera.lookAt(rt.cameraLookAt);
+  return pose;
 }
 
 function cancelScheduledFrame(rt) {
@@ -355,13 +419,15 @@ function tick(rt, now) {
     reducedMotion: !rt.ambientEnabled,
   });
 
-  // Camera follow settle check
-  const desiredCam = rt.player.group.position.clone().add(CAMERA_OFFSET);
-  if (rt.camera.position.distanceTo(desiredCam) > 0.03) {
-    syncCamera(rt, false);
+  // Camera follow settle check (smooth exponential lerp)
+  const camPose = syncCamera(rt, false, dt);
+  const camDistErr = Math.hypot(
+    rt.camera.position.x - camPose.position.x,
+    rt.camera.position.y - camPose.position.y,
+    rt.camera.position.z - camPose.position.z,
+  );
+  if (camDistErr > 0.025) {
     stillActive = true;
-  } else {
-    syncCamera(rt, true);
   }
 
   // Tap ring fade animation
@@ -471,12 +537,12 @@ export function initWorld(canvas, profile) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#7ec4f6');
-  // Warm sunlit horizon fog matching gradient sky dome
-  scene.fog = new THREE.Fog('#f0d8b8', 26, 62);
+  // Warm sunlit horizon fog matching gradient sky dome & distant mountains
+  scene.fog = new THREE.Fog('#f0d8b8', 36, 92);
 
   const width = canvas.clientWidth || window.innerWidth || 800;
   const height = canvas.clientHeight || window.innerHeight || 600;
-  const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 130);
+  const camera = new THREE.PerspectiveCamera(46, width / height, 0.4, 165);
   renderer.setSize(width, height, false);
 
   // Genshin-inspired warm afternoon 3-light rig (matching arena warmth, no shadow maps)
@@ -490,6 +556,9 @@ export function initWorld(canvas, profile) {
   const reducedMotion = prefersReducedMotion();
   const skyDome = buildVillageSkyDome();
   scene.add(skyDome.mesh);
+
+  const mountains = buildDistantMountains();
+  scene.add(mountains.group);
 
   const clouds = buildVillageClouds();
   const motes = reducedMotion ? null : buildVillageMotes(VILLAGE_MOTE_COUNT);
@@ -554,8 +623,11 @@ export function initWorld(canvas, profile) {
     maxPixelRatio: 1.5,
     env,
     skyDome,
+    mountains,
     clouds,
     motes,
+    cameraZoom: 1,
+    cameraLookAt: new THREE.Vector3(0, VILLAGE_CAMERA_CONFIG.lookY, 3.6 + VILLAGE_CAMERA_CONFIG.lookAheadZ),
     ambientEnabled: !reducedMotion,
     ambientElapsed: 0,
     fpsProbe: reducedMotion ? null : { stage: 'before', frames: 0, elapsed: 0, beforeFps: 0, afterFps: 0 },
@@ -603,6 +675,12 @@ export function initWorld(canvas, profile) {
           // Ignore hover listener errors
         }
       }
+    },
+    onWheelZoom(deltaY) {
+      if (rt.paused) return;
+      const step = deltaY > 0 ? VILLAGE_CAMERA_CONFIG.zoomWheelStep : -VILLAGE_CAMERA_CONFIG.zoomWheelStep;
+      rt.cameraZoom = clampCameraZoom(rt.cameraZoom + step);
+      scheduleFrame(rt);
     },
     onGroundTap(point) {
       if (rt.paused) return;
@@ -675,6 +753,7 @@ export function initWorld(canvas, profile) {
     const nextW = window.innerWidth || canvas.clientWidth || 800;
     const nextH = window.innerHeight || canvas.clientHeight || 600;
     rt.camera.aspect = nextW / nextH;
+    syncCamera(rt, true);
     rt.camera.updateProjectionMatrix();
     rt.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rt.maxPixelRatio));
     rt.renderer.setSize(nextW, nextH, false);
@@ -813,6 +892,11 @@ export function disposeWorld() {
     rt.scene.remove(rt.skyDome.mesh);
     rt.skyDome.geo.dispose();
     rt.skyDome.mat.dispose();
+  }
+  if (rt.mountains) {
+    rt.scene.remove(rt.mountains.group);
+    rt.mountains.coneGeo.dispose();
+    for (const m of rt.mountains.mats) m.dispose();
   }
   if (rt.clouds) {
     rt.scene.remove(rt.clouds.group);
