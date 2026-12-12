@@ -15,6 +15,12 @@ import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
 import {
+  CLITE_TELEGRAPH_MS,
+  createCliteDodge,
+  isCliteEnabled,
+  normalizeDodgeKey,
+} from './clite.js';
+import {
   isAnswerCorrect,
   judgeDodge,
   makeListenQuestion,
@@ -74,6 +80,13 @@ const TEXT = {
   dodgeYesKey: 'Y / 1',
   dodgeNoKey: 'N / 2',
   dodgeAria: '閃避判斷區',
+  cliteTitle: '方向閃避（C-lite）',
+  cliteFromLeft: '⬅️ 魔物從左側揮擊！快按 → 向右閃避！',
+  cliteFromRight: '➡️ 魔物從右側揮擊！快按 ← 向左閃避！',
+  cliteDodgeLeft: '← 向左閃避',
+  cliteDodgeRight: '→ 向右閃避',
+  cliteLeftKey: '← / A',
+  cliteRightKey: '→ / D',
   critTag: '暴擊 ×2',
   weakTag: '弱點 ×3',
   healTag: '補血咒語 +15 HP',
@@ -406,9 +419,13 @@ export function openBattle(monsterId, profile, options = {}) {
   let endVisualsPlayed = false;
   let isAnimating = false;
   let isDodgePhase = false;
+  let isCliteDodgePhase = false;
   let currentDodge = null;
   let dodgeStartAt = 0;
   let dodgeResolveFn = null;
+  let cliteResolveFn = null;
+  const cliteModeEnabled =
+    typeof window !== 'undefined' && isCliteEnabled(window.location?.search || '');
   let keyListenerAttached = false;
   let resultKeyHandler = null;
   let arenaHandle = null;
@@ -444,8 +461,10 @@ export function openBattle(monsterId, profile, options = {}) {
       dodgeTimerInterval = null;
     }
     isDodgePhase = false;
+    isCliteDodgePhase = false;
     currentDodge = null;
     dodgeResolveFn = null;
+    cliteResolveFn = null;
     for (const id of pendingTimers) {
       clearTimeout(id);
     }
@@ -505,7 +524,16 @@ export function openBattle(monsterId, profile, options = {}) {
     if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
 
     if (isDodgePhase) {
-      if (e.repeat || typeof dodgeResolveFn !== 'function') return;
+      if (e.repeat) return;
+      if (isCliteDodgePhase && typeof cliteResolveFn === 'function') {
+        const dir = normalizeDodgeKey(e.key);
+        if (dir) {
+          e.preventDefault();
+          cliteResolveFn(dir);
+        }
+        return;
+      }
+      if (typeof dodgeResolveFn !== 'function') return;
       const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
       if (key === 'y' || key === '1') {
         e.preventDefault();
@@ -1440,7 +1468,7 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
-  async function playCombatAnimations3d(events, hpSnapshot, { dodged } = {}) {
+  async function playCombatAnimations3d(events, hpSnapshot, { dodged, dodgeDir = null } = {}) {
     if (!arenaHandle || closed) return;
     const reduced = prefersReducedMotion();
     const steps = buildTurnSequence({ events, dodged, reducedMotion: reduced });
@@ -1533,7 +1561,7 @@ export function openBattle(monsterId, profile, options = {}) {
         if (closed || !arenaHandle) return;
 
         if (steps.includes('heroDodge')) {
-          const dir = rng() < 0.5 ? -1 : 1;
+          const dir = dodgeDir === -1 || dodgeDir === 1 ? dodgeDir : rng() < 0.5 ? -1 : 1;
           const dodgePromise = arenaHandle.animator.play('dodge', { dir });
           syncStageHud();
           setNarration(TEXT.narrDodgeOk);
@@ -1631,6 +1659,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
   function finishCounterPhase({
     dodged,
+    dodgeDir = null,
     givenValue,
     boxBefore,
     mainElapsedMs,
@@ -1684,11 +1713,147 @@ export function openBattle(monsterId, profile, options = {}) {
     });
 
     if (is3dMode) {
-      playCombatAnimations3d(events, { prevEnemyHp, prevPlayerHp }, { dodged });
+      playCombatAnimations3d(events, { prevEnemyHp, prevPlayerHp }, { dodged, dodgeDir });
     } else {
       setInputsLocked(false);
       playCombatAnimations(events, givenValue);
     }
+  }
+
+  function startCliteDodgePhase(ctx) {
+    const questionArea = container.querySelector('#kr-battle-question-area');
+    const dodgeArea = container.querySelector('#kr-battle-dodge-area');
+    if (!dodgeArea) {
+      finishCounterPhase({ ...ctx, dodged: false });
+      return;
+    }
+
+    const session = createCliteDodge({ telegraphMs: CLITE_TELEGRAPH_MS, rng });
+    isDodgePhase = true;
+    isCliteDodgePhase = true;
+    currentDodge = {
+      type: 'clite',
+      attackDir: session.attackDir,
+      safeDir: session.safeDir,
+      telegraphMs: session.telegraphMs,
+    };
+    setInputsLocked(true);
+
+    dodgeArea.textContent = '';
+
+    const panel = el('div', 'battle-dodge-panel kr-dq-panel');
+    panel.id = 'kr-dodge-panel';
+
+    const header = el('div', 'battle-dodge-header');
+    header.appendChild(el('span', 'battle-dodge-badge', `⚡ ${TEXT.cliteTitle}`));
+    const timerLabel = el(
+      'span',
+      'battle-dodge-timer-label',
+      `${(session.telegraphMs / 1000).toFixed(2)}${TEXT.timeSuffix}`,
+    );
+    timerLabel.id = 'kr-dodge-timer-label';
+    header.appendChild(timerLabel);
+    panel.appendChild(header);
+
+    const track = el('div', 'battle-dodge-timer-track');
+    const fill = el('div', 'battle-dodge-timer-fill');
+    fill.id = 'kr-dodge-timer-fill';
+    fill.style.width = '100%';
+    track.appendChild(fill);
+    panel.appendChild(track);
+
+    panel.appendChild(
+      el(
+        'div',
+        'battle-dodge-prompt',
+        session.attackDir === 'left' ? TEXT.cliteFromLeft : TEXT.cliteFromRight,
+      ),
+    );
+
+    const actions = el('div', 'battle-dodge-actions');
+    const leftBtn = el('button', 'battle-dodge-btn is-yes');
+    leftBtn.type = 'button';
+    leftBtn.id = 'kr-clite-left';
+    leftBtn.appendChild(el('span', 'dodge-btn-main', TEXT.cliteDodgeLeft));
+    leftBtn.appendChild(el('span', 'dodge-btn-key', TEXT.cliteLeftKey));
+
+    const rightBtn = el('button', 'battle-dodge-btn is-no');
+    rightBtn.type = 'button';
+    rightBtn.id = 'kr-clite-right';
+    rightBtn.appendChild(el('span', 'dodge-btn-main', TEXT.cliteDodgeRight));
+    rightBtn.appendChild(el('span', 'dodge-btn-key', TEXT.cliteRightKey));
+
+    actions.append(leftBtn, rightBtn);
+    panel.appendChild(actions);
+
+    dodgeArea.appendChild(panel);
+    if (questionArea) questionArea.hidden = true;
+    dodgeArea.hidden = false;
+
+    const resolveClite = (dirInput) => {
+      if (!isDodgePhase || !isCliteDodgePhase || closed) return;
+      isDodgePhase = false;
+      isCliteDodgePhase = false;
+      cliteResolveFn = null;
+      if (dodgeTimerInterval) {
+        clearInterval(dodgeTimerInterval);
+        dodgeTimerInterval = null;
+      }
+      if (arenaHandle) {
+        arenaHandle.stopDodgeRing();
+      }
+
+      const elapsedMs =
+        dirInput === null ? session.telegraphMs : Math.max(0, performance.now() - dodgeStartAt);
+      const outcome = dirInput === null ? session.timeout() : session.submit(dirInput, elapsedMs);
+
+      recordAttempt(workingProfile.id, {
+        cardId: currentCard?.id ?? null,
+        type: 'dodge',
+        correct: outcome.dodged,
+        monsterId: monster.id,
+        elapsedMs: outcome.timingMs,
+      });
+
+      currentDodge = null;
+      dodgeArea.textContent = '';
+      dodgeArea.hidden = true;
+      if (questionArea) questionArea.hidden = false;
+
+      const dodgeDir = outcome.playerDir === 'left' ? -1 : outcome.playerDir === 'right' ? 1 : null;
+      finishCounterPhase({ ...ctx, dodged: outcome.dodged, dodgeDir });
+    };
+
+    cliteResolveFn = resolveClite;
+    leftBtn.addEventListener('click', () => resolveClite('left'));
+    rightBtn.addEventListener('click', () => resolveClite('right'));
+
+    dodgeStartAt = performance.now();
+    if (arenaHandle) {
+      arenaHandle.monsterAnim('windup').catch(() => {});
+      arenaHandle.startDodgeRing(session.telegraphMs, { reducedMotion: prefersReducedMotion() });
+    }
+
+    const updateCliteBar = () => {
+      if (!isDodgePhase || !isCliteDodgePhase || closed) {
+        if (dodgeTimerInterval) {
+          clearInterval(dodgeTimerInterval);
+          dodgeTimerInterval = null;
+        }
+        return;
+      }
+      const elapsed = performance.now() - dodgeStartAt;
+      const remain = Math.max(0, session.telegraphMs - elapsed);
+      const pct = Math.max(0, Math.min(100, (remain / session.telegraphMs) * 100));
+      fill.style.width = `${pct}%`;
+      timerLabel.textContent = `${(remain / 1000).toFixed(2)}${TEXT.timeSuffix}`;
+      if (remain <= 0) {
+        resolveClite(null);
+      }
+    };
+
+    updateCliteBar();
+    dodgeTimerInterval = setInterval(updateCliteBar, 30);
   }
 
   function startDodgePhase(dodgeQ, ctx) {
@@ -1900,24 +2065,22 @@ export function openBattle(monsterId, profile, options = {}) {
 
     if (!correct) {
       saveProfile(workingProfile);
+      const counterCtx = {
+        givenValue,
+        boxBefore,
+        mainElapsedMs: elapsedMs,
+        prevEnemyHp,
+        prevPlayerHp,
+      };
+      if (cliteModeEnabled) {
+        startCliteDodgePhase(counterCtx);
+        return;
+      }
       const dodgeQ = buildDodgeQuestion(currentCard?.id ?? null, givenValue);
       if (dodgeQ) {
-        startDodgePhase(dodgeQ, {
-          givenValue,
-          boxBefore,
-          mainElapsedMs: elapsedMs,
-          prevEnemyHp,
-          prevPlayerHp,
-        });
+        startDodgePhase(dodgeQ, counterCtx);
       } else {
-        finishCounterPhase({
-          dodged: false,
-          givenValue,
-          boxBefore,
-          mainElapsedMs: elapsedMs,
-          prevEnemyHp,
-          prevPlayerHp,
-        });
+        finishCounterPhase({ ...counterCtx, dodged: false });
       }
       return;
     }
