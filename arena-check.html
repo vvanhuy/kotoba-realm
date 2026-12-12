@@ -41,6 +41,15 @@
       height: 100vh;
     }
 
+    body.is-hand-closeup .stage-topbar,
+    body.is-hand-closeup .enemy-hud-stack,
+    body.is-hand-closeup #kr-player-hud,
+    body.is-hand-closeup #kr-battle-command-box,
+    body.is-hand-closeup #kr-dodge-panel {
+      opacity: 0.08 !important;
+      pointer-events: none !important;
+    }
+
     .ac-shell {
       display: flex;
       flex-direction: column;

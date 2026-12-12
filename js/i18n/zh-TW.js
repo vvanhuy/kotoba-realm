@@ -385,6 +385,10 @@ export const ZH_TW = {
   'arenaCheck.stateMenu': '技能選單',
   'arenaCheck.stateFireball': '火球題目',
   'arenaCheck.stateReorder': '重組題目',
+  'arenaCheck.weaponSword': '⚔️ 劍',
+  'arenaCheck.weaponBook': '📖 魔導書',
+  'arenaCheck.weaponBow': '🏹 弓',
+  'arenaCheck.handCloseup': '🔍 手部特寫',
 
   // Runes Screen
   'runes.title': '言靈符文',

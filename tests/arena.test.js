@@ -5,19 +5,25 @@ import {
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
   MONSTER_ANIM_NAMES,
+  WEAPON_GRIPS,
   analyzeLayoutOcclusion,
   buildTurnSequence,
   computeArenaCamera,
+  computeHandCloseupCamera,
   computeNormalizedModelScale,
   computeRectOverlapArea,
   computeSafeModelScale,
   evaluateArenaCheck,
+  getHandGripFingerPose,
+  getWeaponGrip,
   isArenaPropClear,
   ndcToContainerPx,
   resolveJobId,
   resolveMonsterClipName,
+  resolveWeaponId,
   sampleCameraShake,
   sampleDodgeRing,
+  sampleFloatingBookOffset,
   sampleGolemParts,
   sampleHealParticle,
   sampleMonsterIdle,
@@ -770,4 +776,109 @@ test('Task 5 createPerfMeter averages 10s FPS windows and triggers low-FPS fallb
   assert.equal(reports[3].label, 'battle(slime)');
   assert.ok(Math.abs(reports[3].avgFps - 50) < 0.2);
   assert.equal(reports[3].isLowFps, false);
+});
+
+test('WEAPON_GRIPS and getWeaponGrip define valid separate grips for sword, floating book, and vertical bow', () => {
+  assert.equal(resolveWeaponId('swordsman'), 'sword');
+  assert.equal(resolveWeaponId('mage'), 'book');
+  assert.equal(resolveWeaponId('archer'), 'bow');
+  assert.equal(resolveWeaponId('bow'), 'bow');
+  assert.equal(resolveWeaponId('book'), 'book');
+  assert.equal(resolveWeaponId('sword'), 'sword');
+
+  for (const weaponId of ['sword', 'book', 'bow']) {
+    const raw = WEAPON_GRIPS[weaponId];
+    assert.ok(raw && raw.position && raw.rotation, `WEAPON_GRIPS.${weaponId} must define position and rotation`);
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Number.isFinite(raw.position[axis]), `${weaponId}.position.${axis} must be finite`);
+      assert.ok(Number.isFinite(raw.rotation[axis]), `${weaponId}.rotation.${axis} must be finite`);
+    }
+  }
+
+  // Book floats beside right hip (~0.35m), NOT attached to a hand bone
+  const book = getWeaponGrip('mage', 1);
+  assert.equal(book.attachTarget, 'heroAnchor');
+  assert.equal(book.gripHand, null);
+  assert.ok(Math.abs(book.position.x) >= 0.28 && Math.abs(book.position.x) <= 0.45);
+  assert.ok(book.position.y >= 0.75 && book.position.y <= 1.2);
+
+  // Bow attaches to leftHand, upright vertical compensation, grip centered in palm
+  const bow = getWeaponGrip('archer', 1);
+  assert.equal(bow.attachTarget, 'leftHand');
+  assert.equal(bow.gripHand, 'left');
+  assert.ok(bow.position.y < 0, 'Bow grip should sit in the palm (-Y)');
+  assert.ok(Math.abs(bow.rotation.z) >= 1.0 && Math.abs(bow.rotation.z) <= 1.45, 'Bow must rotate to stand upright');
+
+  // Sword attaches to rightHand, handle in palm, blade angled downward forward
+  const sword = getWeaponGrip('swordsman', 1);
+  assert.equal(sword.attachTarget, 'rightHand');
+  assert.equal(sword.gripHand, 'right');
+  assert.ok(sword.position.y < 0, 'Sword handle should sit in the palm (-Y)');
+  assert.ok(Math.abs(sword.rotation.x - Math.PI / 2) < 0.35);
+  assert.ok(Math.abs(sword.rotation.z) > 0.15);
+
+  // VRM 0.x conjugation flips X and Z while preserving Y
+  const bowVrm0 = getWeaponGrip('bow', -1);
+  assert.equal(bowVrm0.position.x, -bow.position.x);
+  assert.equal(bowVrm0.position.y, bow.position.y);
+  assert.equal(bowVrm0.position.z, -bow.position.z);
+  assert.equal(bowVrm0.rotation.z, -bow.rotation.z);
+});
+
+test('getHandGripFingerPose curls all 5 fingers into a fist with opposite left/right Z signs', () => {
+  const left = getHandGripFingerPose('left', 1);
+  const right = getHandGripFingerPose('right', 1);
+
+  const requiredSegments = [
+    'ThumbProximal',
+    'ThumbIntermediate',
+    'ThumbDistal',
+    'IndexProximal',
+    'IndexIntermediate',
+    'IndexDistal',
+    'MiddleProximal',
+    'MiddleIntermediate',
+    'MiddleDistal',
+    'RingProximal',
+    'RingIntermediate',
+    'RingDistal',
+    'LittleProximal',
+    'LittleIntermediate',
+    'LittleDistal',
+  ];
+
+  for (const seg of requiredSegments) {
+    const lBone = left[`left${seg}`];
+    const rBone = right[`right${seg}`];
+    assert.ok(lBone, `Missing left${seg}`);
+    assert.ok(rBone, `Missing right${seg}`);
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Number.isFinite(lBone[axis]) && Number.isFinite(rBone[axis]));
+    }
+  }
+
+  // Index/Middle/Ring/Little curl into palm (-Y): right curls +Z, left curls -Z
+  assert.ok(right.rightIndexProximal.z > 0.8);
+  assert.ok(left.leftIndexProximal.z < -0.8);
+  assert.deepEqual(getHandGripFingerPose(null, 1), {});
+});
+
+test('sampleFloatingBookOffset animates gently and freezes under prefers-reduced-motion; computeHandCloseupCamera frames weapon closely', () => {
+  const still = sampleFloatingBookOffset(1.5, { reducedMotion: true });
+  assert.deepEqual(still, { dx: 0, dy: 0, dz: 0, dRotY: 0, dRotZ: 0 });
+
+  const moving = sampleFloatingBookOffset(1.1, { reducedMotion: false });
+  assert.ok(Math.abs(moving.dy) <= 0.08 && (Math.abs(moving.dy) > 0.001 || Math.abs(moving.dRotY) > 0.001));
+
+  const target = { x: -1.6, y: 0.95, z: 0.1 };
+  for (const weaponId of ['sword', 'book', 'bow']) {
+    const cam = computeHandCloseupCamera(target, { weaponId });
+    assert.ok(cam.fov >= 28 && cam.fov <= 42);
+    const dist = Math.hypot(
+      cam.position.x - cam.lookAt.x,
+      cam.position.y - cam.lookAt.y,
+      cam.position.z - cam.lookAt.z,
+    );
+    assert.ok(dist >= 0.5 && dist <= 1.35, `Expected closeup distance 0.5-1.35m for ${weaponId}, got ${dist}`);
+  }
 });

@@ -18,15 +18,20 @@ import {
   ARENA_FX_CONFIG,
   ARENA_GROUND_PROPS,
   computeArenaCamera,
+  computeHandCloseupCamera,
   computeSafeModelScale,
   createMonsterAnimController,
   createPerfMeter,
+  getHandGripFingerPose,
+  getWeaponGrip,
   isArenaPropClear,
   ndcToContainerPx,
   resolveJobId,
   resolveMonsterClipName,
+  resolveWeaponId,
   sampleCameraShake,
   sampleDodgeRing,
+  sampleFloatingBookOffset,
   sampleGolemParts,
   sampleHealParticle,
   sampleProjectileArc,
@@ -324,15 +329,19 @@ function buildClearingEnvironment(theme = null) {
   return group;
 }
 
-function buildHeroWeapon(jobInput) {
+function buildHeroWeapon(jobInput, forwardSign = 1) {
   const job = resolveJobId(jobInput);
+  const grip = getWeaponGrip(job, forwardSign);
   const group = new THREE.Group();
-  group.name = `kr-hero-weapon-${job}`;
+  group.name = `kr-hero-weapon-${grip.weaponId}`;
+  group.position.set(grip.position.x, grip.position.y, grip.position.z);
+  group.rotation.set(grip.rotation.x, grip.rotation.y, grip.rotation.z);
+
   const tipMarker = new THREE.Object3D();
   tipMarker.name = 'kr-weapon-tip';
 
-  if (job === 'mage') {
-    // Glowing arcane grimoire (open spellbook + floating teal-gold crystal sigil)
+  if (grip.weaponId === 'book') {
+    // Glowing arcane grimoire floating beside hero's right hip (~0.36m lateral) — NOT attached to hand
     const coverMat = makeToonMaterial('#23354d');
     const goldMat = makeToonMaterial('#d9b468');
     const pageMat = makeToonMaterial('#f4f1ea');
@@ -345,51 +354,50 @@ function buildHeroWeapon(jobInput) {
     });
 
     const bookGroup = new THREE.Group();
-    bookGroup.position.set(0.05, 0.02, 0.06);
-    bookGroup.rotation.set(0.35, 0.2, -0.35);
 
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.04), goldMat);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.04), goldMat);
     bookGroup.add(spine);
 
-    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.02), coverMat);
-    leftCover.position.set(-0.08, 0, 0.02);
+    const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.26, 0.02), coverMat);
+    leftCover.position.set(-0.085, 0, 0.022);
     leftCover.rotation.y = 0.35;
     bookGroup.add(leftCover);
 
-    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.02), coverMat);
-    rightCover.position.set(0.08, 0, 0.02);
+    const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.26, 0.02), coverMat);
+    rightCover.position.set(0.085, 0, 0.022);
     rightCover.rotation.y = -0.35;
     bookGroup.add(rightCover);
 
-    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.21, 0.022), pageMat);
-    leftPages.position.set(-0.075, 0, 0.036);
+    const leftPages = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.225, 0.022), pageMat);
+    leftPages.position.set(-0.078, 0, 0.038);
     leftPages.rotation.y = 0.32;
     bookGroup.add(leftPages);
 
-    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.21, 0.022), pageMat);
-    rightPages.position.set(0.075, 0, 0.036);
+    const rightPages = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.225, 0.022), pageMat);
+    rightPages.position.set(0.078, 0, 0.038);
     rightPages.rotation.y = -0.32;
     bookGroup.add(rightPages);
 
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), sigilMat);
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.062, 0), sigilMat);
     crystal.position.set(0, 0.02, 0.16);
     bookGroup.add(crystal);
 
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.095, 0.012, 8, 20),
+      new THREE.TorusGeometry(0.098, 0.012, 8, 20),
       new THREE.MeshBasicMaterial({ color: '#f0d28c' }),
     );
     halo.position.set(0, 0.02, 0.16);
     bookGroup.add(halo);
 
-    tipMarker.position.set(0, 0.02, 0.22);
+    // Spell orb launches directly from the floating grimoire crystal
+    tipMarker.position.set(0, 0.02, 0.23);
     bookGroup.add(tipMarker);
     group.add(bookGroup);
-    return { group, tipMarker, animatedPart: crystal };
+    return { group, tipMarker, animatedPart: crystal, grip };
   }
 
-  if (job === 'archer') {
-    // Low-poly recurve bow + taut string + glowing teal energy arrow
+  if (grip.weaponId === 'bow') {
+    // Low-poly upright recurve bow centered on the grip handle inside leftHand palm
     const woodMat = makeToonMaterial('#8a5a36');
     const goldMat = makeToonMaterial('#d9b468');
     const stringMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
@@ -401,42 +409,41 @@ function buildHeroWeapon(jobInput) {
     });
 
     const bowGroup = new THREE.Group();
-    bowGroup.position.set(0.03, 0.0, 0.05);
-    bowGroup.rotation.set(0.15, 0.0, -0.15);
 
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 6), goldMat);
-    bowGroup.add(grip);
+    // Grip cylinder centered at (0,0,0) so the bow's center rests inside the curled left palm
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 6), goldMat);
+    bowGroup.add(handle);
 
-    const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.36, 6), woodMat);
-    upperLimb.position.set(0, 0.24, -0.05);
+    const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.018, 0.36, 6), woodMat);
+    upperLimb.position.set(0, 0.23, -0.05);
     upperLimb.rotation.x = -0.34;
     bowGroup.add(upperLimb);
 
-    const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.36, 6), woodMat);
-    lowerLimb.position.set(0, -0.24, -0.05);
+    const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.013, 0.36, 6), woodMat);
+    lowerLimb.position.set(0, -0.23, -0.05);
     lowerLimb.rotation.x = 0.34;
     bowGroup.add(lowerLimb);
 
-    const upperTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 6), goldMat);
-    upperTip.position.set(0, 0.42, -0.12);
+    const upperTip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.08, 6), goldMat);
+    upperTip.position.set(0, 0.41, -0.12);
     upperTip.rotation.x = -0.5;
     bowGroup.add(upperTip);
 
-    const lowerTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 6), goldMat);
-    lowerTip.position.set(0, -0.42, -0.12);
+    const lowerTip = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.08, 6), goldMat);
+    lowerTip.position.set(0, -0.41, -0.12);
     lowerTip.rotation.x = Math.PI + 0.5;
     bowGroup.add(lowerTip);
 
-    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.82, 4), stringMat);
+    const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.8, 4), stringMat);
     bowString.position.set(0, 0, -0.13);
     bowGroup.add(bowString);
 
-    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.52, 5), arrowMat);
+    const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.52, 5), arrowMat);
     arrowShaft.rotation.x = Math.PI / 2;
     arrowShaft.position.set(0, 0.02, 0.14);
     bowGroup.add(arrowShaft);
 
-    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 4), arrowMat);
+    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.09, 4), arrowMat);
     arrowHead.rotation.x = Math.PI / 2;
     arrowHead.position.set(0, 0.02, 0.42);
     bowGroup.add(arrowHead);
@@ -444,10 +451,10 @@ function buildHeroWeapon(jobInput) {
     tipMarker.position.set(0, 0.02, 0.47);
     bowGroup.add(tipMarker);
     group.add(bowGroup);
-    return { group, tipMarker, animatedPart: arrowHead };
+    return { group, tipMarker, animatedPart: arrowHead, grip };
   }
 
-  // Default: Swordsman (劍士) — Runic Longsword
+  // Default: Swordsman (劍士) — Runic Longsword centered on handle inside rightHand palm
   const gripMat = makeToonMaterial('#3d2c24');
   const goldMat = makeToonMaterial('#d9b468');
   const bladeMat = new THREE.MeshStandardMaterial({
@@ -465,34 +472,33 @@ function buildHeroWeapon(jobInput) {
   });
 
   const swordGroup = new THREE.Group();
-  swordGroup.position.set(0.03, 0.01, 0.03);
-  swordGroup.rotation.set(Math.PI / 2 - 0.18, 0.0, 0.0);
 
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.18, 6), gripMat);
-  swordGroup.add(grip);
+  // Handle cylinder centered at (0,0,0) inside the curled right palm; blade extends along +Y
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.17, 6), gripMat);
+  swordGroup.add(handle);
 
-  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), gemMat);
-  pommel.position.set(0, -0.1, 0);
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), gemMat);
+  pommel.position.set(0, -0.095, 0);
   swordGroup.add(pommel);
 
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.048), goldMat);
-  guard.position.set(0, 0.1, 0);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.034, 0.044), goldMat);
+  guard.position.set(0, 0.095, 0);
   swordGroup.add(guard);
 
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.62, 0.018), bladeMat);
-  blade.position.set(0, 0.42, 0);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.6, 0.016), bladeMat);
+  blade.position.set(0, 0.405, 0);
   swordGroup.add(blade);
 
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.16, 4), bladeMat);
-  bladeTip.position.set(0, 0.81, 0);
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 4), bladeMat);
+  bladeTip.position.set(0, 0.78, 0);
   bladeTip.rotation.y = Math.PI / 4;
   bladeTip.scale.set(1.0, 1.0, 0.35);
   swordGroup.add(bladeTip);
 
-  tipMarker.position.set(0, 0.9, 0);
+  tipMarker.position.set(0, 0.87, 0);
   swordGroup.add(tipMarker);
   group.add(swordGroup);
-  return { group, tipMarker, animatedPart: null };
+  return { group, tipMarker, animatedPart: null, grip };
 }
 
 function buildPlaceholderBlock({ width, height, depth, bodyColor, accentColor, label, crown = false }) {
@@ -1291,7 +1297,20 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
   scene.add(heroAnchor);
 
   let animator = createNoopAnimator();
-  let attachedWeapon = null; // { group, tipMarker, animatedPart, parentBone }
+  let attachedWeapon = null; // { group, tipMarker, animatedPart, parentBone, grip, fingerPose }
+  let weaponElapsed = 0;
+  const heroForwardSign = heroVrm && heroVrm.meta && heroVrm.meta.metaVersion === '0' ? -1 : 1;
+
+  function applyHandFingerGrip() {
+    if (!heroVrm?.humanoid || !attachedWeapon?.fingerPose) return;
+    for (const [boneName, rot] of Object.entries(attachedWeapon.fingerPose)) {
+      const node = heroVrm.humanoid.getNormalizedBoneNode?.(boneName);
+      if (node && node.rotation) {
+        node.rotation.set(rot.x, rot.y, rot.z);
+      }
+    }
+  }
+
   if (heroVrm && heroVrm.scene) {
     if (heroVrm.scene.parent) {
       heroVrm.scene.parent.remove(heroVrm.scene);
@@ -1299,19 +1318,39 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     heroVrm.scene.position.set(0, 0, 0);
     heroAnchor.add(heroVrm.scene);
     animator = createHeroAnimator(heroVrm);
-    heroVrm.update(0);
 
-    // Task 6: Attach job weapon (sword / glowing grimoire / bow) to rightHand bone
-    if (heroVrm.humanoid) {
-      const rightHand =
-        heroVrm.humanoid.getRawBoneNode?.('rightHand') ||
-        heroVrm.humanoid.getNormalizedBoneNode?.('rightHand');
-      if (rightHand) {
-        const builtWeapon = buildHeroWeapon(heroJob);
-        rightHand.add(builtWeapon.group);
-        attachedWeapon = { ...builtWeapon, parentBone: rightHand };
-      }
+    // Mount weapon per job grip spec:
+    // - book (mage): floats on heroAnchor beside right hip (never attached to hand)
+    // - bow (archer): attached to leftHand normalized bone, vertical + left fist curl
+    // - sword (swordsman): attached to rightHand normalized bone, blade angled down + right fist curl
+    const builtWeapon = buildHeroWeapon(heroJob, heroForwardSign);
+    const { grip } = builtWeapon;
+    let parentNode = null;
+    if (grip.attachTarget === 'heroAnchor') {
+      parentNode = heroAnchor;
+    } else if (heroVrm.humanoid) {
+      parentNode =
+        heroVrm.humanoid.getNormalizedBoneNode?.(grip.attachTarget) ||
+        heroVrm.humanoid.getRawBoneNode?.(grip.attachTarget) ||
+        null;
     }
+    if (parentNode) {
+      parentNode.add(builtWeapon.group);
+      const fingerPose = grip.gripHand
+        ? getHandGripFingerPose(grip.gripHand, heroForwardSign)
+        : null;
+      attachedWeapon = {
+        ...builtWeapon,
+        parentBone: parentNode,
+        fingerPose,
+        basePos: { ...grip.position },
+        baseRot: { ...grip.rotation },
+      };
+    }
+
+    animator.update(0);
+    applyHandFingerGrip();
+    heroVrm.update(0);
   }
 
   // Monster anchor on the right facing left
@@ -1937,6 +1976,46 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     return { x: px.x, y: px.y, visible: projVec.z >= -1 && projVec.z <= 1 };
   }
 
+  let handCloseupActive = false;
+  const closeupTargetVec = new THREE.Vector3();
+
+  function isReducedMotionPreferred() {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  function applyHandCloseupCamera() {
+    if (!handCloseupActive) return;
+    if (attachedWeapon?.group) {
+      attachedWeapon.group.updateWorldMatrix(true, false);
+      attachedWeapon.group.getWorldPosition(closeupTargetVec);
+    } else {
+      closeupTargetVec.set(ARENA_CONFIG.hero.x, 0.95, ARENA_CONFIG.hero.z);
+    }
+    const weaponId = attachedWeapon?.grip?.weaponId || resolveWeaponId(heroJob);
+    const camCfg = computeHandCloseupCamera(closeupTargetVec, { weaponId });
+    camera.fov = camCfg.fov;
+    camera.position.set(camCfg.position.x, camCfg.position.y, camCfg.position.z);
+    camera.lookAt(camCfg.lookAt.x, camCfg.lookAt.y, camCfg.lookAt.z);
+    camera.updateProjectionMatrix();
+  }
+
+  function setHandCloseup(enabled) {
+    handCloseupActive = Boolean(enabled);
+    if (handCloseupActive) {
+      applyHandCloseupCamera();
+    } else {
+      syncSize();
+    }
+    if (!disposed) {
+      renderer.render(scene, camera);
+    }
+    return handCloseupActive;
+  }
+
   // Responsive sizing via ResizeObserver + window fallback (adapts portrait camera FOV/distance automatically)
   function syncSize() {
     if (disposed) return;
@@ -1945,15 +2024,19 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     if (w <= 1 || h <= 1) return;
     const aspect = w / h;
     const nextCam = computeArenaCamera(ARENA_CONFIG, aspect);
-    camera.fov = nextCam.fov;
     camera.aspect = aspect;
     baseCamPos.set(nextCam.position.x, nextCam.position.y, nextCam.position.z);
     baseCamTarget.set(nextCam.target.x, nextCam.target.y, nextCam.target.z);
-    if (!cameraShake) {
-      camera.position.copy(baseCamPos);
-      camera.lookAt(baseCamTarget);
+    if (handCloseupActive) {
+      applyHandCloseupCamera();
+    } else {
+      camera.fov = nextCam.fov;
+      if (!cameraShake) {
+        camera.position.copy(baseCamPos);
+        camera.lookAt(baseCamTarget);
+      }
+      camera.updateProjectionMatrix();
     }
-    camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(w, h, false);
   }
@@ -1979,14 +2062,32 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     const rawDelta = Math.max(0, (now - lastFrameAt) / 1000);
     lastFrameAt = now;
     const delta = Math.min(rawDelta, 0.1);
+    const reducedMotion = isReducedMotionPreferred();
 
-    // Hero animator MUST update before vrm.update(delta)
+    // Hero animator -> finger grip override -> vrm.update(delta) so idle/cast never overwrite curled fingers
     animator.update(delta);
+    applyHandFingerGrip();
     if (heroVrm) {
       heroVrm.update(delta);
     }
-    if (attachedWeapon && attachedWeapon.animatedPart) {
-      attachedWeapon.animatedPart.rotation.y += delta * 2.2;
+    if (attachedWeapon) {
+      weaponElapsed += delta;
+      if (attachedWeapon.grip?.weaponId === 'book' && attachedWeapon.basePos && attachedWeapon.baseRot) {
+        const off = sampleFloatingBookOffset(weaponElapsed, { reducedMotion });
+        attachedWeapon.group.position.set(
+          attachedWeapon.basePos.x + off.dx,
+          attachedWeapon.basePos.y + off.dy,
+          attachedWeapon.basePos.z + off.dz,
+        );
+        attachedWeapon.group.rotation.set(
+          attachedWeapon.baseRot.x,
+          attachedWeapon.baseRot.y + off.dRotY,
+          attachedWeapon.baseRot.z + off.dRotZ,
+        );
+      }
+      if (attachedWeapon.animatedPart && !reducedMotion) {
+        attachedWeapon.animatedPart.rotation.y += delta * 2.2;
+      }
     }
 
     if (activeMonster) {
@@ -1999,7 +2100,9 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
       }
     }
 
-    if (cameraShake) {
+    if (handCloseupActive) {
+      applyHandCloseupCamera();
+    } else if (cameraShake) {
       cameraShake.elapsed += delta;
       if (cameraShake.elapsed >= cameraShake.duration) {
         cameraShake = null;
@@ -2081,6 +2184,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
     shakeCamera,
     projectToScreen,
     getDebugMetrics,
+    setHandCloseup,
     dispose,
   };
 }

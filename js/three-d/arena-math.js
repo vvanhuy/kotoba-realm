@@ -1130,3 +1130,173 @@ export function createPerfMeter({
   };
 }
 
+/**
+ * Resolve weapon ID ('sword' | 'book' | 'bow') from either a weapon param or job ID/label.
+ */
+export function resolveWeaponId(weaponOrJob) {
+  const raw = String(weaponOrJob ?? '').trim().toLowerCase();
+  if (raw === 'book' || raw === 'grimoire') return 'book';
+  if (raw === 'bow') return 'bow';
+  if (raw === 'sword') return 'sword';
+  const job = resolveJobId(weaponOrJob);
+  if (job === 'mage') return 'book';
+  if (job === 'archer') return 'bow';
+  return 'sword';
+}
+
+/**
+ * Pure per-weapon grip & mount definitions authored in VRM 1.0 normalized space
+ * (+Z forward, +Y up, +X left, -X right).
+ * - sword: attached to rightHand normalized bone; handle centered inside palm (-Y), blade angled forward-down.
+ * - bow:   attached to leftHand normalized bone; grip centered inside palm (-Y), rotated +1.22 rad Z to counter
+ *          the -1.22 rad resting arm drop so the bow stands upright vertically with arrow pointing forward (+Z).
+ * - book:  NOT attached to hand; floats beside hero's right hip (~0.36m lateral) on heroAnchor.
+ */
+export const WEAPON_GRIPS = Object.freeze({
+  sword: Object.freeze({
+    weaponId: 'sword',
+    job: 'swordsman',
+    attachTarget: 'rightHand',
+    gripHand: 'right',
+    position: Object.freeze({ x: -0.072, y: -0.026, z: 0.012 }),
+    rotation: Object.freeze({ x: Math.PI / 2, y: 0, z: 0.38 }),
+  }),
+  bow: Object.freeze({
+    weaponId: 'bow',
+    job: 'archer',
+    attachTarget: 'leftHand',
+    gripHand: 'left',
+    position: Object.freeze({ x: 0.072, y: -0.026, z: 0.012 }),
+    rotation: Object.freeze({ x: 0, y: 0, z: 1.22 }),
+  }),
+  book: Object.freeze({
+    weaponId: 'book',
+    job: 'mage',
+    attachTarget: 'heroAnchor',
+    gripHand: null,
+    position: Object.freeze({ x: -0.36, y: 0.96, z: 0.16 }),
+    rotation: Object.freeze({ x: 0.22, y: 0.34, z: -0.08 }),
+  }),
+});
+
+/**
+ * Returns a fresh grip object for the requested weapon/job, conjugated for VRM 0.x when forwardSign < 0.
+ */
+export function getWeaponGrip(weaponOrJob, forwardSign = 1) {
+  const id = resolveWeaponId(weaponOrJob);
+  const spec = WEAPON_GRIPS[id] || WEAPON_GRIPS.sword;
+  const s = forwardSign < 0 ? -1 : 1;
+
+  // heroAnchor is already rotated to world-facing in arena.js; hand bones follow VRM forwardSign
+  const sign = spec.attachTarget === 'heroAnchor' ? 1 : s;
+  return {
+    weaponId: spec.weaponId,
+    job: spec.job,
+    attachTarget: spec.attachTarget,
+    gripHand: spec.gripHand,
+    position: {
+      x: spec.position.x * sign || 0,
+      y: spec.position.y,
+      z: spec.position.z * sign || 0,
+    },
+    rotation: {
+      x: spec.rotation.x * sign || 0,
+      y: spec.rotation.y,
+      z: spec.rotation.z * sign || 0,
+    },
+  };
+}
+
+/**
+ * Pure normalized humanoid finger curl pose for gripping a sword (right) or bow (left).
+ * Covers all 5 fingers across Metacarpal/Proximal/Intermediate/Distal so both VRM 0.x and 1.0 rigs curl cleanly.
+ * Right fingers extend -X -> curl into palm (-Y) with +Z rotation.
+ * Left fingers extend +X  -> curl into palm (-Y) with -Z rotation.
+ */
+export function getHandGripFingerPose(handSide, forwardSign = 1) {
+  if (handSide !== 'left' && handSide !== 'right') {
+    return {};
+  }
+  const sideSign = handSide === 'right' ? 1 : -1;
+  const s = forwardSign < 0 ? -1 : 1;
+  const rot = (x, y, z) => ({
+    x: x * s || 0,
+    y: y || 0,
+    z: z * s || 0,
+  });
+
+  const prefix = handSide;
+  const pose = {
+    // Thumb wraps inward and slightly down across the gripped shaft
+    [`${prefix}ThumbMetacarpal`]: rot(-0.18, 0.36 * sideSign, 0.22 * sideSign),
+    [`${prefix}ThumbProximal`]: rot(-0.22, 0.44 * sideSign, 0.34 * sideSign),
+    [`${prefix}ThumbIntermediate`]: rot(-0.16, 0.32 * sideSign, 0.32 * sideSign),
+    [`${prefix}ThumbDistal`]: rot(-0.12, 0.22 * sideSign, 0.36 * sideSign),
+  };
+
+  const fingers = [
+    { name: 'Index', p: 1.12, i: 1.24, d: 0.85 },
+    { name: 'Middle', p: 1.18, i: 1.28, d: 0.88 },
+    { name: 'Ring', p: 1.22, i: 1.3, d: 0.9 },
+    { name: 'Little', p: 1.24, i: 1.32, d: 0.92 },
+  ];
+
+  for (const f of fingers) {
+    pose[`${prefix}${f.name}Proximal`] = rot(0, 0, f.p * sideSign);
+    pose[`${prefix}${f.name}Intermediate`] = rot(0, 0, f.i * sideSign);
+    pose[`${prefix}${f.name}Distal`] = rot(0, 0, f.d * sideSign);
+  }
+
+  return pose;
+}
+
+/**
+ * Pure slow floating bob/sway animation for the Mage's grimoire beside the hero's right hip.
+ * Completely static (all zeros) when prefers-reduced-motion is active.
+ */
+export function sampleFloatingBookOffset(elapsedSec = 0, { reducedMotion = false } = {}) {
+  if (reducedMotion || !Number.isFinite(elapsedSec)) {
+    return { dx: 0, dy: 0, dz: 0, dRotY: 0, dRotZ: 0 };
+  }
+  return {
+    dx: Math.sin(elapsedSec * 0.9) * 0.012,
+    dy: Math.sin(elapsedSec * 1.6) * 0.045,
+    dz: Math.cos(elapsedSec * 1.1) * 0.01,
+    dRotY: Math.sin(elapsedSec * 0.85) * 0.22,
+    dRotZ: Math.cos(elapsedSec * 1.1) * 0.05,
+  };
+}
+
+/**
+ * Pure close-up inspection camera framing the hero's weapon/hand (~0.82m away)
+ * for arena-check.html "Hand Close-up" clipping verification.
+ */
+export function computeHandCloseupCamera(targetPos = { x: -1.6, y: 0.95, z: 0 }, { weaponId = 'sword' } = {}) {
+  const tx = Number.isFinite(targetPos?.x) ? targetPos.x : -1.6;
+  const ty = Number.isFinite(targetPos?.y) ? targetPos.y : 0.95;
+  const tz = Number.isFinite(targetPos?.z) ? targetPos.z : 0;
+  const id = resolveWeaponId(weaponId);
+
+  // Place camera on the viewer side (+Z) and slightly angled toward the active hand/weapon
+  const offset =
+    id === 'bow'
+      ? { x: 0.42, y: 0.14, z: 0.72 }
+      : id === 'book'
+        ? { x: 0.35, y: 0.16, z: 0.78 }
+        : { x: 0.36, y: 0.16, z: 0.76 };
+
+  return {
+    position: {
+      x: Number((tx + offset.x).toFixed(3)),
+      y: Number((ty + offset.y).toFixed(3)),
+      z: Number((tz + offset.z).toFixed(3)),
+    },
+    lookAt: {
+      x: Number(tx.toFixed(3)),
+      y: Number(ty.toFixed(3)),
+      z: Number(tz.toFixed(3)),
+    },
+    fov: 34,
+  };
+}
+

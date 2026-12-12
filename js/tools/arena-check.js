@@ -9,6 +9,12 @@ import { analyzeLayoutOcclusion, evaluateArenaCheck } from '../three-d/arena-mat
 
 const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
 const VALID_LANGS = ['zh-TW', 'vi'];
+const WEAPON_TO_JOB = {
+  sword: 'swordsman',
+  book: 'mage',
+  bow: 'archer',
+};
+const VALID_WEAPONS = ['sword', 'book', 'bow'];
 const PANEL_TARGETS = [
   { selector: '.stage-topbar', name: '回合／連擊列 (.stage-topbar)' },
   { selector: '#kr-enemy-hud', name: '魔物 HP 面板 (#kr-enemy-hud)' },
@@ -40,7 +46,10 @@ function parseParams() {
   const rawMode = String(params.get('mode') || 'menu').trim().toLowerCase();
   const mode = rawMode === 'question' || rawMode === 'reorder' ? rawMode : 'menu';
   const lang = normalizeLang(params.get('lang')) || 'zh-TW';
-  return { monster, w, h, embed, mode, lang };
+  const rawWeapon = String(params.get('weapon') || 'sword').trim().toLowerCase();
+  const weapon = VALID_WEAPONS.includes(rawWeapon) ? rawWeapon : 'sword';
+  const closeup = params.get('closeup') === '1';
+  return { monster, w, h, embed, mode, lang, weapon, closeup };
 }
 
 function el(tag, className = '', text = null) {
@@ -80,7 +89,7 @@ function collectUiPanelsRelativeTo(originRect) {
   return panels;
 }
 
-async function runEmbedMode({ monster, mode, lang }) {
+async function runEmbedMode({ monster, mode, lang, weapon, closeup }) {
   setLang(lang, { persist: false });
   document.body.classList.add('is-embed-mode');
   const overlayRoot = document.getElementById('overlay-root');
@@ -94,12 +103,29 @@ async function runEmbedMode({ monster, mode, lang }) {
     monster === 'boss1' || monster === 'slime' ? preloadMonsterGlb(monster) : Promise.resolve(null),
   ]);
 
-  openBattle(monster, { ...DEMO_PROFILE, tutorialSeen: true, lang: getLang() }, {
+  const job = WEAPON_TO_JOB[weapon] || 'swordsman';
+  openBattle(monster, { ...DEMO_PROFILE, job, tutorialSeen: true, lang: getLang() }, {
     container: overlayRoot,
     heroVrm: vrm,
     skipTutorial: true,
     onEnd() {},
   });
+
+  window.__setHandCloseup = (enabled) => {
+    const active = Boolean(enabled);
+    document.body.classList.toggle('is-hand-closeup', active);
+    const arena = window.__kr?.battle?.getArena?.();
+    if (arena && typeof arena.setHandCloseup === 'function') {
+      return arena.setHandCloseup(active);
+    }
+    return false;
+  };
+
+  if (closeup) {
+    setTimeout(() => {
+      window.__setHandCloseup(true);
+    }, 240);
+  }
 
   if (mode === 'question') {
     await new Promise((r) => setTimeout(r, 200));
@@ -176,14 +202,16 @@ async function runEmbedMode({ monster, mode, lang }) {
   };
 }
 
-function buildUrl({ monster, w, h, mode, lang }) {
+function buildUrl({ monster, w, h, mode, lang, weapon, closeup }) {
   const qs = new URLSearchParams({
     monster,
     w: String(w),
     h: String(h),
     mode,
     lang: lang || 'zh-TW',
+    weapon: weapon || 'sword',
   });
+  if (closeup) qs.set('closeup', '1');
   return `./arena-check.html?${qs.toString()}`;
 }
 
@@ -199,7 +227,8 @@ function renderHostMode(cfg) {
   root.hidden = false;
   root.textContent = '';
 
-  let showBoxes = true;
+  let showBoxes = !cfg.closeup;
+  let handCloseup = Boolean(cfg.closeup);
   let lastReport = null;
 
   const toolbar = el('header', 'ac-toolbar');
@@ -232,6 +261,16 @@ function renderHostMode(cfg) {
     leftGroup.appendChild(link);
   }
 
+  for (const [wKey, label] of [
+    ['sword', t('arenaCheck.weaponSword')],
+    ['book', t('arenaCheck.weaponBook')],
+    ['bow', t('arenaCheck.weaponBow')],
+  ]) {
+    const link = el('a', `ac-btn${cfg.weapon === wKey ? ' is-active' : ''}`, label);
+    link.href = buildUrl({ ...cfg, weapon: wKey });
+    leftGroup.appendChild(link);
+  }
+
   for (const lCode of VALID_LANGS) {
     const link = el('a', `ac-btn${cfg.lang === lCode ? ' is-active' : ''}`, lCode);
     link.href = buildUrl({ ...cfg, lang: lCode });
@@ -239,13 +278,24 @@ function renderHostMode(cfg) {
   }
 
   const rightGroup = el('div', 'ac-toolbar-group');
-  const toggleBtn = el('button', 'ac-btn is-active', t('arenaCheck.toggleBoxes'));
+  const closeupBtn = el(
+    'button',
+    `ac-btn${handCloseup ? ' is-active' : ''}`,
+    t('arenaCheck.handCloseup'),
+  );
+  closeupBtn.type = 'button';
+  closeupBtn.id = 'ac-hand-closeup-btn';
+  const toggleBtn = el(
+    'button',
+    `ac-btn${showBoxes ? ' is-active' : ''}`,
+    t('arenaCheck.toggleBoxes'),
+  );
   toggleBtn.type = 'button';
   const refreshBtn = el('button', 'ac-btn', t('arenaCheck.refreshBtn'));
   refreshBtn.type = 'button';
   const exportBtn = el('button', 'ac-btn is-primary', t('arenaCheck.exportBtn'));
   exportBtn.type = 'button';
-  rightGroup.append(toggleBtn, refreshBtn, exportBtn);
+  rightGroup.append(closeupBtn, toggleBtn, refreshBtn, exportBtn);
 
   toolbar.append(leftGroup, rightGroup);
   root.appendChild(toolbar);
@@ -255,7 +305,11 @@ function renderHostMode(cfg) {
   // Inspector summary panel
   const panel = el('section', 'ac-panel');
   const statusRow = el('div', 'ac-status-row');
-  const statusInfo = el('div', 'ac-meta-note', `${cfg.monster} ｜ ${cfg.w}×${cfg.h} ｜ ${cfg.lang}`);
+  const statusInfo = el(
+    'div',
+    'ac-meta-note',
+    `${cfg.monster} ｜ ${cfg.weapon} ｜ ${cfg.w}×${cfg.h} ｜ ${cfg.lang}`,
+  );
   const verdictBadge = el('span', 'ac-verdict is-loading', t('arenaCheck.loading'));
   statusRow.append(statusInfo, verdictBadge);
   panel.appendChild(statusRow);
@@ -303,7 +357,9 @@ function renderHostMode(cfg) {
     h: String(cfg.h),
     mode: cfg.mode,
     lang: cfg.lang,
+    weapon: cfg.weapon,
   });
+  if (cfg.closeup) embedQs.set('closeup', '1');
   iframe.src = `./arena-check.html?${embedQs.toString()}`;
 
   const bboxOverlay = el('div', 'ac-bbox-overlay');
@@ -413,6 +469,21 @@ function renderHostMode(cfg) {
       return false;
     }
   }
+
+  closeupBtn.addEventListener('click', () => {
+    handCloseup = !handCloseup;
+    closeupBtn.classList.toggle('is-active', handCloseup);
+    if (handCloseup) {
+      showBoxes = false;
+      toggleBtn.classList.remove('is-active');
+      bboxOverlay.textContent = '';
+    }
+    try {
+      iframe.contentWindow?.__setHandCloseup?.(handCloseup);
+    } catch {
+      // Ignore if iframe not yet ready
+    }
+  });
 
   toggleBtn.addEventListener('click', () => {
     showBoxes = !showBoxes;

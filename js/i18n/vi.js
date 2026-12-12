@@ -386,6 +386,10 @@ export const VI = {
   'arenaCheck.stateMenu': 'Menu skill',
   'arenaCheck.stateFireball': 'Câu Cầu Lửa',
   'arenaCheck.stateReorder': 'Câu Sắp Xếp',
+  'arenaCheck.weaponSword': '⚔️ Kiếm',
+  'arenaCheck.weaponBook': '📖 Sách',
+  'arenaCheck.weaponBow': '🏹 Cung',
+  'arenaCheck.handCloseup': '🔍 Cận cảnh tay',
 
   // Runes Screen
   'runes.title': 'Rune Ngôn Linh',
