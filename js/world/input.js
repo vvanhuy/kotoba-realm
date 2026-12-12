@@ -28,7 +28,17 @@ function findHoverSign(obj) {
 
 export function attachWorldInput(
   canvas,
-  { camera, ground, getInteractables, getHoverables, onGroundTap, onInteractTap, onHoverSign, onWheelZoom },
+  {
+    camera,
+    ground,
+    getInteractables,
+    getHoverables,
+    onGroundTap,
+    onInteractTap,
+    onHoverSign,
+    onHoverInteract,
+    onWheelZoom,
+  },
 ) {
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -38,15 +48,13 @@ export function attachWorldInput(
   let activePointerId = null;
   let lastHoverCheck = 0;
   let lastHoverId = null;
+  let lastHoverRoot = null;
 
   function handlePointerMove(ev) {
-    if (!enabled || ev.pointerType !== 'mouse' || typeof onHoverSign !== 'function') return;
+    if (!enabled || ev.pointerType !== 'mouse') return;
     const now = performance.now();
     if (now - lastHoverCheck < 60) return;
     lastHoverCheck = now;
-
-    const hoverables = (getHoverables?.() || []).filter((obj) => obj && obj.visible);
-    if (hoverables.length === 0) return;
 
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -55,12 +63,33 @@ export function attachWorldInput(
     pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
 
-    const hits = raycaster.intersectObjects(hoverables, true);
-    const sign = hits.length > 0 ? findHoverSign(hits[0].object) : null;
-    const nextId = sign ? sign.id : null;
-    if (nextId !== lastHoverId || sign) {
-      lastHoverId = nextId;
-      onHoverSign(sign, ev.clientX, ev.clientY);
+    if (typeof onHoverSign === 'function') {
+      const hoverables = (getHoverables?.() || []).filter((obj) => obj && obj.visible);
+      const hits = hoverables.length > 0 ? raycaster.intersectObjects(hoverables, true) : [];
+      const sign = hits.length > 0 ? findHoverSign(hits[0].object) : null;
+      const nextId = sign ? sign.id : null;
+      if (nextId !== lastHoverId || sign) {
+        lastHoverId = nextId;
+        onHoverSign(sign, ev.clientX, ev.clientY);
+      }
+    }
+
+    if (typeof onHoverInteract === 'function') {
+      const interactables = (getInteractables?.() || []).filter((obj) => obj && obj.visible);
+      const iHits = interactables.length > 0 ? raycaster.intersectObjects(interactables, true) : [];
+      let foundRoot = null;
+      for (const hit of iHits) {
+        const found = findInteractable(hit.object);
+        if (found && found.root.visible) {
+          foundRoot = found.root;
+          break;
+        }
+      }
+      if (foundRoot !== lastHoverRoot) {
+        lastHoverRoot = foundRoot;
+        canvas.style.cursor = foundRoot ? 'pointer' : '';
+        onHoverInteract(foundRoot);
+      }
     }
   }
 
@@ -68,6 +97,11 @@ export function attachWorldInput(
     if (lastHoverId !== null) {
       lastHoverId = null;
       onHoverSign?.(null, 0, 0);
+    }
+    if (lastHoverRoot !== null) {
+      lastHoverRoot = null;
+      canvas.style.cursor = '';
+      onHoverInteract?.(null);
     }
   }
 
@@ -109,6 +143,7 @@ export function attachWorldInput(
         if (!hit.object.visible && !hit.object.parent?.visible) continue;
         const found = findInteractable(hit.object);
         if (found && found.root.visible) {
+          onHoverInteract?.(found.root);
           onInteractTap?.(found.interact, found.root.position.clone());
           return;
         }

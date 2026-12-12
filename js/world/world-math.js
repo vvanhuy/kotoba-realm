@@ -176,3 +176,93 @@ export function sampleVillageSlimeHop(elapsedSec = 0, phaseOffset = 0) {
     scaleZ: 1 + damp * 0.13,
   };
 }
+
+// --- Task 4: NPC Proportions, Attention/Wave, Quest Beacon & Villager Patrol ---
+
+export const NPC_PROPORTIONS = Object.freeze({
+  headRadius: 0.24,
+  torsoHeight: 0.56,
+  legLength: 0.62,
+  armLength: 0.48,
+  totalHeight: 1.72,
+});
+
+export function computeNpcAttention({
+  npcPos = { x: 0, z: 0 },
+  heroPos = { x: 0, z: 10 },
+  baseFacingY = 0,
+  engageRadius = 4.2,
+  elapsedSec = 0,
+} = {}) {
+  const dx = (Number(heroPos?.x) || 0) - (Number(npcPos?.x) || 0);
+  const dz = (Number(heroPos?.z) || 0) - (Number(npcPos?.z) || 0);
+  const dist = Math.hypot(dx, dz);
+  const isNear = dist <= engageRadius;
+  const targetFacingY = isNear ? Math.atan2(dx, dz) : Number(baseFacingY) || 0;
+  const breathOffsetY = Math.sin(elapsedSec * 2.1) * 0.018;
+  const waveArmRaise = isNear ? 2.45 : 0;
+  const waveSwing = isNear ? Math.sin(elapsedSec * 6.8) * 0.35 : 0;
+  return {
+    dist,
+    isNear,
+    targetFacingY,
+    breathOffsetY,
+    waveArmRaise,
+    waveSwing,
+  };
+}
+
+export function hasNpcQuest(npcId, profile) {
+  if (npcId !== 'receptionist') return false;
+  if (!profile || typeof profile !== 'object') return true;
+  if (!profile.guildRegistered) return true;
+  if (!profile.dailyQuest || !profile.dailyQuest.done) return true;
+  return false;
+}
+
+// Smooth closed cobblestone-plaza walkway loop (radius ~3.4..3.8m around fountain at (0, -1.6))
+export const VILLAGER_PATROL_LOOP = Object.freeze([
+  Object.freeze({ x: -3.2, z: -3.4 }),
+  Object.freeze({ x: 0.0, z: -4.9 }),
+  Object.freeze({ x: 3.3, z: -3.2 }),
+  Object.freeze({ x: 3.5, z: 0.5 }),
+  Object.freeze({ x: 2.0, z: 2.6 }),
+  Object.freeze({ x: -2.2, z: 2.5 }),
+  Object.freeze({ x: -3.6, z: 0.2 }),
+]);
+
+export function sampleVillagerPatrol(index = 0, elapsedSec = 0, loop = VILLAGER_PATROL_LOOP) {
+  const pts = Array.isArray(loop) && loop.length >= 2 ? loop : VILLAGER_PATROL_LOOP;
+  const speed = 1.15 + (Math.abs(index) % 3) * 0.14;
+  // Compute segment lengths
+  let totalLen = 0;
+  const segs = [];
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const len = Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z));
+    segs.push({ a, b, len });
+    totalLen += len;
+  }
+
+  const offsetFrac = (Math.abs(index) % 3) / 3;
+  const rawDist = (elapsedSec * speed + offsetFrac * totalLen) % totalLen;
+  let d = rawDist < 0 ? rawDist + totalLen : rawDist;
+
+  let chosen = segs[0];
+  for (const seg of segs) {
+    if (d <= seg.len) {
+      chosen = seg;
+      break;
+    }
+    d -= seg.len;
+  }
+
+  const u = chosen.len > 0 ? d / chosen.len : 0;
+  const x = lerp(chosen.a.x, chosen.b.x, u);
+  const z = lerp(chosen.a.z, chosen.b.z, u);
+  const rotY = Math.atan2(chosen.b.x - chosen.a.x, chosen.b.z - chosen.a.z);
+  const walkPhase = elapsedSec * speed * 5.5 + index * 2.1;
+
+  return { x, z, rotY, walkPhase };
+}

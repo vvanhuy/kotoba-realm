@@ -13,14 +13,17 @@ import {
   createEnglishSignposts,
   createMonsterSpawns,
   createPlayerActor,
+  createStrollingVillagers,
   createVillageEnvironment,
   createVillageNpcs,
+  setInteractHighlight,
 } from './actors.js';
 import { attachWorldInput } from './input.js';
 import {
   VILLAGE_CAMERA_CONFIG,
   clampCameraZoom,
   computeVillageCameraPose,
+  hasNpcQuest,
   sampleVillageSlimeHop,
   stepCameraLerp,
 } from './world-math.js';
@@ -293,6 +296,10 @@ function applyRankVisibility(rt, profile) {
 
   const gateUnlocked = rankIdx >= RANK_ORDER.D;
   rt.bossGate.setUnlocked(gateUnlocked);
+
+  for (const npc of rt.npcs) {
+    npc.setHasQuest?.(hasNpcQuest(npc.id, profile));
+  }
 }
 
 function syncCamera(rt, immediate = false, dt = 0.016) {
@@ -468,6 +475,11 @@ function tick(rt, now) {
       posAttr.needsUpdate = true;
     }
     rt.env.updateLivingPlaza?.(rt.ambientElapsed, dt, { reducedMotion: false });
+    // NPCs breathe, wave & turn toward hero when nearby; strolling villagers walk around plaza
+    for (const npc of rt.npcs) {
+      npc.update?.(dt, rt.ambientElapsed, rt.player.group.position, { reducedMotion: false });
+    }
+    rt.strollers?.update?.(rt.ambientElapsed, { reducedMotion: false });
     // Village slimes hop rhythmically in place
     for (let i = 0; i < rt.monsters.length; i += 1) {
       const m = rt.monsters[i];
@@ -609,6 +621,9 @@ export function initWorld(canvas, profile) {
     scene.add(npc.group);
   }
 
+  const strollers = createStrollingVillagers();
+  scene.add(strollers.group);
+
   const monsters = createMonsterSpawns();
   for (const m of monsters) {
     scene.add(m.group);
@@ -646,6 +661,8 @@ export function initWorld(canvas, profile) {
     player,
     profileJob: profile?.job || 'swordsman',
     npcs,
+    strollers,
+    hoveredRoot: null,
     monsters,
     bossGate,
     dailyGate,
@@ -685,6 +702,18 @@ export function initWorld(canvas, profile) {
         } catch {
           // Ignore hover listener errors
         }
+      }
+    },
+    onHoverInteract(nextRoot) {
+      if (rt.hoveredRoot && rt.hoveredRoot !== nextRoot) {
+        setInteractHighlight(rt.hoveredRoot, false);
+      }
+      rt.hoveredRoot = nextRoot || null;
+      if (rt.hoveredRoot) {
+        setInteractHighlight(rt.hoveredRoot, true);
+      }
+      if (!rt.paused) {
+        rt.renderer.render(rt.scene, rt.camera);
       }
     },
     onWheelZoom(deltaY) {
@@ -754,6 +783,7 @@ export function initWorld(canvas, profile) {
       }
       if (rt.clouds) rt.clouds.group.visible = false;
       if (rt.env?.wildlife?.group) rt.env.wildlife.group.visible = false;
+      if (rt.strollers?.group) rt.strollers.group.visible = false;
       if (Array.isArray(rt.env?.fountainDroplets)) {
         for (let i = 0; i < rt.env.fountainDroplets.length; i += 1) {
           rt.env.fountainDroplets[i].visible = i % 2 === 0;

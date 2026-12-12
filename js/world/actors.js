@@ -12,9 +12,12 @@ import {
 } from '../three-d/arena-math.js';
 import { createHeroAnimator } from '../three-d/hero-animator.js';
 import {
+  NPC_PROPORTIONS,
+  computeNpcAttention,
   sampleBirdCircle,
   sampleButterflyOrbit,
   sampleFountainSplash,
+  sampleVillagerPatrol,
 } from './world-math.js';
 import { WORLD_SIGNS } from './world-english.js';
 
@@ -513,6 +516,217 @@ export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
   };
 }
 
+function buildStylizedNpcHumanoid({
+  hairColor,
+  outfitColor,
+  accentColor = '#f5b942',
+  hasWizardHat = false,
+  scale = 1,
+}) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+  root.scale.setScalar(scale);
+
+  const hairMat = makeToonMaterial(hairColor);
+  const outfitMat = makeToonMaterial(outfitColor);
+  const skinMat = makeToonMaterial('#fde2c4');
+  const bootMat = makeToonMaterial('#2b2d3b');
+  const pantsMat = makeToonMaterial('#334155');
+  const accentMat = makeToonMaterial(accentColor);
+
+  // Clear stylized legs (thighs + boots, ~0.62m tall)
+  const legUpperGeo = new THREE.CylinderGeometry(0.082, 0.072, 0.34, 8);
+  const bootGeo = new THREE.CylinderGeometry(0.072, 0.084, 0.3, 8);
+
+  const makeLeg = (xOff) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(xOff, 0.62, 0);
+    const thigh = new THREE.Mesh(legUpperGeo, pantsMat);
+    thigh.position.y = -0.17;
+    addToonOutline(thigh, 1.06);
+    const boot = new THREE.Mesh(bootGeo, bootMat);
+    boot.position.y = -0.47;
+    addToonOutline(boot, 1.06);
+    pivot.add(thigh, boot);
+    return pivot;
+  };
+  const leftLegPivot = makeLeg(-0.12);
+  const rightLegPivot = makeLeg(0.12);
+  bodyPivot.add(leftLegPivot, rightLegPivot);
+
+  // Slender stylized torso + tunic skirt + belt
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), outfitMat);
+  torso.position.y = 0.92;
+  addToonOutline(torso, 1.05);
+  bodyPivot.add(torso);
+
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.24, 10), outfitMat);
+  skirt.position.y = 0.64;
+  addToonOutline(skirt, 1.05);
+  bodyPivot.add(skirt);
+
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 10), accentMat);
+  belt.position.y = 0.76;
+  addToonOutline(belt, 1.05);
+  bodyPivot.add(belt);
+
+  // Clear shoulders, arms, and hands
+  const armGeo = new THREE.CapsuleGeometry(0.062, 0.32, 4, 8);
+  const handGeo = new THREE.SphereGeometry(0.064, 8, 8);
+  const makeArm = (xOff) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(xOff, 1.15, 0);
+    const sleeve = new THREE.Mesh(armGeo, outfitMat);
+    sleeve.position.y = -0.2;
+    addToonOutline(sleeve, 1.07);
+    const hand = new THREE.Mesh(handGeo, skinMat);
+    hand.position.y = -0.43;
+    addToonOutline(hand, 1.07);
+    pivot.add(sleeve, hand);
+    return pivot;
+  };
+  const leftArmPivot = makeArm(-0.27);
+  const rightArmPivot = makeArm(0.27);
+  bodyPivot.add(leftArmPivot, rightArmPivot);
+
+  // Neck + smaller refined head (NPC_PROPORTIONS.headRadius = 0.24)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 8), skinMat);
+  neck.position.y = 1.24;
+  bodyPivot.add(neck);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 1.48;
+  bodyPivot.add(headGroup);
+
+  const r = NPC_PROPORTIONS.headRadius;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), skinMat);
+  addToonOutline(head, 1.05);
+  headGroup.add(head);
+
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 1.08, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat,
+  );
+  hairCap.position.y = 0.02;
+  addToonOutline(hairCap, 1.045);
+  headGroup.add(hairCap);
+
+  const backHair = new THREE.Mesh(new THREE.BoxGeometry(r * 1.65, r * 1.25, r * 0.6), hairMat);
+  backHair.position.set(0, -0.05, -r * 0.68);
+  addToonOutline(backHair, 1.05);
+  headGroup.add(backHair);
+
+  const eyeGeo = new THREE.SphereGeometry(0.032, 8, 8);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.085, -0.01, r * 0.92);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.085, -0.01, r * 0.92);
+  headGroup.add(leftEye, rightEye);
+
+  if (hasWizardHat) {
+    const brim = makeToonMesh(new THREE.CylinderGeometry(0.46, 0.5, 0.06, 14), '#3b2466');
+    brim.position.y = r * 0.88;
+    const cone = makeToonMesh(new THREE.ConeGeometry(0.28, 0.58, 12), '#4c2d85');
+    cone.position.y = r * 0.88 + 0.3;
+    cone.rotation.z = -0.1;
+    headGroup.add(brim, cone);
+  }
+
+  return {
+    root,
+    bodyPivot,
+    headGroup,
+    leftLegPivot,
+    rightLegPivot,
+    leftArmPivot,
+    rightArmPivot,
+  };
+}
+
+function createQuestExclamationMarker() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.save();
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.beginPath();
+    ctx.arc(64, 64, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#fde047';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 7;
+    ctx.font = '900 84px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeText('!', 64, 68);
+    ctx.fillText('!', 64, 68);
+    ctx.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(0.75, 0.75, 1);
+  sprite.raycast = () => {};
+  return { sprite, texture };
+}
+
+export function setInteractHighlight(root, active) {
+  if (!root) return;
+  let halo = root.userData._krHoverHalo || null;
+  if (active && !halo) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.68, 0.96, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x5eead4,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.055;
+    ring.raycast = () => {};
+    root.add(ring);
+    halo = ring;
+    root.userData._krHoverHalo = halo;
+  }
+  if (halo) {
+    halo.visible = Boolean(active);
+  }
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.userData?.isOutline || obj === halo || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat || !mat.emissive) continue;
+      if (active) {
+        if (obj.userData._krBaseEmissive === undefined) {
+          obj.userData._krBaseEmissive = mat.emissive.getHex();
+          obj.userData._krBaseEmissiveInt = mat.emissiveIntensity || 0;
+        }
+        mat.emissive.setHex(0x2ec4b6);
+        mat.emissiveIntensity = Math.max(0.42, obj.userData._krBaseEmissiveInt || 0);
+      } else if (obj.userData._krBaseEmissive !== undefined) {
+        mat.emissive.setHex(obj.userData._krBaseEmissive);
+        mat.emissiveIntensity = obj.userData._krBaseEmissiveInt || 0;
+      }
+    }
+  });
+}
+
 export function createVillageNpcs() {
   const specs = [
     {
@@ -540,7 +754,7 @@ export function createVillageNpcs() {
   ];
 
   return specs.map((spec) => {
-    const rig = buildChibiHumanoid({
+    const rig = buildStylizedNpcHumanoid({
       hairColor: spec.hairColor,
       outfitColor: spec.outfitColor,
       accentColor: spec.accentColor,
@@ -549,6 +763,12 @@ export function createVillageNpcs() {
     rig.root.position.copy(spec.position);
     rig.root.rotation.y = spec.facingY;
     rig.root.userData.interact = { kind: 'npc', id: spec.id };
+
+    const questMarker = createQuestExclamationMarker();
+    const questBaseY = spec.hasWizardHat ? 2.95 : 2.62;
+    questMarker.sprite.position.set(0, questBaseY, 0);
+    questMarker.sprite.visible = spec.id === 'receptionist';
+    rig.root.add(questMarker.sprite);
 
     let nameplateSprite = null;
     let nameplateTex = null;
@@ -560,7 +780,7 @@ export function createVillageNpcs() {
       const built = createNameplate(t(spec.labelKey), spec.badgeColor);
       nameplateSprite = built.sprite;
       nameplateTex = built.texture;
-      nameplateSprite.position.set(0, spec.hasWizardHat ? 2.65 : 2.25, 0);
+      nameplateSprite.position.set(0, spec.hasWizardHat ? 2.55 : 2.18, 0);
       rig.root.add(nameplateSprite);
     };
     setLabel();
@@ -573,13 +793,86 @@ export function createVillageNpcs() {
     hitbox.position.y = 1.1;
     rig.root.add(hitbox);
 
+    let currentFacingY = spec.facingY;
+
     return {
       id: spec.id,
       group: rig.root,
       position: spec.position,
       refreshLabel: setLabel,
+      setHasQuest(flag) {
+        questMarker.sprite.visible = Boolean(flag);
+      },
+      update(dt, elapsedSec, heroPos, { reducedMotion = false } = {}) {
+        const attn = computeNpcAttention({
+          npcPos: spec.position,
+          heroPos,
+          baseFacingY: spec.facingY,
+          elapsedSec,
+        });
+        // Shortest-angle smooth turn toward hero when near
+        let diff = attn.targetFacingY - currentFacingY;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        currentFacingY += diff * Math.min(1, dt * 6.5);
+        rig.root.rotation.y = currentFacingY;
+
+        if (!reducedMotion) {
+          rig.bodyPivot.position.y = attn.breathOffsetY;
+          rig.rightArmPivot.rotation.z = attn.waveArmRaise
+            ? attn.waveArmRaise + attn.waveSwing
+            : 0.08 + Math.sin(elapsedSec * 1.7) * 0.04;
+          rig.leftArmPivot.rotation.z = -0.08 - Math.sin(elapsedSec * 1.7) * 0.04;
+          if (questMarker.sprite.visible) {
+            questMarker.sprite.position.y = questBaseY + Math.sin(elapsedSec * 3.4) * 0.1;
+          }
+        }
+      },
     };
   });
+}
+
+export function createStrollingVillagers() {
+  const configs = [
+    { hairColor: '#7c4a2d', outfitColor: '#236b52', accentColor: '#f5b942' },
+    { hairColor: '#262b38', outfitColor: '#254a8a', accentColor: '#2ec4b6' },
+    { hairColor: '#c84b4b', outfitColor: '#9a5b25', accentColor: '#fde68a' },
+  ];
+
+  const group = new THREE.Group();
+  group.name = 'kr-strolling-villagers';
+
+  const villagers = configs.map((cfg, idx) => {
+    const rig = buildStylizedNpcHumanoid({
+      ...cfg,
+      scale: 0.92,
+    });
+    const initPos = sampleVillagerPatrol(idx, 0);
+    rig.root.position.set(initPos.x, 0, initPos.z);
+    rig.root.rotation.y = initPos.rotY;
+    rig.root.traverse((obj) => {
+      obj.raycast = () => {};
+    });
+    group.add(rig.root);
+    return { rig, index: idx };
+  });
+
+  function update(elapsedSec, { reducedMotion = false } = {}) {
+    if (reducedMotion || !group.visible) return;
+    for (const v of villagers) {
+      const s = sampleVillagerPatrol(v.index, elapsedSec);
+      v.rig.root.position.set(s.x, 0, s.z);
+      v.rig.root.rotation.y = s.rotY;
+      const swing = Math.sin(s.walkPhase) * 0.52;
+      v.rig.leftLegPivot.rotation.x = swing;
+      v.rig.rightLegPivot.rotation.x = -swing;
+      v.rig.leftArmPivot.rotation.x = -swing * 0.55;
+      v.rig.rightArmPivot.rotation.x = swing * 0.55;
+      v.rig.bodyPivot.position.y = Math.abs(Math.cos(s.walkPhase)) * 0.04;
+    }
+  }
+
+  return { group, villagers, update };
 }
 
 export function buildSlimeMesh(colorHex, { ownOutline = false } = {}) {
