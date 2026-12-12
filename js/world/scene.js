@@ -23,7 +23,7 @@ const PLAYER_SPEED = 6.2; // units per second
 const PLAYER_RADIUS = 0.55;
 const CAMERA_OFFSET = new THREE.Vector3(0, 10.4, 11.0);
 const CAMERA_LOOK_OFFSET = new THREE.Vector3(0, 0.9, -0.4);
-const VILLAGE_MOTE_COUNT = 220; // <= 300 cap for teal-gold ambient particles
+const VILLAGE_MOTE_COUNT = 84; // Subtle daytime soft-dot motes (<= 300 cap)
 const VILLAGE_CLOUD_SPAN = 96;
 
 const interactListeners = new Set();
@@ -125,6 +125,26 @@ function buildVillageClouds() {
   return { group, items, geo, mat };
 }
 
+function createSoftMoteTexture(size = 64) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.72)');
+  grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.16)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function buildVillageMotes(count = VILLAGE_MOTE_COUNT) {
   const safeCount = Math.min(300, Math.max(0, Math.floor(count)));
   const positions = new Float32Array(safeCount * 3);
@@ -162,18 +182,22 @@ function buildVillageMotes(count = VILLAGE_MOTE_COUNT) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setDrawRange(0, safeCount);
 
+  const map = createSoftMoteTexture(64);
   const mat = new THREE.PointsMaterial({
-    size: 0.22,
+    size: 0.15,
+    map,
+    alphaTest: 0.01,
     vertexColors: true,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.62,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    sizeAttenuation: true,
   });
 
   const points = new THREE.Points(geo, mat);
   points.raycast = () => {};
-  return { points, geo, mat, positions, baseY, phases, totalCount: safeCount, activeCount: safeCount };
+  return { points, geo, mat, map, positions, baseY, phases, totalCount: safeCount, activeCount: safeCount };
 }
 
 function clampToWorld(pos, colliders) {
@@ -378,7 +402,7 @@ function tick(rt, now) {
     p.elapsed += dt;
     if (p.stage === 'before' && p.frames >= 20) {
       p.beforeFps = p.elapsed > 0 ? p.frames / p.elapsed : 60;
-      console.log('village fps', { stage: 'before', fps: Number(p.beforeFps.toFixed(1)) });
+      console.log(`village fps: before=${p.beforeFps.toFixed(1)}`);
       p.stage = 'after';
       p.frames = 0;
       p.elapsed = 0;
@@ -387,12 +411,9 @@ function tick(rt, now) {
     } else if (p.stage === 'after' && p.frames >= 35) {
       p.afterFps = p.elapsed > 0 ? p.frames / p.elapsed : 60;
       const dropRatio = p.beforeFps > 0 ? (p.beforeFps - p.afterFps) / p.beforeFps : 0;
-      console.log('village fps', {
-        stage: 'after',
-        fps: Number(p.afterFps.toFixed(1)),
-        beforeFps: Number(p.beforeFps.toFixed(1)),
-        dropPct: Number((dropRatio * 100).toFixed(1)),
-      });
+      console.log(
+        `village fps: before=${p.beforeFps.toFixed(1)} after=${p.afterFps.toFixed(1)} drop=${(dropRatio * 100).toFixed(1)}%`,
+      );
       if (dropRatio > 0.2) {
         if (rt.motes) {
           rt.motes.activeCount = Math.floor(rt.motes.totalCount * 0.4);
@@ -401,11 +422,9 @@ function tick(rt, now) {
         if (rt.clouds) {
           rt.clouds.group.visible = false;
         }
-        console.log('village fps', {
-          stage: 'trimmed',
-          motes: rt.motes ? rt.motes.activeCount : 0,
-          cloudsVisible: false,
-        });
+        console.log(
+          `village fps: trimmed motes=${rt.motes ? rt.motes.activeCount : 0} clouds=off`,
+        );
       }
       p.stage = 'done';
     }
@@ -674,6 +693,7 @@ export function disposeWorld() {
     rt.scene.remove(rt.motes.points);
     rt.motes.geo.dispose();
     rt.motes.mat.dispose();
+    rt.motes.map?.dispose();
   }
   rt.renderer.dispose();
 }
