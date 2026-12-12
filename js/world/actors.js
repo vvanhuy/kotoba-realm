@@ -604,10 +604,11 @@ export function createBossGate() {
 }
 
 export function createDailyGate() {
-  const position = new THREE.Vector3(-9.6, 0, -2.2);
+  // Positioned at southwest plaza edge (well below top-left HUD in 3/4 camera view, clear of slime_west)
+  const position = new THREE.Vector3(-4.4, 0, 5.2);
   const group = new THREE.Group();
   group.position.copy(position);
-  group.rotation.y = Math.PI * 0.36;
+  group.rotation.y = Math.PI * 0.16;
   group.userData.interact = { kind: 'dailyGate', id: 'daily_dungeon' };
 
   const pillarGeo = new THREE.BoxGeometry(0.65, 3.3, 0.65);
@@ -654,8 +655,8 @@ export function createDailyGate() {
     const built = createNameplate(t('daily.gatePlate'), '#2ec4b6');
     nameplateSprite = built.sprite;
     nameplateTex = built.texture;
-    nameplateSprite.scale.set(3.4, 0.7, 1);
-    nameplateSprite.position.set(0, 4.45, 0);
+    nameplateSprite.scale.set(3.2, 0.66, 1);
+    nameplateSprite.position.set(0, 3.95, 0);
     group.add(nameplateSprite);
   };
   refreshLabel();

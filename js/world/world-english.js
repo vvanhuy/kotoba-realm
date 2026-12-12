@@ -25,9 +25,9 @@ export const WORLD_SIGNS = [
     en: 'Daily Trial',
     zh: '每日試煉之門',
     vi: 'Cổng Thử Thách Mỗi Ngày',
-    x: -7.4,
-    z: -0.4,
-    rotY: 0.72,
+    x: -2.2,
+    z: 5.5,
+    rotY: 0.25,
   },
   {
     id: 'town_square',
