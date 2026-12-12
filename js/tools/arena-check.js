@@ -1,4 +1,4 @@
-// Standalone layout & 3D proportion inspector for arena-check.html.
+﻿// Standalone layout & 3D proportion inspector for arena-check.html.
 // Supports ?monster=slime|golem|boss1&w=1280&h=800 (and w=375&h=812).
 // Uses a same-origin self-iframe (?embed=1) sized to exact w x h so media queries and vh/vw are 100% real.
 
@@ -9,7 +9,7 @@ import { analyzeLayoutOcclusion, evaluateArenaCheck } from '../three-d/arena-mat
 import { selectAttackAnimationForJob } from '../three-d/hero-animator.js';
 import { createArenaCheckProfile } from './arena-check-profile.js';
 
-const VALID_MONSTERS = ['slime', 'golem', 'boss1'];
+const VALID_MONSTERS = ['slime', 'market_slime', 'ink_slime', 'golem', 'boss1'];
 const VALID_LANGS = ['zh-TW', 'vi'];
 const WEAPON_TO_JOB = {
   sword: 'swordsman',
@@ -90,7 +90,7 @@ async function runEmbedMode({ monster, mode, lang, weapon, closeup }) {
 
   const [vrm] = await Promise.all([
     preloadHeroVrm(),
-    monster === 'boss1' || monster === 'slime' ? preloadMonsterGlb(monster) : Promise.resolve(null),
+    monster === 'boss1' ? preloadMonsterGlb(monster) : Promise.resolve(null),
   ]);
 
   const job = WEAPON_TO_JOB[weapon] || 'swordsman';

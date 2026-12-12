@@ -1,4 +1,4 @@
-// 3D world controller for Starting Village (起始之村):
+﻿// 3D world controller for Starting Village (起始之村):
 // Render-on-demand Three.js r160 loop, 3/4 follow camera, tap-to-move, rank-gated spawns, and pauseWorld/resumeWorld.
 
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import { rankOf } from '../core/progression.js';
 import { toast } from '../core/ui.js';
 import { buildHeroWeapon, getPreloadedHeroVrm, preloadHeroVrm } from '../three-d/arena.js';
 import { createPerfMeter } from '../three-d/arena-math.js';
+import { slimeVariantForZone } from '../three-d/slime-math.js';
 import {
   createBossGate,
   createDailyGate,
@@ -554,10 +555,8 @@ function tick(rt, now) {
     // Village slimes hop rhythmically in place
     for (let i = 0; i < rt.monsters.length; i += 1) {
       const m = rt.monsters[i];
-      if (m.monsterId === 'slime' && m.group.visible) {
-        const hop = sampleVillageSlimeHop(rt.ambientElapsed, i * 0.42);
-        m.group.position.y = hop.offsetY;
-        m.group.scale.set(hop.scaleX, hop.scaleY, hop.scaleZ);
+      if (m.slimeRig && m.group.visible) {
+        m.slimeRig.update('idle', 0, rt.ambientElapsed + i * 0.9, dt);
       }
     }
     stillActive = true;
@@ -1000,6 +999,10 @@ export function setWorldZoneTheme(zone) {
   }
   if (runtime.scene.fog) {
     runtime.scene.fog.color.set(theme.fogColor);
+  }
+  if (zone.id) {
+    const variant = slimeVariantForZone(zone.id);
+    for (const m of runtime.monsters || []) m.slimeRig?.setVariant(variant);
   }
   if (runtime.env?.ground?.material?.color && theme.groundColor) {
     runtime.env.ground.material.color.set(theme.groundColor);

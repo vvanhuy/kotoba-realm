@@ -1,4 +1,4 @@
-// Pure math, configuration, monster procedural animations, and render-pause state
+﻿// Pure math, configuration, monster procedural animations, and render-pause state
 // for the 3D battle arena (zero DOM or Three.js imports so Node tests run directly).
 
 import {

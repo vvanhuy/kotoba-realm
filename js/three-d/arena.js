@@ -1,4 +1,4 @@
-// 3D JRPG battle arena: forest grass clearing, gradient sky dome, warm afternoon light,
+﻿// 3D JRPG battle arena: forest grass clearing, gradient sky dome, warm afternoon light,
 // ~25 deg side camera, preloaded reusable VRM hero with createHeroAnimator, and 3D monsters.
 
 import * as THREE from 'three';
@@ -48,6 +48,8 @@ import {
   sampleSwordRuneGlow,
 } from './arena-math.js';
 import { createHeroAnimator, selectAttackAnimationForJob } from './hero-animator.js';
+import { createSlimeRig, randomSlimeLetter } from './slime-rig.js';
+import { slimeVariantForMonster } from './slime-math.js';
 
 const DEFAULT_HERO_VRM_URL = './assets/models/hero.vrm';
 const DEFAULT_BOSS_GLB_URL = './assets/models/monsters/boss1.glb';
@@ -1184,6 +1186,7 @@ function buildMonsterVisual(monsterId) {
   const root = new THREE.Group();
   let extraTextures = [];
   let golemRig = null;
+  let slimeRig = null;
   let glbCtrl = null;
   let isCachedGlb = false;
   let targetHeight = null;
@@ -1202,22 +1205,14 @@ function buildMonsterVisual(monsterId) {
     glbCtrl = createGlbMonsterController(cachedGlb);
     isCachedGlb = true;
     targetHeight = cachedGlb.targetHeight;
-  } else if (modelType === 'slime' && cachedGlb) {
-    if (cachedGlb.wrapper.parent) {
-      cachedGlb.wrapper.parent.remove(cachedGlb.wrapper);
-    }
-    cachedGlb.wrapper.position.set(0, 0, 0);
-    cachedGlb.wrapper.rotation.set(0, 0, 0);
-    cachedGlb.wrapper.scale.set(1, 1, 1);
-    cachedGlb.wrapper.visible = true;
-    root.add(cachedGlb.wrapper);
-    glbCtrl = createGlbMonsterController(cachedGlb);
-    isCachedGlb = true;
-    targetHeight = cachedGlb.targetHeight;
   } else if (modelType === 'slime') {
-    const slime = buildSlimeMesh(tintColor || '#38bdf8', { ownOutline: true });
-    slime.scale.setScalar(ARENA_CONFIG.monster.slimeScale);
-    root.add(slime);
+    // Code-built jelly slime (slime.glb is kept on disk but no longer used).
+    slimeRig = createSlimeRig({
+      variant: slimeVariantForMonster(monsterId),
+      letter: randomSlimeLetter(),
+      seed: Math.random() * 10,
+    });
+    root.add(slimeRig.root);
   } else if (modelType === 'golem') {
     const built = buildGolemMesh();
     root.add(built.root);
@@ -1248,7 +1243,7 @@ function buildMonsterVisual(monsterId) {
     extraTextures = built.extraTextures;
   }
 
-  const matRecords = collectMatRecords(root);
+  const matRecords = slimeRig ? [] : collectMatRecords(root);
   if (tintColor && (modelType === 'golem' || isCachedGlb)) {
     const tint = new THREE.Color(tintColor);
     for (const rec of matRecords) {
@@ -1257,7 +1252,7 @@ function buildMonsterVisual(monsterId) {
       }
     }
   }
-  return { root, matRecords, extraTextures, golemRig, glbCtrl, isCachedGlb, targetHeight, modelType };
+  return { root, matRecords, extraTextures, golemRig, slimeRig, glbCtrl, isCachedGlb, targetHeight, modelType };
 }
 
 function disposeObjectSubtree(root, extraTextures = []) {
@@ -1555,7 +1550,6 @@ export function preloadBattleModels({ onProgress } = {}) {
   const all = Promise.all([
     preloadHeroVrm(),
     preloadMonsterGlb('boss1'),
-    preloadMonsterGlb('slime'),
   ]);
   if (unsub) {
     all.finally(unsub);
@@ -1826,7 +1820,11 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
         activeMonster.root.remove(cached.wrapper);
       }
     } else {
-      disposeObjectSubtree(activeMonster.root, activeMonster.extraTextures);
+      if (activeMonster.slimeRig) {
+        activeMonster.slimeRig.dispose();
+      } else {
+        disposeObjectSubtree(activeMonster.root, activeMonster.extraTextures);
+      }
       for (const rec of activeMonster.matRecords) {
         if (rec.mat && typeof rec.mat.dispose === 'function') {
           rec.mat.dispose();
@@ -1855,7 +1853,23 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
 
   function applyMonsterSample(sample, dt = 0) {
     if (!activeMonster || !sample) return;
-    const { root, matRecords, golemRig, glbCtrl } = activeMonster;
+    const { root, matRecords, golemRig, glbCtrl, slimeRig } = activeMonster;
+
+    if (slimeRig) {
+      const animName = monsterAnimCtrl.isDefeated ? 'die' : monsterAnimCtrl.current;
+      const progress = monsterAnimCtrl.isDefeated ? 1 : monsterAnimCtrl.progress;
+      const pose = slimeRig.update(animName, progress, monsterAnimCtrl.idleElapsed, dt);
+      monsterAnchor.position.set(
+        ARENA_CONFIG.monster.x + pose.offsetX,
+        ARENA_CONFIG.monster.y,
+        ARENA_CONFIG.monster.z,
+      );
+      monsterAnchor.rotation.y = ARENA_CONFIG.monster.facingY;
+      root.rotation.set(0, 0, 0);
+      root.scale.set(1, 1, 1);
+      root.visible = true;
+      return;
+    }
 
     if (glbCtrl) {
       glbCtrl.update(dt);
@@ -1942,7 +1956,7 @@ export function createArena(container, { heroVrm = null, heroJob = 'swordsman', 
 
     const mType = built.modelType || monsterId;
     if (
-      (mType === 'boss1' || mType === 'slime') &&
+      mType === 'boss1' &&
       !built.isCachedGlb &&
       !monsterGlbFailed.has(mType)
     ) {

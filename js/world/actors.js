@@ -1,4 +1,4 @@
-// 3D anime-toon actors and environment builders for Starting Village (起始之村).
+﻿// 3D anime-toon actors and environment builders for Starting Village (起始之村).
 // Uses Three.js r160 geometric primitives + MeshToonMaterial + inverted-hull black outlines (no shadows).
 
 import * as THREE from 'three';
@@ -11,6 +11,8 @@ import {
   sampleFloatingBookOffset,
 } from '../three-d/arena-math.js';
 import { createHeroAnimator } from '../three-d/hero-animator.js';
+import { createSlimeRig } from '../three-d/slime-rig.js';
+import { SLIME_VARIANTS, SLIME_VILLAGE_SCALE } from '../three-d/slime-math.js';
 import {
   DAILY_GATE_CONFIG,
   NPC_PROPORTIONS,
@@ -1081,15 +1083,17 @@ export function createMonsterSpawns() {
     {
       spawnId: 'slime_west',
       monsterId: 'slime',
-      color: '#38bdf8',
-      position: new THREE.Vector3(-7.4, 0, 2.4),
+      color: '#2ec4b6',
+      letter: 'A',
+      position: new THREE.Vector3(-4.8, 0, 1.6),
       minRank: 'F',
     },
     {
       spawnId: 'slime_east',
       monsterId: 'slime',
-      color: '#2dd4bf',
-      position: new THREE.Vector3(6.8, 0, 2.8),
+      color: '#2ec4b6',
+      letter: 'E',
+      position: new THREE.Vector3(4.6, 0, 2.0),
       minRank: 'F',
     },
     {
@@ -1102,7 +1106,20 @@ export function createMonsterSpawns() {
   ];
 
   return specs.map((spec) => {
-    const group = spec.monsterId === 'golem' ? buildGolemMesh() : buildSlimeMesh(spec.color);
+    let slimeRig = null;
+    let group;
+    if (spec.monsterId === 'golem') {
+      group = buildGolemMesh();
+    } else {
+      group = new THREE.Group();
+      slimeRig = createSlimeRig({
+        variant: SLIME_VARIANTS.village,
+        letter: spec.letter || 'A',
+        seed: spec.position.x,
+        baseScale: SLIME_VILLAGE_SCALE,
+      });
+      group.add(slimeRig.root);
+    }
     group.position.copy(spec.position);
     group.userData.interact = {
       kind: 'monster',
@@ -1123,7 +1140,7 @@ export function createMonsterSpawns() {
       );
       nameplateSprite = built.sprite;
       nameplateTex = built.texture;
-      nameplateSprite.position.set(0, spec.monsterId === 'golem' ? 2.75 : 1.95, 0);
+      nameplateSprite.position.set(0, spec.monsterId === 'golem' ? 2.75 : 1.2, 0);
       group.add(nameplateSprite);
     };
     setLabel();
@@ -1140,6 +1157,7 @@ export function createMonsterSpawns() {
       monsterId: spec.monsterId,
       minRank: spec.minRank,
       group,
+      slimeRig,
       position: spec.position,
       refreshLabel: setLabel,
     };
