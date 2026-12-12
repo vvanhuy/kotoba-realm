@@ -16,7 +16,7 @@ import { formatRank, getLang, setLang, t } from '../core/i18n.js';
 import { levelOf, rankOf } from '../core/progression.js';
 import { esc, toast } from '../core/ui.js';
 
-function getIntroFrames() {
+export function getIntroFrames() {
   return [
     {
       icon: '📖',
@@ -37,6 +37,12 @@ function getIntroFrames() {
       line: t('title.intro3.line'),
     },
   ];
+}
+
+export function formatIntroPageCounter(frameIndex, totalFrames) {
+  const total = Math.max(1, Math.floor(Number(totalFrames) || 1));
+  const current = Math.min(total, Math.max(1, Math.floor(Number(frameIndex) || 0) + 1));
+  return `${current} / ${total}`;
 }
 
 function localizedJob(jobId) {
@@ -111,12 +117,16 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
   }
 
   function renderIntro(profile) {
+    const totalFrames = getIntroFrames().length;
     let frameIndex = 0;
 
     function drawFrame() {
       const frames = getIntroFrames();
-      const frame = frames[frameIndex];
-      const isLast = frameIndex === frames.length - 1;
+      const total = Math.max(totalFrames, frames.length);
+      const safeIndex = Math.min(total - 1, Math.max(0, frameIndex));
+      const frame = frames[safeIndex] || frames[0];
+      const isLast = safeIndex >= total - 1;
+      const stepLabel = formatIntroPageCounter(safeIndex, total);
 
       container.innerHTML = `
         <section class="intro-shell" aria-label="${esc(t('app.name'))}">
@@ -128,7 +138,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           <div class="card intro-dialogue">
             <div class="intro-speaker-row">
               <span class="intro-speaker">${esc(frame.speaker)}</span>
-              <span class="intro-step">${frameIndex + 1} / ${frames.length}</span>
+              <span class="intro-step" id="kr-intro-step">${esc(stepLabel)}</span>
             </div>
             <p class="intro-text" id="kr-intro-text"></p>
             <div class="intro-controls">
@@ -157,7 +167,7 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
         if (isLast) {
           completeIntro();
         } else {
-          frameIndex += 1;
+          frameIndex = Math.min(total - 1, safeIndex + 1);
           drawFrame();
         }
       });

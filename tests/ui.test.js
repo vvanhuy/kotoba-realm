@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { esc, shuffle, sample } from '../js/core/ui.js';
+import { setLang } from '../js/core/i18n.js';
+import { formatIntroPageCounter, getIntroFrames } from '../js/screens/title.js';
 
 test('esc escapes HTML special characters', () => {
   assert.equal(
@@ -43,4 +45,20 @@ test('sample returns n unique elements without mutating input', () => {
 
   assert.equal(sample(original, 10, () => 0.5).length, 5);
   assert.deepEqual(sample(original, 0, () => 0.5), []);
+});
+
+test('intro story frames and page counter always report accurate 1..N / N totals in zh-TW and vi', () => {
+  for (const lang of ['zh-TW', 'vi']) {
+    setLang(lang, { persist: false, notify: false });
+    const frames = getIntroFrames();
+    assert.equal(frames.length, 3, `Expected 3 intro frames for ${lang}`);
+    assert.ok(frames.every((f) => f.scene && f.speaker && f.line));
+    assert.equal(formatIntroPageCounter(0, frames.length), '1 / 3');
+    assert.equal(formatIntroPageCounter(1, frames.length), '2 / 3');
+    assert.equal(formatIntroPageCounter(2, frames.length), '3 / 3');
+  }
+  // Guard against out-of-range pageIndex ever showing "2 / 1" or "3 / 1"
+  assert.equal(formatIntroPageCounter(5, 3), '3 / 3');
+  assert.equal(formatIntroPageCounter(2, 1), '1 / 1');
+  setLang('zh-TW', { persist: false, notify: false });
 });

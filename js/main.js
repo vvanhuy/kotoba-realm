@@ -37,7 +37,7 @@ import { openGrimoire } from './screens/grimoire.js';
 import { openWorldMap } from './screens/map.js';
 import { openRunes } from './screens/runes.js';
 import { openStatus } from './screens/status.js';
-import { mountTitle, renderChibiSvg } from './screens/title.js';
+import { formatIntroPageCounter, mountTitle, renderChibiSvg } from './screens/title.js';
 import { getPreloadedHeroVrm, preloadBattleModels, preloadHeroVrm } from './three-d/arena.js';
 import { createRenderPauseState } from './three-d/arena-math.js';
 import {
@@ -335,6 +335,7 @@ function openVisualNovelDialogue({ speaker, icon, lines, confirmLabel = null, on
   pauseWorld();
   clearDialogueTimer();
 
+  const safeLines = Array.isArray(lines) && lines.length > 0 ? lines : [''];
   let pageIndex = 0;
   let typingDone = false;
 
@@ -347,8 +348,9 @@ function openVisualNovelDialogue({ speaker, icon, lines, confirmLabel = null, on
 
   function drawLine() {
     clearDialogueTimer();
-    const fullText = lines[pageIndex] || '';
-    const isLast = pageIndex >= lines.length - 1;
+    const safeIdx = Math.min(safeLines.length - 1, Math.max(0, pageIndex));
+    const fullText = safeLines[safeIdx] || '';
+    const isLast = safeIdx >= safeLines.length - 1;
     typingDone = false;
 
     overlayRoot.hidden = false;
@@ -360,7 +362,7 @@ function openVisualNovelDialogue({ speaker, icon, lines, confirmLabel = null, on
               <span class="vn-avatar" aria-hidden="true">${esc(icon)}</span>
               <span class="vn-speaker">${esc(speaker)}</span>
             </div>
-            <span class="vn-page">${pageIndex + 1} / ${lines.length}</span>
+            <span class="vn-page">${esc(formatIntroPageCounter(safeIdx, safeLines.length))}</span>
           </div>
           <p class="vn-text" id="kr-vn-text"></p>
           <div class="vn-actions">

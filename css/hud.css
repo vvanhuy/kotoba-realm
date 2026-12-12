@@ -284,6 +284,9 @@
 .vn-page {
   font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .vn-text {
