@@ -627,6 +627,12 @@ function setupDebugHook() {
       window.__kr._pendingForceCrit = true;
       return { triggered: false, armed: true };
     },
+    useSkill(n) {
+      if (window.__kr.battle && typeof window.__kr.battle.useSkill === 'function') {
+        return window.__kr.battle.useSkill(n);
+      }
+      return null;
+    },
   };
 }
 

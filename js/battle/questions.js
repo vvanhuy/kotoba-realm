@@ -81,8 +81,8 @@ export function makeSpellQuestion(card) {
 
 export function isSpellCorrect(given, expected) {
   if (typeof given !== 'string' || typeof expected !== 'string') return false;
-  const cleanGiven = given.trim().toLowerCase();
-  const cleanExpected = expected.trim().toLowerCase();
+  const cleanGiven = given.trim().replace(/\s+/g, ' ').toLowerCase();
+  const cleanExpected = expected.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!cleanGiven || !cleanExpected) return false;
   return cleanGiven === cleanExpected;
 }
@@ -177,14 +177,52 @@ export function isAnswerCorrect(question, given) {
     return isSpellCorrect(given, question.answer);
   }
 
-  if (question.type === 'meaning' || question.type === 'talk' || question.type === 'listen') {
+  if (question.type === 'meaning') {
     if (typeof given !== 'string' || typeof question.answer !== 'string') {
       return false;
     }
-    return given.trim() === question.answer.trim();
+    const cleanGiven = given.trim().toLowerCase();
+    const cleanAnswer = question.answer.trim().toLowerCase();
+    return Boolean(cleanGiven && cleanAnswer) && cleanGiven === cleanAnswer;
+  }
+
+  if (question.type === 'talk' || question.type === 'listen') {
+    if (typeof given !== 'string' || typeof question.answer !== 'string') {
+      return false;
+    }
+    const cleanGiven = given.trim();
+    const cleanAnswer = question.answer.trim();
+    return Boolean(cleanGiven && cleanAnswer) && cleanGiven === cleanAnswer;
   }
 
   return false;
+}
+
+const SKILL_SLOT_ALIASES = {
+  fireball: 0,
+  meaning: 0,
+  spellslash: 1,
+  spell: 1,
+  listen: 2,
+  order: 3,
+};
+
+/**
+ * Pure mapper from 1-based slot (1..4) or skill ID string to 0-based BATTLE_SKILLS index (0..3).
+ * Returns -1 for invalid inputs.
+ */
+export function resolveSkillSlot(input) {
+  if (typeof input === 'number' && Number.isInteger(input)) {
+    return input >= 1 && input <= 4 ? input - 1 : -1;
+  }
+  const raw = String(input ?? '').trim().toLowerCase();
+  if (!raw) return -1;
+  if (/^[1-4]$/.test(raw)) {
+    return Number(raw) - 1;
+  }
+  return Object.prototype.hasOwnProperty.call(SKILL_SLOT_ALIASES, raw)
+    ? SKILL_SLOT_ALIASES[raw]
+    : -1;
 }
 
 export function makeTalkQuestion(rng = Math.random) {

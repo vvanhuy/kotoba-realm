@@ -12,6 +12,7 @@ import {
   pickQuestionCard,
   pickDodgeQuestion,
   judgeDodge,
+  resolveSkillSlot,
 } from '../js/battle/questions.js';
 import { WORDS } from '../data/words.js';
 import { BOSS_DIALOGUES, BOSS_TAUNTS } from '../data/dialogues.js';
@@ -244,4 +245,51 @@ test('B4 listen question builds 4 distinct zh options containing the answer', ()
   assert.ok(q.options.includes(target.zh));
   assert.equal(isAnswerCorrect(q, target.zh), true);
   assert.equal(isAnswerCorrect(q, '肯定不是正確意思'), false);
+});
+
+test('Task 2 skill grading handles case variations and extra whitespace across all 4 skills', () => {
+  // Skill 1 (meaning): extra leading/trailing spaces & case-insensitive fallback
+  const meaningQ = { type: 'meaning', answer: 'shield', options: ['shield', 'sword', 'bow', 'helm'] };
+  assert.equal(isAnswerCorrect(meaningQ, '  shield  '), true);
+  assert.equal(isAnswerCorrect(meaningQ, 'SHIELD'), true);
+  assert.equal(isAnswerCorrect(meaningQ, '  ShIeLd '), true);
+  assert.equal(isAnswerCorrect(meaningQ, '  '), false);
+
+  // Skill 2 (spell): case-insensitive, trims outer spaces, collapses inner whitespace
+  const spellQ = { type: 'spell', prompt: '盾牌', answer: 'shield', cardId: 'w1' };
+  assert.equal(isSpellCorrect('  SHIELD  ', 'shield'), true);
+  assert.equal(isSpellCorrect('Shield', 'shield'), true);
+  assert.equal(isSpellCorrect('ice   cream', 'ice cream'), true);
+  assert.equal(isAnswerCorrect(spellQ, '  sHiElD  '), true);
+  assert.equal(isAnswerCorrect(spellQ, 'sheild'), false);
+  assert.equal(isAnswerCorrect(spellQ, ''), false);
+
+  // Skill 3 (listen): trims extra whitespace around Traditional Chinese meaning
+  const listenQ = { type: 'listen', prompt: 'shield', answer: '盾牌', options: ['盾牌', '長劍', '弓箭', '頭盔'] };
+  assert.equal(isAnswerCorrect(listenQ, '  盾牌  '), true);
+  assert.equal(isAnswerCorrect(listenQ, '長劍'), false);
+  assert.equal(isAnswerCorrect(listenQ, '   '), false);
+
+  // Skill 4 (order): trims token spaces, ignores first-word case, enforces rest case & token order
+  const orderQ = { type: 'order', answer: 'Jimmy was born in January', ending: '.' };
+  assert.equal(isAnswerCorrect(orderQ, ['  jimmy ', ' was ', 'born', 'in', ' January']), true);
+  assert.equal(isAnswerCorrect(orderQ, '  jimmy   was   born in January.  '), true);
+  assert.equal(isAnswerCorrect(orderQ, ['Jimmy', 'was', 'born', 'in', 'january']), false);
+  assert.equal(isAnswerCorrect(orderQ, ['was', 'Jimmy', 'born', 'in', 'January']), false);
+});
+
+test('Task 2 resolveSkillSlot maps 1..4 and skill IDs to canonical skill index (0..3)', () => {
+  assert.equal(resolveSkillSlot(1), 0);
+  assert.equal(resolveSkillSlot(2), 1);
+  assert.equal(resolveSkillSlot(3), 2);
+  assert.equal(resolveSkillSlot(4), 3);
+  assert.equal(resolveSkillSlot('2'), 1);
+  assert.equal(resolveSkillSlot('fireball'), 0);
+  assert.equal(resolveSkillSlot('spellslash'), 1);
+  assert.equal(resolveSkillSlot('spell'), 1);
+  assert.equal(resolveSkillSlot('listen'), 2);
+  assert.equal(resolveSkillSlot('order'), 3);
+  assert.equal(resolveSkillSlot(0), -1);
+  assert.equal(resolveSkillSlot(5), -1);
+  assert.equal(resolveSkillSlot('unknown'), -1);
 });

@@ -8,7 +8,7 @@ import { gameCards, loadCards } from '../core/data.js';
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf, xpForLevel } from '../core/progression.js';
 import { getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
-import { speak, stopSpeaking } from '../core/tts.js';
+import { getTtsAvailability, speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
@@ -24,6 +24,7 @@ import {
   makeTalkQuestion,
   pickDodgeQuestion,
   pickQuestionCard,
+  resolveSkillSlot,
 } from './questions.js';
 
 const TEXT = {
@@ -120,7 +121,10 @@ const TEXT = {
   spellSubmit: '確認施法',
   listenHeaderSub: '聽音選義',
   listenReplay: '重聽發音',
+  listenNoVoiceNotice: '目前瀏覽器無可用英文語音，已顯示單字提示',
+  listenFallbackPrefix: '🔇 無語音提示 · 單字：',
   orderHeaderSub: '例句咒語',
+  orderKeyHint: '點擊或按 1–9 / ←→ 選字，Backspace 退回，Enter 施法',
   talkHeaderSub: '破除挑釁',
   narrCastMid: ' 的',
   narrCastEnd: '！',
@@ -380,6 +384,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let hintLevel = 0;
   let eliminatedTalkIndex = -1;
   let placedOrderIndices = [];
+  let selectedOrderBankIndex = 0;
   let selectedOptionIndex = 0;
   let isSkillMenuPhase = false;
   let selectedSkillIndex = 0;
@@ -553,6 +558,94 @@ export function openBattle(monsterId, profile, options = {}) {
 
     if (isResolved || isAnimating || confirmRetreat || !currentQuestion) return;
     if (performance.now() < inputUnlockedAt) return;
+
+    if (currentQuestion.type === 'order') {
+      const tokensLen = currentQuestion.tokens.length;
+      const unused = [];
+      for (let i = 0; i < tokensLen; i += 1) {
+        if (!placedOrderIndices.includes(i)) unused.push(i);
+      }
+
+      if (e.key === 'Backspace') {
+        if (placedOrderIndices.length > 0) {
+          e.preventDefault();
+          audio.sfx('click');
+          const removedIdx = placedOrderIndices.pop();
+          selectedOrderBankIndex = removedIdx;
+          renderOrderControls();
+        }
+        return;
+      }
+      if (e.key === 'Escape' || e.key === 'Delete') {
+        if (placedOrderIndices.length > 0) {
+          e.preventDefault();
+          audio.sfx('click');
+          placedOrderIndices = [];
+          selectedOrderBankIndex = 0;
+          renderOrderControls();
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        if (unused.length > 0) {
+          e.preventDefault();
+          const curPos = unused.indexOf(selectedOrderBankIndex);
+          selectedOrderBankIndex = unused[(curPos + 1) % unused.length];
+          renderOrderControls();
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        if (unused.length > 0) {
+          e.preventDefault();
+          const curPos = unused.indexOf(selectedOrderBankIndex);
+          const nextPos = curPos <= 0 ? unused.length - 1 : curPos - 1;
+          selectedOrderBankIndex = unused[nextPos];
+          renderOrderControls();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (placedOrderIndices.length === tokensLen) {
+          const submitBtn = container.querySelector('#kr-order-submit');
+          if (submitBtn && !submitBtn.disabled) submitBtn.click();
+        } else if (unused.length > 0) {
+          const pickIdx = unused.includes(selectedOrderBankIndex)
+            ? selectedOrderBankIndex
+            : unused[0];
+          audio.sfx('click');
+          placedOrderIndices.push(pickIdx);
+          renderOrderControls();
+        }
+        return;
+      }
+      if (e.key === ' ') {
+        if (unused.length > 0) {
+          e.preventDefault();
+          const pickIdx = unused.includes(selectedOrderBankIndex)
+            ? selectedOrderBankIndex
+            : unused[0];
+          audio.sfx('click');
+          placedOrderIndices.push(pickIdx);
+          renderOrderControls();
+        }
+        return;
+      }
+      const keyNum = e.key === '0' ? 9 : Number(e.key) - 1;
+      if (
+        Number.isInteger(keyNum) &&
+        keyNum >= 0 &&
+        keyNum < tokensLen &&
+        !placedOrderIndices.includes(keyNum)
+      ) {
+        e.preventDefault();
+        audio.sfx('click');
+        placedOrderIndices.push(keyNum);
+        renderOrderControls();
+      }
+      return;
+    }
 
     if (
       currentQuestion.type !== 'meaning' &&
@@ -884,7 +977,32 @@ export function openBattle(monsterId, profile, options = {}) {
       getArena: () => arenaHandle,
       getSkill: () => (activeSkill ? { ...activeSkill } : null),
       forceCrit: triggerDebugForceCrit,
+      useSkill: triggerDebugUseSkill,
     });
+  }
+
+  function triggerDebugUseSkill(slotInput) {
+    if (typeof window === 'undefined' || !window.__kr || closed || resultShown || isAnimating || isDodgePhase) {
+      return null;
+    }
+    const idx = resolveSkillSlot(slotInput);
+    if (idx < 0 || idx >= BATTLE_SKILLS.length) return null;
+    const skillDef = BATTLE_SKILLS[idx];
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    isSkillMenuPhase = false;
+    selectedSkillIndex = idx;
+    activeSkill = skillDef;
+    buildNextQuestion(skillDef.questionType);
+    renderTurnContent();
+    return {
+      slot: idx + 1,
+      skill: skillDef.id,
+      questionType: skillDef.questionType,
+      question: currentQuestion ? { ...currentQuestion } : null,
+    };
   }
 
   function triggerDebugForceCrit({ armOnly = false } = {}) {
@@ -2038,6 +2156,10 @@ export function openBattle(monsterId, profile, options = {}) {
     if (!trayEl || !bankEl || !currentQuestion) return;
 
     const placedSet = new Set(placedOrderIndices);
+    if (placedSet.has(selectedOrderBankIndex) || selectedOrderBankIndex >= currentQuestion.tokens.length) {
+      const firstUnused = currentQuestion.tokens.findIndex((_, i) => !placedSet.has(i));
+      selectedOrderBankIndex = firstUnused >= 0 ? firstUnused : 0;
+    }
 
     trayEl.textContent = '';
     if (placedOrderIndices.length === 0) {
@@ -2053,6 +2175,7 @@ export function openBattle(monsterId, profile, options = {}) {
           if (pos >= 0 && pos < placedOrderIndices.length) {
             audio.sfx('click');
             placedOrderIndices.splice(pos, 1);
+            selectedOrderBankIndex = tokIdx;
             renderOrderControls();
           }
         });
@@ -2067,10 +2190,18 @@ export function openBattle(monsterId, profile, options = {}) {
     bankEl.textContent = '';
     currentQuestion.tokens.forEach((tok, idx) => {
       const isUsed = placedSet.has(idx);
-      const chip = el('button', `order-chip is-bank${isUsed ? ' is-used' : ''}`, tok);
+      const isSel = !isUsed && !isResolved && idx === selectedOrderBankIndex;
+      const chip = el(
+        'button',
+        `order-chip is-bank${isUsed ? ' is-used' : ''}${isSel ? ' is-selected' : ''}`,
+      );
       chip.type = 'button';
       chip.dataset.bankIndex = String(idx);
       chip.disabled = isUsed || isResolved;
+      if (idx < 10) {
+        chip.appendChild(el('span', 'order-chip-key', idx === 9 ? '0' : String(idx + 1)));
+      }
+      chip.appendChild(el('span', 'order-chip-text', tok));
       chip.addEventListener('click', () => {
         if (isResolved || performance.now() < inputUnlockedAt) return;
         if (!placedOrderIndices.includes(idx)) {
@@ -2597,6 +2728,7 @@ export function openBattle(monsterId, profile, options = {}) {
       getSkill: () => (activeSkill ? { ...activeSkill } : null),
       isSkillMenu: () => isSkillMenuPhase,
       forceCrit: triggerDebugForceCrit,
+      useSkill: triggerDebugUseSkill,
     });
   }
 
@@ -2801,14 +2933,39 @@ export function openBattle(monsterId, profile, options = {}) {
       const replayBtn = el('button', 'btn-secondary battle-listen-replay', `🔊 ${TEXT.listenReplay}`);
       replayBtn.type = 'button';
       replayBtn.id = 'kr-listen-replay';
-      replayBtn.addEventListener('click', () => {
-        speak(currentQuestion.prompt);
-      });
       listenBar.appendChild(replayBtn);
       questionArea.appendChild(listenBar);
 
-      // Speak the target word automatically when entering a listen turn
-      speak(currentQuestion.prompt);
+      const listenFallback = el('div', 'battle-listen-fallback');
+      listenFallback.id = 'kr-listen-fallback';
+      listenFallback.hidden = true;
+      listenFallback.appendChild(
+        el('span', 'listen-fallback-word', `${TEXT.listenFallbackPrefix}${currentQuestion.prompt}`),
+      );
+      questionArea.appendChild(listenFallback);
+
+      let fallbackShown = false;
+      const revealListenFallback = () => {
+        if (closed) return;
+        listenFallback.hidden = false;
+        if (!fallbackShown) {
+          fallbackShown = true;
+          toast(TEXT.listenNoVoiceNotice);
+        }
+      };
+
+      const attemptSpeakListen = () => {
+        const avail = getTtsAvailability();
+        const spoken = speak(currentQuestion.prompt, { onError: revealListenFallback });
+        if (!avail.supported || !spoken || (avail.voicesLoaded && !avail.hasEnglishVoice)) {
+          revealListenFallback();
+        }
+      };
+
+      replayBtn.addEventListener('click', attemptSpeakListen);
+
+      // Speak the target word automatically when entering a listen turn (or reveal fallback if no voice)
+      attemptSpeakListen();
 
       const grid = el('div', 'battle-options-grid');
       currentQuestion.options.forEach((opt, idx) => {
@@ -2867,6 +3024,8 @@ export function openBattle(monsterId, profile, options = {}) {
       bank.id = 'kr-order-bank';
       bank.setAttribute('aria-label', TEXT.orderBankAria);
       questionArea.appendChild(bank);
+
+      questionArea.appendChild(el('div', 'order-key-hint', TEXT.orderKeyHint));
 
       const orderActions = el('div', 'battle-order-actions');
       const clearBtn = el('button', 'btn-ghost', TEXT.orderClear);

@@ -2787,6 +2787,51 @@
   color: var(--text);
 }
 
+.battle-listen-fallback {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(245, 185, 66, 0.14);
+  border: 1px solid rgba(245, 185, 66, 0.55);
+  color: #fde68a;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+.order-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.order-chip.is-bank.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--accent-glow);
+}
+
+.order-chip-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(9, 15, 24, 0.85);
+  border: 1px solid rgba(201, 164, 92, 0.5);
+  color: #f0d28c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.order-key-hint {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
 @media (max-width: 480px) {
   .battle-skill-grid {
     gap: 6px;

@@ -18,6 +18,21 @@ export function isTtsSupported() {
   );
 }
 
+export function getTtsAvailability() {
+  if (!isTtsSupported()) {
+    return { supported: false, voicesLoaded: false, hasEnglishVoice: false };
+  }
+  try {
+    const synth = window.speechSynthesis;
+    const voices = typeof synth.getVoices === 'function' ? synth.getVoices() || [] : [];
+    const voicesLoaded = voices.length > 0;
+    const hasEnglishVoice = Boolean(pickEnglishVoice(synth));
+    return { supported: true, voicesLoaded, hasEnglishVoice };
+  } catch {
+    return { supported: false, voicesLoaded: false, hasEnglishVoice: false };
+  }
+}
+
 export function stopSpeaking() {
   if (!isTtsSupported()) return;
   try {
@@ -27,7 +42,7 @@ export function stopSpeaking() {
   }
 }
 
-export function speak(text, { lang = 'en-US', rate = 0.95 } = {}) {
+export function speak(text, { lang = 'en-US', rate = 0.95, onError = null } = {}) {
   const clean = String(text ?? '').trim();
   if (!clean || !isTtsSupported()) return false;
 
@@ -42,6 +57,15 @@ export function speak(text, { lang = 'en-US', rate = 0.95 } = {}) {
     const voice = pickEnglishVoice(synth);
     if (voice) {
       utterance.voice = voice;
+    }
+    if (typeof onError === 'function') {
+      utterance.onerror = () => {
+        try {
+          onError();
+        } catch {
+          // Ignore callback errors.
+        }
+      };
     }
 
     synth.speak(utterance);
