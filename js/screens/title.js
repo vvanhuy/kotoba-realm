@@ -77,7 +77,7 @@ export function renderChibiSvg(hair, outfit) {
   `;
 }
 
-export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
+export function mountTitle(container, { onStart, onQuickPlaytest, onAudioUnlock } = {}) {
   let selectedId = getActive()?.id || listProfiles()[0]?.id || null;
   let pendingDeleteId = null;
   let pendingDeleteArmedAt = 0;
@@ -325,6 +325,12 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
           <div class="title-emblem">${esc(t('app.emblem'))}</div>
           <h1 class="title-heading">${esc(t('app.name'))}</h1>
           <p class="title-tagline">${esc(t('title.tagline'))}</p>
+          <div class="title-playtest-bar">
+            <button type="button" class="btn-secondary title-playtest-btn" id="kr-quick-playtest-btn">
+              ⚡ ${esc(t('playtest.quickBtn'))}
+            </button>
+            <span class="title-playtest-hint">${esc(t('playtest.quickHint'))}</span>
+          </div>
         </header>
 
         <div class="title-grid">
@@ -495,6 +501,15 @@ export function mountTitle(container, { onStart, onAudioUnlock } = {}) {
         toast(t('title.deletedToast'));
         render();
       });
+    });
+
+    // Quick playtest button (temporary guest profile -> direct guided Slime battle)
+    container.querySelector('#kr-quick-playtest-btn')?.addEventListener('click', () => {
+      clearPendingDelete();
+      unlockAudioOnce();
+      if (typeof onQuickPlaytest === 'function') {
+        onQuickPlaytest({ job: formState.job });
+      }
     });
 
     // Start adventure button

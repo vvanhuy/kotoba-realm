@@ -524,4 +524,21 @@ export const VI = {
   'battle.bossPhase2Tag': 'Giai đoạn 2',
   'battle.bossPhase2Banner': '🔥 Giai đoạn 2!',
   'battle.bossPhase2Desc': 'Boss nổi giận! Phản công mạnh hơn, né đòn còn 2.5s, câu hỏi ưu tiên chủ đề yếu “{topic}”!',
+
+  // Quick Playtest & Feedback
+  'playtest.quickBtn': 'Chơi thử nhanh',
+  'playtest.quickHint': 'Tạo khách tạm (không lưu đè hồ sơ thật), vào thẳng trận Slime có hướng dẫn',
+  'playtest.startedToast': 'Đã vào chế độ Chơi thử nhanh (hồ sơ khách tạm, không ghi đè dữ liệu thật)',
+  'playtest.feedbackTitle': 'Phiếu góp ý nhanh (3 câu)',
+  'playtest.feedbackSub': 'Cảm ơn bạn đã chơi thử {count} trận! Hãy chấm điểm và sao chép kết quả gửi lại tác giả nhé:',
+  'playtest.q1': '1. Nhịp độ và cảm giác chiến đấu có thú vị không?',
+  'playtest.q2': '2. Giao diện và hướng dẫn ban đầu có dễ hiểu không?',
+  'playtest.q3': '3. Trò chơi có giúp ích cho việc học tiếng Anh không?',
+  'playtest.commentLabel': 'Ý kiến đóng góp hoặc lỗi bạn gặp (không bắt buộc)',
+  'playtest.commentPlaceholder': 'Ví dụ: chỗ nào khó hiểu, cỡ chữ, tính năng bạn thích nhất…',
+  'playtest.copyBtn': 'Sao chép kết quả',
+  'playtest.needAllRatings': 'Hãy chọn đủ 1–5 sao cho cả 3 câu hỏi trước nhé!',
+  'playtest.copiedToast': '✅ Đã lưu và sao chép kết quả! Bạn có thể dán gửi qua tin nhắn ngay',
+  'playtest.savedFallbackToast': '✅ Đã lưu cục bộ! Hãy sao chép đoạn kết quả bên dưới để gửi',
+  'playtest.savedLabel': 'Đã lưu cục bộ (kết quả sẵn sàng gửi):',
 };

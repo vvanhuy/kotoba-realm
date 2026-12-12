@@ -19,6 +19,7 @@ import {
 import { audio } from './core/audio.js';
 import { loadCards } from './core/data.js';
 import { formatRank, getLang, initLang, setLang, t } from './core/i18n.js';
+import { createGuestProfile, createPlaytestTracker } from './core/playtest.js';
 import {
   JOBS,
   exportFilename,
@@ -36,6 +37,7 @@ import { openBestiary } from './screens/bestiary.js';
 import { openGrimoire } from './screens/grimoire.js';
 import { showLoadingDemo, showLoadingOverlay } from './screens/loading.js';
 import { openWorldMap } from './screens/map.js';
+import { openPlaytestFeedbackModal } from './screens/playtest-feedback.js';
 import { openRunes } from './screens/runes.js';
 import { openStatus } from './screens/status.js';
 import { formatIntroPageCounter, mountTitle, renderChibiSvg } from './screens/title.js';
@@ -79,6 +81,7 @@ let unsubscribeSignHover = null;
 let unsubscribeAi = null;
 let activeDialogueTimer = null;
 let signTooltipTimer = null;
+let playtestTracker = null;
 const sessionStartedAt = Date.now();
 let analyticsFlushed = false;
 const battleRenderPause = createRenderPauseState({ pauseWorld, resumeWorld });
@@ -678,6 +681,25 @@ function startBattleFlow(monsterId, battleOpts = {}) {
         battleOpts.onFlowComplete(result);
         return;
       }
+      if (currentProfile?.isGuest && playtestTracker) {
+        playtestTracker.recordBattleEnd({
+          monsterId: result?.monsterId || monsterId,
+          won: Boolean(result?.won),
+        });
+        if (playtestTracker.shouldShowFeedback()) {
+          playtestTracker.markFeedbackShown();
+          pauseWorld();
+          openPlaytestFeedbackModal({
+            container: overlayRoot,
+            battlesCompleted: playtestTracker.battlesCompleted,
+            onClose() {
+              resumeWorld();
+              audio.bgm('village');
+            },
+          });
+          return;
+        }
+      }
       if (result?.rematch) {
         startBattleFlow(result.monsterId || monsterId);
         return;
@@ -1065,8 +1087,11 @@ function handleWorldInteract(event) {
   }
 }
 
-function enterWorld(profile) {
+function enterWorld(profile, { immediateBattleMonsterId = null, skipLoadingOverlay = false } = {}) {
   currentProfile = profile;
+  if (!profile?.isGuest) {
+    playtestTracker = null;
+  }
   if (profile?.lang) {
     setLang(profile.lang);
   }
@@ -1098,7 +1123,7 @@ function enterWorld(profile) {
   audio.setZone(currentProfile.currentZone || 'village');
 
   // Preload & warm-compile hero VRM and battle monster GLBs with real progress overlay (non-blocking on error)
-  if (!areBattleModelsSettled()) {
+  if (!skipLoadingOverlay && !areBattleModelsSettled()) {
     showLoadingOverlay({ subscribeProgress: subscribeModelLoadProgress });
   }
   preloadBattleModels();
@@ -1126,10 +1151,22 @@ function enterWorld(profile) {
 
   audio.bgm('village');
   renderHud();
+
+  if (immediateBattleMonsterId) {
+    startBattleFlow(immediateBattleMonsterId, { skipTutorial: false });
+  }
+}
+
+function startQuickPlaytestFlow({ job = 'swordsman' } = {}) {
+  const guest = createGuestProfile({ lang: getLang(), job });
+  playtestTracker = createPlaytestTracker();
+  toast(t('playtest.startedToast'));
+  enterWorld(guest, { immediateBattleMonsterId: 'slime', skipLoadingOverlay: true });
 }
 
 function showTitle() {
   currentProfile = null;
+  playtestTracker = null;
   clearDialogueTimer();
   battleRenderPause.reset();
   audio.bgm(null);
@@ -1167,6 +1204,9 @@ function showTitle() {
     },
     onStart(profile) {
       enterWorld(profile);
+    },
+    onQuickPlaytest({ job } = {}) {
+      startQuickPlaytestFlow({ job });
     },
   });
 }
@@ -1380,6 +1420,23 @@ function setupDebugHook() {
         return window.__kr.battle.triggerBossPhase2();
       }
       return null;
+    },
+    startQuickPlaytest(job = 'swordsman') {
+      audio.unlock();
+      startQuickPlaytestFlow({ job });
+      return true;
+    },
+    openPlaytestFeedback() {
+      if (!overlayRoot) return false;
+      if (worldInitialized) pauseWorld();
+      openPlaytestFeedbackModal({
+        container: overlayRoot,
+        battlesCompleted: playtestTracker?.battlesCompleted || 3,
+        onClose() {
+          if (worldInitialized) resumeWorld();
+        },
+      });
+      return true;
     },
   };
 }

@@ -523,4 +523,21 @@ export const ZH_TW = {
   'battle.bossPhase2Tag': '第二階段',
   'battle.bossPhase2Banner': '🔥 第二階段！',
   'battle.bossPhase2Desc': '魔王狂暴化！反擊更痛、閃避剩 2.5 秒，題目轉為弱點主題「{topic}」！',
+
+  // Quick Playtest & Feedback
+  'playtest.quickBtn': '快速試玩',
+  'playtest.quickHint': '建立臨時訪客（不覆蓋正式存檔），直接進入含教學的史萊姆戰鬥',
+  'playtest.startedToast': '已進入快速試玩模式（臨時訪客，不會覆蓋正式角色）',
+  'playtest.feedbackTitle': '試玩回饋表（3 題）',
+  'playtest.feedbackSub': '感謝你完成 {count} 場試玩戰鬥！請花 20 秒評分並複製結果回傳給作者：',
+  'playtest.q1': '1. 遊戲戰鬥與節奏好玩嗎？',
+  'playtest.q2': '2. 介面與新手教學容易懂嗎？',
+  'playtest.q3': '3. 對背單字／學英文有幫助嗎？',
+  'playtest.commentLabel': '補充建議或遇到的問題（選填）',
+  'playtest.commentPlaceholder': '例如：哪裡卡關、字體大小、最喜歡的功能…',
+  'playtest.copyBtn': '複製結果',
+  'playtest.needAllRatings': '請先為 3 個問題都點選 1–5 顆星喔！',
+  'playtest.copiedToast': '✅ 已儲存並複製回饋文字！可直接貼到訊息傳給作者',
+  'playtest.savedFallbackToast': '✅ 已儲存在本機！請複製下方文字傳給作者',
+  'playtest.savedLabel': '已儲存於本機（可複製以下結果）：',
 };

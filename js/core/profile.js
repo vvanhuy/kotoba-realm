@@ -354,6 +354,9 @@ export function saveProfile(profile) {
   if (!isPlainObject(profile) || typeof profile.id !== 'string' || !profile.id.trim()) {
     return false;
   }
+  if (profile.isGuest) {
+    return false;
+  }
   const profiles = loadProfilesMap();
   profiles[profile.id] = migrateProfile({
     ...profile,
