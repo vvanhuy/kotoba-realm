@@ -13,6 +13,7 @@ import {
   pickDodgeQuestion,
   judgeDodge,
   resolveSkillSlot,
+  summarizeReviewedWords,
 } from '../js/battle/questions.js';
 import { WORDS } from '../data/words.js';
 import { BOSS_DIALOGUES, BOSS_TAUNTS } from '../data/dialogues.js';
@@ -292,4 +293,43 @@ test('Task 2 resolveSkillSlot maps 1..4 and skill IDs to canonical skill index (
   assert.equal(resolveSkillSlot(0), -1);
   assert.equal(resolveSkillSlot(5), -1);
   assert.equal(resolveSkillSlot('unknown'), -1);
+});
+
+test('Task 3 summarizeReviewedWords deduplicates reviewed cards and tracks correct/wrong counts', () => {
+  const entries = [
+    { id: 'w1', word: 'shield', zh: '盾牌', correct: true },
+    { id: 'w2', word: 'ancient', zh: '古老的', correct: false },
+    { id: 'w1', word: 'shield', zh: '盾牌', correct: true },
+    { id: 'w2', word: 'ancient', zh: '古老的', correct: true },
+    { id: 'w3', word: 'river', zh: '河流', correct: false },
+    null,
+    { id: '', word: '', zh: '' },
+  ];
+  const summary = summarizeReviewedWords(entries);
+  assert.equal(summary.length, 3);
+  assert.deepEqual(summary[0], {
+    id: 'w1',
+    word: 'shield',
+    zh: '盾牌',
+    correctCount: 2,
+    wrongCount: 0,
+    hadWrong: false,
+  });
+  assert.deepEqual(summary[1], {
+    id: 'w2',
+    word: 'ancient',
+    zh: '古老的',
+    correctCount: 1,
+    wrongCount: 1,
+    hadWrong: true,
+  });
+  assert.deepEqual(summary[2], {
+    id: 'w3',
+    word: 'river',
+    zh: '河流',
+    correctCount: 0,
+    wrongCount: 1,
+    hadWrong: true,
+  });
+  assert.deepEqual(summarizeReviewedWords([]), []);
 });

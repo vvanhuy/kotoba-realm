@@ -420,10 +420,14 @@ function startBattleFlow(monsterId) {
         currentProfile = result.profile;
         saveProfile(currentProfile);
       }
-      audio.bgm('village');
       renderHud();
       updateWorldProfile(currentProfile);
       battleRenderPause.exitBattle();
+      if (result?.rematch) {
+        startBattleFlow(result.monsterId || monsterId);
+        return;
+      }
+      audio.bgm('village');
     },
   });
   if (!handle) {

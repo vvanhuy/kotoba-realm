@@ -25,6 +25,7 @@ import {
   pickDodgeQuestion,
   pickQuestionCard,
   resolveSkillSlot,
+  summarizeReviewedWords,
 } from './questions.js';
 
 const TEXT = {
@@ -79,17 +80,20 @@ const TEXT = {
   phaseBannerPrefix: '進入階段',
   weaknessLabelPrefix: '弱點：',
   winTitle: '戰鬥勝利！',
-  loseTitle: '體力耗盡，暫時撤回村莊',
-  loseNote: '別灰心！本次獲得的經驗值已全數保留，回到起始之村後會恢復體力。',
+  loseTitle: '戰敗',
+  loseNote: '別灰心！本次獲得的經驗值已全數保留，回村後會恢復體力。',
   xpGainedLabel: '獲得經驗值',
   accuracyLabel: '答對題數',
   maxStreakLabel: '最高連擊',
   currentRankLabel: '目前等級／階級',
+  reviewedWordsLabel: '本次複習單字',
   levelUpBanner: '等級提升！',
   rankUpBanner: '冒險者階級晉升！',
   bossRewardPrefix: '獲得稱號',
   bossScrollReward: '提示卷 +',
-  backToVillage: '返回起始之村',
+  backToVillage: '回村',
+  rematchBtn: '再戰',
+  resultKeyHint: 'Enter 確認 · Esc 回村 · ←→ 切換按鈕',
   hintLv1Prefix: '提示 Lv.1：',
   hintLv2Prefix: '提示 Lv.2（會中斷連擊）：',
   hintLv3Prefix: '提示 Lv.3（本題 0 XP，並加入複習）：',
@@ -376,6 +380,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let bossClearReward = null;
   let lastCardId = null;
   let lastDodgeCardId = null;
+  const reviewedWordEntries = [];
 
   let currentQuestion = null;
   let currentCard = null;
@@ -405,6 +410,7 @@ export function openBattle(monsterId, profile, options = {}) {
   let dodgeStartAt = 0;
   let dodgeResolveFn = null;
   let keyListenerAttached = false;
+  let resultKeyHandler = null;
   let arenaHandle = null;
   let fallbackArtLoaded = false;
   const deferred2dImages = [];
@@ -863,10 +869,18 @@ export function openBattle(monsterId, profile, options = {}) {
     return outcome;
   }
 
+  function detachResultKeyListener() {
+    if (resultKeyHandler && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', resultKeyHandler);
+      resultKeyHandler = null;
+    }
+  }
+
   async function transitionToResultScreen() {
     if (closed || resultShown || transitioningToResult) return;
     transitioningToResult = true;
     setInputsLocked(true);
+    setAnimUiHidden(true);
     clearAllTimers();
     detachKeyListener();
     try {
@@ -882,11 +896,12 @@ export function openBattle(monsterId, profile, options = {}) {
     renderResultScreen();
   }
 
-  function closeOverlay(outcome) {
+  function closeOverlay(outcome, { rematch = false } = {}) {
     if (closed) return;
     closed = true;
     clearAllTimers();
     detachKeyListener();
+    detachResultKeyListener();
     disposeArena();
     stopSpeaking();
     updateDebugBattleHook(null);
@@ -897,6 +912,8 @@ export function openBattle(monsterId, profile, options = {}) {
     if (typeof onEnd === 'function') {
       onEnd({
         outcome,
+        rematch: Boolean(rematch),
+        monsterId: monster.id,
         profile: workingProfile,
         gainedXp: totalGainedXp,
         levelUp: didLevelUp,
@@ -1501,7 +1518,7 @@ export function openBattle(monsterId, profile, options = {}) {
 
         if (steps.includes('monsterDie') || steps.includes('heroVictory')) {
           setNarration(`${monster.name}${TEXT.narrDefeatEnemySuffix}`);
-          transitionToResultScreen();
+          await transitionToResultScreen();
           return;
         }
       } else if (steps.includes('monsterAttack')) {
@@ -1542,16 +1559,16 @@ export function openBattle(monsterId, profile, options = {}) {
         if (closed || !arenaHandle) return;
 
         if (steps.includes('heroDefeat')) {
-          transitionToResultScreen();
+          await transitionToResultScreen();
           return;
         }
       }
     } finally {
       if (!closed) {
         setNarration('');
-        setAnimUiHidden(false);
-        syncStageHud();
-        if (!transitioningToResult) {
+        if (!transitioningToResult && !resultShown) {
+          setAnimUiHidden(false);
+          syncStageHud();
           setInputsLocked(false);
         }
       }
@@ -1852,6 +1869,14 @@ export function openBattle(monsterId, profile, options = {}) {
     }
 
     // Record learning attempt and XP/skill progression for the main question once.
+    if (currentCard) {
+      reviewedWordEntries.push({
+        id: currentCard.id,
+        word: currentCard.word,
+        zh: currentCard.zh,
+        correct,
+      });
+    }
     recordAttempt(workingProfile.id, {
       cardId: currentCard?.id ?? null,
       type: currentQuestion.type,
@@ -3253,17 +3278,107 @@ export function openBattle(monsterId, profile, options = {}) {
     }
     cardEl.appendChild(statGrid);
 
+    // Reviewed words summary from this battle
+    const reviewed = summarizeReviewedWords(reviewedWordEntries);
+    if (reviewed.length > 0) {
+      const reviewedWrap = el('div', 'battle-result-reviewed');
+      reviewedWrap.appendChild(
+        el('div', 'battle-result-reviewed-title', `${TEXT.reviewedWordsLabel}（${reviewed.length}）`),
+      );
+      const chipsWrap = el('div', 'battle-reviewed-chips');
+      // Prioritize words missed at least once so learner sees key review targets first
+      const sorted = [...reviewed].sort((a, b) => Number(b.hadWrong) - Number(a.hadWrong));
+      const maxVisible = 8;
+      for (const item of sorted.slice(0, maxVisible)) {
+        const chip = el(
+          'span',
+          `battle-reviewed-chip ${item.hadWrong ? 'is-miss' : 'is-ok'}`,
+          `${item.hadWrong ? '✗' : '✓'} ${item.word}${item.zh ? ` ${item.zh}` : ''}`,
+        );
+        chipsWrap.appendChild(chip);
+      }
+      if (sorted.length > maxVisible) {
+        chipsWrap.appendChild(
+          el('span', 'battle-reviewed-chip is-more', `+${sorted.length - maxVisible}`),
+        );
+      }
+      reviewedWrap.appendChild(chipsWrap);
+      cardEl.appendChild(reviewedWrap);
+    }
+
+    const actionsRow = el('div', 'battle-result-actions');
+    const rematchBtn = el('button', 'btn-secondary battle-result-btn', TEXT.rematchBtn);
+    rematchBtn.type = 'button';
+    rematchBtn.id = 'kr-battle-rematch';
+
     const doneBtn = el('button', 'btn-primary battle-result-btn', TEXT.backToVillage);
     doneBtn.type = 'button';
     doneBtn.id = 'kr-battle-done';
-    doneBtn.addEventListener('click', () => {
+
+    const doBackToVillage = () => {
       audio.sfx('click');
-      closeOverlay(isWin ? 'win' : 'lose');
-    });
-    cardEl.appendChild(doneBtn);
+      closeOverlay(isWin ? 'win' : 'lose', { rematch: false });
+    };
+    const doRematch = () => {
+      audio.sfx('click');
+      closeOverlay(isWin ? 'win' : 'lose', { rematch: true });
+    };
+
+    rematchBtn.addEventListener('click', doRematch);
+    doneBtn.addEventListener('click', doBackToVillage);
+
+    actionsRow.appendChild(rematchBtn);
+    actionsRow.appendChild(doneBtn);
+    cardEl.appendChild(actionsRow);
+    cardEl.appendChild(el('div', 'battle-result-keyhint', TEXT.resultKeyHint));
 
     overlay.appendChild(cardEl);
     container.appendChild(overlay);
+
+    const resultUnlockedAt = performance.now() + 260;
+    let selectedActionIdx = 1; // Default primary action: 回村
+    const actionBtns = [rematchBtn, doneBtn];
+
+    const syncResultFocus = () => {
+      actionBtns.forEach((btn, idx) => {
+        btn.classList.toggle('is-result-selected', idx === selectedActionIdx);
+      });
+    };
+    syncResultFocus();
+
+    detachResultKeyListener();
+    resultKeyHandler = (e) => {
+      if (closed || !resultShown) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (performance.now() < resultUnlockedAt) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        doBackToVillage();
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        selectedActionIdx = selectedActionIdx === 0 ? 1 : 0;
+        syncResultFocus();
+        actionBtns[selectedActionIdx].focus();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (document.activeElement === rematchBtn) {
+          doRematch();
+        } else if (document.activeElement === doneBtn) {
+          doBackToVillage();
+        } else {
+          actionBtns[selectedActionIdx].click();
+        }
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', resultKeyHandler);
+    }
   }
 
   try {

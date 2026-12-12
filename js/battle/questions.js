@@ -225,6 +225,46 @@ export function resolveSkillSlot(input) {
     : -1;
 }
 
+/**
+ * Pure aggregator for words reviewed during a battle session.
+ * Deduplicates by card id while preserving first-seen order and counting correct/wrong attempts.
+ */
+export function summarizeReviewedWords(entries = []) {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  const byId = new Map();
+  const ordered = [];
+
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue;
+    const word = typeof item.word === 'string' ? item.word.trim() : '';
+    const zh = typeof item.zh === 'string' ? item.zh.trim() : '';
+    const id = item.id ? String(item.id) : word;
+    if (!id || !word) continue;
+
+    let rec = byId.get(id);
+    if (!rec) {
+      rec = {
+        id,
+        word,
+        zh,
+        correctCount: 0,
+        wrongCount: 0,
+        hadWrong: false,
+      };
+      byId.set(id, rec);
+      ordered.push(rec);
+    }
+    if (item.correct) {
+      rec.correctCount += 1;
+    } else {
+      rec.wrongCount += 1;
+      rec.hadWrong = true;
+    }
+  }
+
+  return ordered;
+}
+
 export function makeTalkQuestion(rng = Math.random) {
   const idx = Math.floor(rng() * BOSS_DIALOGUES.length) % BOSS_DIALOGUES.length;
   const entry = BOSS_DIALOGUES[idx];
