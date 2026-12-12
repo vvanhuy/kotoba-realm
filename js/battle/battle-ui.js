@@ -16,7 +16,7 @@ import {
 } from '../core/i18n.js';
 import { saveProfile } from '../core/profile.js';
 import { applyBossClear, applyResult, levelOf, rankOf, xpForLevel } from '../core/progression.js';
-import { getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
+import { getAttempts, getCardStat, getCardStats, recordAttempt } from '../core/storage.js';
 import { getTtsAvailability, speak, stopSpeaking } from '../core/tts.js';
 import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
@@ -24,6 +24,7 @@ import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
 import { answer, createBattle } from './engine.js';
 import { TOPIC_META, runeDamageMultiplier } from './runes.js';
+import { pickAdaptiveCard } from './srs.js';
 import {
   CLITE_TELEGRAPH_MS,
   createCliteDodge,
@@ -271,6 +272,8 @@ export function openBattle(monsterId, profile, options = {}) {
     heroVrmPromise = null,
     container = typeof document !== 'undefined' ? document.getElementById('overlay-root') : null,
     rng = Math.random,
+    customPool = null,
+    dueOnly = false,
   } = options;
 
   const monster = getMonster(monsterId);
@@ -296,8 +299,8 @@ export function openBattle(monsterId, profile, options = {}) {
   const startLevel = levelOf(workingProfile.xp);
   const startRank = rankOf(workingProfile.xp, workingProfile.bossesDefeated);
 
-  const allCards = loadCards(workingProfile.id);
-  const officialCards = loadCards();
+  const allCards = Array.isArray(customPool) && customPool.length > 0 ? customPool : loadCards(workingProfile.id);
+  const officialCards = Array.isArray(customPool) && customPool.length > 0 ? customPool : loadCards();
 
   let battleState = createBattle(monster, 100);
   let totalGainedXp = 0;
@@ -888,12 +891,19 @@ export function openBattle(monsterId, profile, options = {}) {
     }
   }
 
-  function pickNonRepeatingCard(pool, opts) {
-    let picked = pickQuestionCard(pool, opts);
-    for (let i = 0; i < 4 && picked.id === lastCardId; i += 1) {
-      picked = pickQuestionCard(pool, opts);
-    }
-    return picked;
+  function pickNextAdaptiveCard(pool, opts) {
+    const cardStats = getCardStats(workingProfile.id);
+    const attempts = getAttempts(workingProfile.id);
+    return pickAdaptiveCard(pool, {
+      ...opts,
+      cardStats,
+      attempts,
+      equippedRunes: workingProfile.equippedRunes || [],
+      lastCardId,
+      nowMs: Date.now(),
+      rng,
+      dueOnly,
+    });
   }
 
   function buildNextQuestion(forcedType = null) {
@@ -912,36 +922,48 @@ export function openBattle(monsterId, profile, options = {}) {
 
     const lang = getLang();
     if (questionType === 'meaning') {
-      currentCard = pickNonRepeatingCard(allCards, {
+      const picked = pickNextAdaptiveCard(allCards, {
         topic: monster.topic,
         topics: monster.topics,
-        rng,
       });
+      currentCard = picked.card;
       lastCardId = currentCard.id;
-      currentQuestion = makeMeaningQuestion(currentCard, allCards, rng, lang);
+      currentQuestion = makeMeaningQuestion(
+        currentCard,
+        allCards,
+        rng,
+        lang,
+        picked.adaptive.distractorMode,
+      );
     } else if (questionType === 'spell') {
-      currentCard = pickNonRepeatingCard(allCards, {
+      const picked = pickNextAdaptiveCard(allCards, {
         topic: monster.topic,
         topics: monster.topics,
-        rng,
       });
+      currentCard = picked.card;
       lastCardId = currentCard.id;
       currentQuestion = makeSpellQuestion(currentCard, lang);
     } else if (questionType === 'listen') {
-      currentCard = pickNonRepeatingCard(allCards, {
+      const picked = pickNextAdaptiveCard(allCards, {
         topic: monster.topic,
         topics: monster.topics,
-        rng,
       });
+      currentCard = picked.card;
       lastCardId = currentCard.id;
-      currentQuestion = makeListenQuestion(currentCard, allCards, rng, lang);
+      currentQuestion = makeListenQuestion(
+        currentCard,
+        allCards,
+        rng,
+        lang,
+        picked.adaptive.distractorMode,
+      );
     } else if (questionType === 'order') {
-      currentCard = pickNonRepeatingCard(officialCards, {
+      const picked = pickNextAdaptiveCard(officialCards, {
         topic: monster.topic,
         topics: monster.topics,
-        rng,
         requireExample: true,
       });
+      currentCard = picked.card;
       lastCardId = currentCard.id;
       currentQuestion = makeOrderQuestion(currentCard, rng);
     } else {

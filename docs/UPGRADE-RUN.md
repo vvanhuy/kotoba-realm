@@ -35,3 +35,15 @@
   - Trong `tests/engine.test.js`, giữ nguyên test cap 30% trên slime giả lập `maxHp: 40` để bảo toàn kiểm định biên cũ, đồng thời thêm test độ dài 5–6 lượt trên `MONSTERS.slime` mới (`130 HP`).
 - **Kết quả**: 114 / 114 PASS (+3 test mới ở `tests/runes.test.js`), 47 / 47 file `.js` qua `node --check`.
 
+
+### TASK 2 — Ngân hàng câu hỏi theo SRS + độ khó thích ứng (~85%)
+- **Kế hoạch**:
+  1. Viết TDD test trước trong `tests/srs.test.js`: kiểm chu kỳ đến hạn SRS (box 1..5), cửa sổ 20 câu gần nhất (`>90%` → hard/tăng từ mới + nhiễu khó; `<75%` → easy/giảm từ mới + nhiễu dễ; 75–90% → normal), phân phối ưu tiên `due → equippedRunes → fresh`, không lặp từ 2 câu liền (`lastCardId`), và nhiễu khó/dễ của `pickDistractors`.
+  2. Tạo module thuần `js/battle/srs.js` (không DOM/Three.js, nhận `rng` & `nowMs`).
+  3. Mở rộng `pickDistractors` (`js/core/data.js`) và `makeMeaningQuestion`/`makeListenQuestion` (`js/battle/questions.js`) nhận `distractorMode = 'normal' | 'hard' | 'easy'` (mặc định `'normal'` để không đổi hành vi cũ).
+  4. Nối `pickAdaptiveCard` vào `buildNextQuestion()` của `js/battle/battle-ui.js`.
+- **Lựa chọn an toàn**:
+  - Giữ nguyên `getCardStat()` 4 trường `{ box, seen, correct, wrong }`; tính thời điểm ôn gần nhất từ `attempts` hiện có nên save cũ hoạt động ngay mà không cần trường mới trong `cardStats`.
+  - Luôn gộp rune đang trang bị vào tập ứng viên để người chơi thấy hiệu ứng rune trong trận ngay cả khi rune khác chủ đề quái.
+- **Kết quả**: 118 / 118 PASS (+4 test mới ở `tests/srs.test.js`), 49 / 49 file `.js` qua `node --check`.
+

@@ -95,7 +95,14 @@ export function gameCards(cards) {
   return cards.filter((card) => card && card.pos !== 'phrase');
 }
 
-export function pickDistractors(card, n, pool, rng = Math.random, lang = 'zh-TW') {
+export function pickDistractors(
+  card,
+  n,
+  pool,
+  rng = Math.random,
+  lang = 'zh-TW',
+  mode = 'normal',
+) {
   if (!card || n <= 0) return [];
 
   const playable = gameCards(pool);
@@ -103,25 +110,39 @@ export function pickDistractors(card, n, pool, rng = Math.random, lang = 'zh-TW'
   const usedWords = new Set([norm(card.word)]);
   const usedMeanings = new Set([norm(cardMeaning(card, lang))]);
 
-  const sameTopic = [];
-  const samePos = [];
-  const rest = [];
+  const sameTopicAndPos = [];
+  const sameTopicOnly = [];
+  const samePosOnly = [];
+  const diffBoth = [];
 
   for (const candidate of playable) {
     if (usedIds.has(candidate.id) || usedWords.has(norm(candidate.word))) {
       continue;
     }
-    if (card.topic && candidate.topic === card.topic) {
-      sameTopic.push(candidate);
-    } else if (card.pos && candidate.pos === card.pos) {
-      samePos.push(candidate);
+    const topicMatch = Boolean(card.topic && candidate.topic === card.topic);
+    const posMatch = Boolean(card.pos && candidate.pos === card.pos);
+    if (topicMatch && posMatch) {
+      sameTopicAndPos.push(candidate);
+    } else if (topicMatch) {
+      sameTopicOnly.push(candidate);
+    } else if (posMatch) {
+      samePosOnly.push(candidate);
     } else {
-      rest.push(candidate);
+      diffBoth.push(candidate);
     }
   }
 
+  let tiers;
+  if (mode === 'hard') {
+    tiers = [sameTopicAndPos, sameTopicOnly, samePosOnly, diffBoth];
+  } else if (mode === 'easy') {
+    tiers = [diffBoth, samePosOnly, sameTopicOnly, sameTopicAndPos];
+  } else {
+    tiers = [[...sameTopicAndPos, ...sameTopicOnly], samePosOnly, diffBoth];
+  }
+
   const picked = [];
-  for (const tier of [sameTopic, samePos, rest]) {
+  for (const tier of tiers) {
     if (picked.length >= n) break;
     for (const candidate of shuffle(tier, rng)) {
       if (picked.length >= n) break;

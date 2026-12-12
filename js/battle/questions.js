@@ -51,12 +51,18 @@ export function pickQuestionCard(
   return candidates[idx];
 }
 
-export function makeMeaningQuestion(card, pool, rng = Math.random, lang = 'zh-TW') {
+export function makeMeaningQuestion(
+  card,
+  pool,
+  rng = Math.random,
+  lang = 'zh-TW',
+  distractorMode = 'normal',
+) {
   if (!card || card.pos === 'phrase') {
     throw new Error('題目單字不可為空或片語');
   }
 
-  const distractors = pickDistractors(card, 3, pool, rng, lang);
+  const distractors = pickDistractors(card, 3, pool, rng, lang, distractorMode);
   const options = shuffle([card.word, ...distractors.map((d) => d.word)], rng);
 
   return {
@@ -88,11 +94,17 @@ export function isSpellCorrect(given, expected) {
   return cleanGiven === cleanExpected;
 }
 
-export function makeListenQuestion(card, pool, rng = Math.random, lang = 'zh-TW') {
+export function makeListenQuestion(
+  card,
+  pool,
+  rng = Math.random,
+  lang = 'zh-TW',
+  distractorMode = 'normal',
+) {
   if (!card || card.pos === 'phrase') {
     throw new Error('題目單字不可為空或片語');
   }
-  const distractors = pickDistractors(card, 3, pool, rng, lang);
+  const distractors = pickDistractors(card, 3, pool, rng, lang, distractorMode);
   const answerMeaning = cardMeaning(card, lang);
   const options = shuffle([answerMeaning, ...distractors.map((d) => cardMeaning(d, lang))], rng);
   return {
