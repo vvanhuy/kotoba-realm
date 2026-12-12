@@ -371,3 +371,51 @@ Khởi động server tĩnh cục bộ (`python -m http.server 8765`), mở `htt
 | **Task 4 — NPC có hồn** | • Đi lại gần Nữ Tiếp Tân / Giáo Sư / Thương Nhân<br>• Rê chuột qua NPC, bảng thông báo, cổng Hầm Ngục / cổng Boss | Tỉ lệ NPC thon gọn rõ tay chân, quay mặt về phía hero & vẫy tay khi lại gần, có dấu **"!"** vàng nhấp nhô trên NPC có nhiệm vụ, 3 dân làng đi dạo quanh quảng trường, rê chuột/chạm hiện vòng sáng nổi bật. |
 | **Task 5 — Ánh sáng, Bóng đổ & FPS** | • Chạy `window.__kr.getVillagePerf()` sau 10s đứng/đi ở làng<br>• Bật `Emulate prefers-reduced-motion: reduce` trong DevTools để kiểm | Nắng chiều ấm + bóng đổ mềm dưới chân hero/NPC/nhà, quầng sáng bloom nhẹ quanh đèn lồng/pha lê/cổng, bụi sáng lơ lửng; khi bật reduced motion các hiệu ứng động đứng yên gọn gàng; `getVillagePerf().fps >= 50`. |
 | **Task 6 — Nhạc thật MP3 & Crossfade** | • Vào làng → chạy `window.__kr.getBgmState()` (phải thấy `{ mode: 'file', file: 'village.mp3' }`)<br>• Chuyển nhạc mượt 1s: `window.__kr.playZoneBgm('village', 'battle')` → `'boss'` → `'victory'` → `'village'`<br>• Đổi tên tạm 1 file `.mp3` để thử fallback sang synth | `village.mp3` / `battle.mp3` / `boss.mp3` lặp liền mạch và crossfade êm 1 giây khi chuyển trạng thái; thắng trận phát `victory.mp3` 1 lần không lặp; thanh âm lượng BGM & nút tắt tiếng phản hồi ngay; thiếu file nào tự rơi về nhạc tổng hợp cũ không báo lỗi đỏ. Kiểm `CREDITS.md` có mục `## Âm nhạc` trống sẵn để điền nguồn. |
+
+---
+
+## Sửa sau test làng (5 việc)
+
+- **Tổng kết test**: **177 / 177 PASS** (`npm.cmd test`, tăng +3 test thuần TDD từ 174 → 177, 0 fail, 0 skipped, 0 rollback).
+- **Kiểm cú pháp toàn bộ**: **83 / 83** file `.js` ngoài `vendor/` qua `node --check` (`failures=0`).
+- **Song ngữ**: Toàn bộ chuỗi UI đi qua `t()` và đối xứng 100% giữa `zh-TW` và `vi`.
+
+### Bảng Commit ("Sửa sau test làng")
+
+| Việc | Commit | Mô tả ngắn | Test tích luỹ |
+|---|---|---|---|
+| **1 — Camera thấy bầu trời** | `d45b375` | `fix(world-camera): tilt village camera for 15-25% sky/clouds/mountains at 1280x800 and >=10% at 375x812` — Sửa góc pitch từ `32°` (khiến tia đỉnh màn hình hướng xuống `-9°` dưới chân trời) xuống `13.5°` (landscape `FOV 50°`, `distance 9.2`, `lookY 2.05`) và `15.5°` (portrait `375×812`, `FOV 58°`); thêm hàm thuần `computeSkyFraction` kiểm định 15–25% đỉnh khung (`1280×800`) và `>= 10%` (`375×812`) là bầu trời + mây + núi xa; hạ độ cao mây (`y = 11.8..15.0`), núi xa (`h = 9.2..16.5`) và hàng cây nền sau để khung trời thoáng đẹp. | 174 / 174 |
+| **2 — Thu nhỏ & dời Cổng Hầm Ngục** | `9883c7c` | `fix(world-gate): shrink Daily Dungeon gate to 60% and move to rear plaza edge clear of camera and hero` — Thêm hằng thuần `DAILY_GATE_CONFIG` (`scale: 0.6`, vị trí `(-3.8, 0, -9.8)` ở rìa sau quảng trường, phía sau hero & đài phun nước, không còn nằm giữa camera và hero); thu nhỏ nhãn còn `2.2×0.46` (`y = 2.55`) để không che quảng trường; dời biển gỗ `Daily Trial` đi kèm sang `(-2.1, -8.2)`. | 175 / 175 |
+| **3 — Gộp geometry & InstancedMesh (< 200 draw calls)** | `48ed8ed` | `perf(world): merge static village geometry by material and use InstancedMesh for trees, flora, lanterns, and droplets (<200 draw calls)` — Thêm `mergeStaticGroupByMaterial` (dùng `BufferGeometryUtils.mergeGeometries`, chuẩn hoá non-indexed `{position, normal, uv}`, gộp toàn bộ outline tĩnh thành 1 draw call duy nhất) cho nhà, sạp chợ, ghế đá, viền bồn hoa, cờ đuôi nheo + dây, đường lát đá, đài phun nước tĩnh, khung 2 cổng, núi xa (16→3), mây (28→7); chuyển sang `THREE.InstancedMesh` cho 12 cây viền (72→4), 50 hoa/bụi/cỏ (44→3 với `setColorAt`), 4 cột đèn (36→4), 16 hạt nước đài phun (16→1); tối ưu 5 NPC/dân làng gộp phần tĩnh và giới hạn shadow caster (235→~60). | 177 / 177 |
+| **4 — Điền nguồn nhạc Pixabay** | `13abdb9` | `docs(credits): fill Pixabay music attributions for village, battle, boss, and victory BGM` — Điền đủ 4 bài nhạc Pixabay Content License (`village.mp3`, `battle.mp3`, `boss.mp3`, `victory.mp3`) kèm tên bài, tác giả và link gốc trong mục `## Âm nhạc` của `CREDITS.md`. | 177 / 177 |
+| **5 — Sách Ngôn Linh mở nằm ngang** | `68f4755` | `fix(grimoire): reorient floating Kotoba Grimoire horizontally (pages up, 18deg tilt, shoulder cast lift, rising letters) for battle and village` — Dựng lại Sách Ngôn Linh nằm ngang (gáy dọc Z ở đáy, 2 bìa & 2 trang phát sáng mở ngửa lên `+Y`, nghiêng nhẹ `~18°` về phía camera để thấy mặt trang sáng); lơ lửng ngang hông-ngực bên phải (`x=-0.60, y=1.18, z=0.24`, giữ `>= 0.3m` cách `rightHand`), nhấp nhô `±4cm` + xoay chậm quanh trục đứng `±10°`; lúc cast nâng mượt lên ngang vai (`+0.26m` → `y=1.44`), 3 trang rời lật nhanh quanh gáy Z, chữ cái bay từ mặt trang lên hội tụ thành cầu phép; áp dụng chung cho cả làng và trận; thêm test thuần `computeBookPageNormal` (pháp tuyến hướng lên `+Y`, góc với trục Y `<= 25°`). | **177 / 177** |
+
+### Draw Calls trước / sau (Mục tiêu `< 200`)
+
+| Thành phần làng | Trước (`557` đo thực tế) | Sau tối ưu (ước tính + ngân sách thuần `DRAW_CALL_BUDGET = 200`) | Kỹ thuật áp dụng |
+|---|---|---|---|
+| **Nhà, sạp chợ, ghế đá, viền bồn hoa, cờ, đường, đài phun tĩnh** (+ bóng đổ) | ~210 | **~24** (+ ~12 shadow) | `mergeStaticGroupByMaterial` (`mergeGeometries` theo material, gộp toàn bộ outline tĩnh → 1 draw call) |
+| **12 cây viền, 50 hoa/bụi/cỏ, 4 cột đèn, 16 hạt nước** | ~168 | **12** (+ 3 shadow) | `THREE.InstancedMesh` (cây: 4, hoa/cỏ: 3 với `setColorAt`, đèn: 4, hạt nước: 1) |
+| **Núi xa (16) & Mây (28)** | 44 | **10** | `mergeGeometries` (núi → 3 mesh, mây → 1 geometry gộp/đám mây) |
+| **5 NPC & dân làng (+ bóng đổ)** | ~235 (culling ~135) | **~50** (+ 10 shadow) | Gộp áo+váy, tóc, mắt, mũ; chỉ để torso & đầu đổ bóng |
+| **Hero VRM, 2 cổng (đã gộp khung), 4 biển gỗ, 3 quái, sinh vật, UI sprite** | ~75 | **~55** | Khung cổng Boss & Hầm Ngục gộp tĩnh |
+| **Tổng cộng 1 frame** | **557** | **~150 – 175 (< 200)** | Kiểm tra chính xác trên GPU bằng `window.__kr.getVillagePerf().drawCalls` |
+
+> **Lưu ý**: Do giữ luật không khởi động python server trong phiên tự động, con số thực tế sau khi gộp trên GPU máy bạn kiểm trực tiếp bằng `window.__kr.getVillagePerf()` (trường `drawCalls` & `triangles`).
+
+### URL & lệnh kiểm bằng mắt ("Sửa sau test làng")
+
+1. **Việc 1 + 2 + 3 (Làng: bầu trời 15–25%, Cổng Hầm Ngục nhỏ ở rìa sau, `< 200` draw calls)**:
+   - Mở `http://localhost:8765/?debug=1&lang=vi` ở `1280×800` và `375×812`.
+   - Kiểm tra 15–25% phía trên khung (`1280×800`, `>= 10%` ở `375×812`) thấy rõ bầu trời chuyển sắc, mây trôi và đỉnh núi tuyết xa.
+   - Kiểm tra Cổng Hầm Ngục Mỗi Ngày đã thu nhỏ ~60% và nằm ở rìa sau trái quảng trường (`(-3.8, -9.8)`), hoàn toàn không chắn giữa camera và hero, nhãn không che quảng trường.
+   - Chạy `window.__kr.getVillagePerf()` trong Console → xác nhận `drawCalls < 200` và `fps >= 50`.
+2. **Việc 4 (`CREDITS.md`)**:
+   - Mở `CREDITS.md` mục `## Âm nhạc` kiểm đủ 4 bài Pixabay Content License + tác giả + link.
+3. **Việc 5 (Sách Ngôn Linh mở nằm ngang — cả trong trận và trong làng)**:
+   - **Cận cảnh trong trận (`closeup=1`)**: `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=book&closeup=1`
+   - **Góc thường `1280×800` & `375×812`**:
+     - `http://localhost:8765/arena-check.html?monster=slime&w=1280&h=800&mode=menu&lang=vi&weapon=book`
+     - `http://localhost:8765/arena-check.html?monster=slime&w=375&h=812&mode=menu&lang=vi&weapon=book`
+   - Kiểm tra sách mở **nằm ngang** (gáy dưới, 2 trang phát sáng ngửa lên trời, nghiêng nhẹ ~18° về phía camera), lơ lửng ngang hông-ngực phải, nhấp nhô `±4cm` + xoay nhẹ `±10°`; bấm **⚔️ Thử đánh** để thấy sách nâng mượt lên ngang vai, trang lật nhanh quanh gáy và chữ cái bay từ mặt trang lên tụ thành cầu phép; kiểm bảng báo **✅ ĐẠT**.
+   - Vào làng bằng nghề **Pháp Sư** (`http://localhost:8765/?debug=1&lang=vi`) xác nhận sách nằm ngang đồng nhất với trong trận.
