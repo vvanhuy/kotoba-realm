@@ -1846,13 +1846,13 @@ export function createVillageEnvironment() {
     colliders.push({ x: tx, z: tz, r: 1.05 * sc });
   }
 
-  // Back-layer treeline for depth against distant horizon mountains (merged cones for tiny draw-call cost)
+  // Back-layer treeline for depth against distant horizon mountains (kept low enough not to obscure sky)
   const backTreeSpots = [
-    [-22, -19, 1.6], [-16, -21, 1.8], [-10, -22, 1.5], [-3, -23, 1.7],
-    [4, -23, 1.65], [11, -21, 1.85], [17, -19, 1.55], [23, -16, 1.7],
-    [-21, -11, 1.5], [-20, -2, 1.45], [21, -8, 1.6], [20, 2, 1.45],
+    [-22, -20, 1.2], [-16, -22, 1.3], [-10, -23, 1.15], [-3, -24, 1.2],
+    [4, -24, 1.2], [11, -22, 1.3], [17, -20, 1.15], [23, -17, 1.25],
+    [-21, -11, 1.2], [-20, -2, 1.15], [21, -8, 1.25], [20, 2, 1.15],
   ];
-  const backCrownGeo = new THREE.ConeGeometry(1.75, 4.4, 6);
+  const backCrownGeo = new THREE.ConeGeometry(1.65, 3.6, 6);
   const backGeos = [];
   const bMat = new THREE.Matrix4();
   const bPos = new THREE.Vector3();
@@ -1860,7 +1860,7 @@ export function createVillageEnvironment() {
   const bScale = new THREE.Vector3();
   for (const [bx, bz, bsc] of backTreeSpots) {
     const clone = backCrownGeo.clone();
-    bPos.set(bx, 2.2 * bsc, bz);
+    bPos.set(bx, 1.8 * bsc, bz);
     bScale.set(bsc, bsc, bsc);
     bMat.compose(bPos, bQuat, bScale);
     clone.applyMatrix4(bMat);

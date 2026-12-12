@@ -71,18 +71,18 @@ function buildDistantMountains() {
   const coneGeo = new THREE.ConeGeometry(1, 1, 5);
 
   const peaks = [
-    // Northern & side skyline ring visible over village rooftops & trees
-    { x: -46, z: -42, r: 15, h: 19, far: true, snow: true },
-    { x: -24, z: -50, r: 17, h: 24, far: true, snow: true },
-    { x: 0, z: -54, r: 20, h: 27, far: true, snow: true },
-    { x: 25, z: -49, r: 16, h: 22, far: true, snow: true },
-    { x: 47, z: -40, r: 15, h: 18, far: true, snow: true },
-    { x: -34, z: -35, r: 12, h: 13, far: false, snow: false },
-    { x: -11, z: -39, r: 13, h: 15, far: false, snow: false },
-    { x: 14, z: -38, r: 13, h: 14, far: false, snow: false },
-    { x: 36, z: -33, r: 12, h: 12, far: false, snow: false },
-    { x: -50, z: -12, r: 14, h: 15, far: true, snow: false },
-    { x: 50, z: -10, r: 14, h: 15, far: true, snow: false },
+    // Northern & side skyline ring framed cleanly inside the upper sky band (15-25% top viewport)
+    { x: -46, z: -46, r: 15, h: 12.5, far: true, snow: true },
+    { x: -24, z: -54, r: 17, h: 15.0, far: true, snow: true },
+    { x: 0, z: -58, r: 19, h: 16.5, far: true, snow: true },
+    { x: 25, z: -53, r: 16, h: 14.5, far: true, snow: true },
+    { x: 47, z: -44, r: 15, h: 12.0, far: true, snow: true },
+    { x: -34, z: -38, r: 12, h: 9.5, far: false, snow: false },
+    { x: -12, z: -42, r: 13, h: 10.5, far: false, snow: false },
+    { x: 14, z: -41, r: 13, h: 10.2, far: false, snow: false },
+    { x: 36, z: -36, r: 12, h: 9.2, far: false, snow: false },
+    { x: -50, z: -14, r: 14, h: 11.0, far: true, snow: false },
+    { x: 50, z: -12, r: 14, h: 11.0, far: true, snow: false },
   ];
 
   for (const p of peaks) {
@@ -161,13 +161,13 @@ function buildVillageClouds() {
   });
 
   const specs = [
-    { x: -30, y: 21, z: -26, s: 2.6, speed: 0.42 },
-    { x: -8, y: 23, z: -34, s: 3.1, speed: 0.35 },
-    { x: 18, y: 20, z: -28, s: 2.4, speed: 0.48 },
-    { x: 36, y: 24, z: -20, s: 2.9, speed: 0.38 },
-    { x: -22, y: 19, z: -12, s: 2.1, speed: 0.52 },
-    { x: 6, y: 22, z: -16, s: 2.5, speed: 0.44 },
-    { x: 28, y: 21, z: -6, s: 2.2, speed: 0.46 },
+    { x: -30, y: 12.8, z: -42, s: 2.3, speed: 0.42 },
+    { x: -10, y: 14.5, z: -48, s: 2.7, speed: 0.35 },
+    { x: 16, y: 13.2, z: -44, s: 2.2, speed: 0.48 },
+    { x: 36, y: 15.0, z: -40, s: 2.5, speed: 0.38 },
+    { x: -22, y: 11.8, z: -34, s: 1.9, speed: 0.52 },
+    { x: 5, y: 13.8, z: -38, s: 2.2, speed: 0.44 },
+    { x: 28, y: 12.6, z: -32, s: 2.0, speed: 0.46 },
   ];
 
   const items = specs.map((spec) => {
@@ -597,7 +597,7 @@ export function initWorld(canvas, profile) {
 
   const width = canvas.clientWidth || window.innerWidth || 800;
   const height = canvas.clientHeight || window.innerHeight || 600;
-  const camera = new THREE.PerspectiveCamera(46, width / height, 0.4, 165);
+  const camera = new THREE.PerspectiveCamera(VILLAGE_CAMERA_CONFIG.fovLandscape, width / height, 0.4, 165);
   renderer.setSize(width, height, false);
 
   // Warm golden-hour afternoon 3-light rig + compact 512px soft shadows for hero/NPC/houses

@@ -4,16 +4,17 @@
 const DEG2RAD = Math.PI / 180;
 
 export const VILLAGE_CAMERA_CONFIG = Object.freeze({
-  pitchDeg: 32, // Low third-person angle (~30-35 deg) so sky, clouds, and distant mountains are visible
-  defaultDistance: 11.8,
+  pitchDeg: 13.5, // Low third-person angle so top 15-25% shows sky, clouds, and distant mountains
+  pitchPortraitDeg: 15.5, // Slight portrait lift while keeping >=10% sky visible at 375x812
+  defaultDistance: 9.2,
   minZoom: 0.72,
   maxZoom: 1.55,
   zoomWheelStep: 0.08,
-  portraitPullback: 1.32,
-  fovLandscape: 46,
-  fovPortrait: 54,
-  lookY: 1.55,
-  lookAheadZ: -1.4,
+  portraitPullback: 1.28,
+  fovLandscape: 50,
+  fovPortrait: 58,
+  lookY: 2.05,
+  lookAheadZ: -2.0,
   lerpRate: 7.5,
 });
 
@@ -47,7 +48,9 @@ export function computeVillageCameraPose({
   const safeZoom = clampCameraZoom(zoom);
   const pullback = lerp(1, VILLAGE_CAMERA_CONFIG.portraitPullback, portraitBlend);
   const distance = Number((VILLAGE_CAMERA_CONFIG.defaultDistance * safeZoom * pullback).toFixed(3));
-  const pitchDeg = VILLAGE_CAMERA_CONFIG.pitchDeg;
+  const pitchDeg = Number(
+    lerp(VILLAGE_CAMERA_CONFIG.pitchDeg, VILLAGE_CAMERA_CONFIG.pitchPortraitDeg, portraitBlend).toFixed(2),
+  );
   const pitchRad = pitchDeg * DEG2RAD;
   const fov = Number(
     lerp(VILLAGE_CAMERA_CONFIG.fovLandscape, VILLAGE_CAMERA_CONFIG.fovPortrait, portraitBlend).toFixed(2),
@@ -72,6 +75,33 @@ export function computeVillageCameraPose({
     fov,
     pitchDeg,
     distance,
+  };
+}
+
+export function computeSkyFraction(pose, { obstacleHeight = 5.2, obstacleDistance = 22 } = {}) {
+  const dy = (pose?.position?.y ?? 4) - (pose?.lookAt?.y ?? 2);
+  const dz = Math.max(0.01, Math.abs((pose?.position?.z ?? 10) - (pose?.lookAt?.z ?? 0)));
+  const pitchRad = Math.atan2(dy, dz);
+  const pitchDeg = (pitchRad * 180) / Math.PI;
+  const fovDeg = Number.isFinite(pose?.fov) ? pose.fov : VILLAGE_CAMERA_CONFIG.fovLandscape;
+  const halfFovRad = (fovDeg * 0.5) * DEG2RAD;
+  const tanHalfFov = Math.max(0.001, Math.tan(halfFovRad));
+
+  const topRayElevationDeg = fovDeg * 0.5 - pitchDeg;
+  const horizonNdcY = Math.tan(pitchRad) / tanHalfFov;
+  const horizonSkyFraction = clamp01((1 - horizonNdcY) / 2);
+
+  const camY = pose?.position?.y ?? 4;
+  const obsElevRad = Math.max(0, Math.atan2(obstacleHeight - camY, Math.max(1, obstacleDistance)));
+  const obsAxisAngle = pitchRad + obsElevRad;
+  const obsNdcY = Math.tan(obsAxisAngle) / tanHalfFov;
+  const clearSkyFraction = clamp01((1 - obsNdcY) / 2);
+
+  return {
+    pitchDeg: Number(pitchDeg.toFixed(2)),
+    topRayElevationDeg: Number(topRayElevationDeg.toFixed(2)),
+    horizonSkyFraction: Number(horizonSkyFraction.toFixed(4)),
+    clearSkyFraction: Number(clearSkyFraction.toFixed(4)),
   };
 }
 
