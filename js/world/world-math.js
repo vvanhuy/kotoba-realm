@@ -266,3 +266,56 @@ export function sampleVillagerPatrol(index = 0, elapsedSec = 0, loop = VILLAGER_
 
   return { x, z, rotY, walkPhase };
 }
+
+// --- Task 5: Warm Sunlight, Small Soft Shadow Map, Bloom Halo Pulse & Auto-Downgrade ---
+
+export const VILLAGE_SHADOW_CONFIG = Object.freeze({
+  mapSize: 512,
+  bias: -0.0008,
+  radius: 3,
+  bounds: 19,
+  near: 2,
+  far: 48,
+});
+
+export function resolveAtmosphereProfile({ reducedMotion = false, lowFps = false } = {}) {
+  if (lowFps) {
+    return {
+      shadowsEnabled: false,
+      shadowMapSize: VILLAGE_SHADOW_CONFIG.mapSize,
+      bloomPulseEnabled: false,
+      motesEnabled: !reducedMotion,
+      motesCount: reducedMotion ? 0 : 30,
+    };
+  }
+  if (reducedMotion) {
+    return {
+      shadowsEnabled: true,
+      shadowMapSize: VILLAGE_SHADOW_CONFIG.mapSize,
+      bloomPulseEnabled: false,
+      motesEnabled: false,
+      motesCount: 0,
+    };
+  }
+  return {
+    shadowsEnabled: true,
+    shadowMapSize: VILLAGE_SHADOW_CONFIG.mapSize,
+    bloomPulseEnabled: true,
+    motesEnabled: true,
+    motesCount: 84,
+  };
+}
+
+export function sampleBloomHaloPulse(
+  elapsedSec = 0,
+  { baseScale = 1.4, baseOpacity = 0.55, reducedMotion = false, phase = 0 } = {},
+) {
+  if (reducedMotion || !Number.isFinite(elapsedSec)) {
+    return { scale: baseScale, opacity: baseOpacity };
+  }
+  const wave = Math.sin(elapsedSec * 2.4 + phase);
+  return {
+    scale: Number((baseScale * (1 + wave * 0.08)).toFixed(3)),
+    opacity: Number(Math.max(0.15, Math.min(0.95, baseOpacity + wave * 0.1)).toFixed(3)),
+  };
+}

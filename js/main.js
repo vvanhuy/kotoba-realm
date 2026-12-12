@@ -51,6 +51,7 @@ import {
 import { createRenderPauseState } from './three-d/arena-math.js';
 import {
   disposeWorld,
+  getVillagePerfStats,
   initWorld,
   isWorldPaused,
   onInteract,
@@ -58,6 +59,7 @@ import {
   pauseWorld,
   refreshWorldLabels,
   resumeWorld,
+  setVillageZoom,
   setWorldZoneTheme,
   updateWorldProfile,
 } from './world/scene.js';
@@ -1437,6 +1439,12 @@ function setupDebugHook() {
         },
       });
       return true;
+    },
+    getVillagePerf() {
+      return getVillagePerfStats();
+    },
+    setVillageZoom(zoom = 1) {
+      return setVillageZoom(zoom);
     },
   };
 }

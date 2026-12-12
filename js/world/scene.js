@@ -21,9 +21,12 @@ import {
 import { attachWorldInput } from './input.js';
 import {
   VILLAGE_CAMERA_CONFIG,
+  VILLAGE_SHADOW_CONFIG,
   clampCameraZoom,
   computeVillageCameraPose,
   hasNpcQuest,
+  resolveAtmosphereProfile,
+  sampleBloomHaloPulse,
   sampleVillageSlimeHop,
   stepCameraLerp,
 } from './world-math.js';
@@ -46,6 +49,16 @@ function prefersReducedMotion() {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
+}
+
+function applyShadowFlags(root, { cast = false, receive = false } = {}) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.userData?.isOutline) return;
+    if (obj.material && obj.material.visible === false) return;
+    if (cast) obj.castShadow = true;
+    if (receive) obj.receiveShadow = true;
+  });
 }
 
 function buildDistantMountains() {
@@ -475,6 +488,21 @@ function tick(rt, now) {
       posAttr.needsUpdate = true;
     }
     rt.env.updateLivingPlaza?.(rt.ambientElapsed, dt, { reducedMotion: false });
+    // Gentle additive bloom halo breathing on lanterns, fountain crystal, and gates
+    if (Array.isArray(rt.bloomHalos)) {
+      for (let i = 0; i < rt.bloomHalos.length; i += 1) {
+        const h = rt.bloomHalos[i];
+        if (!h?.sprite || !h.sprite.visible) continue;
+        const s = sampleBloomHaloPulse(rt.ambientElapsed, {
+          baseScale: h.baseScale,
+          baseOpacity: h.baseOpacity,
+          reducedMotion: false,
+          phase: i * 1.1,
+        });
+        h.sprite.scale.set(s.scale, s.scale, 1);
+        if (h.sprite.material) h.sprite.material.opacity = s.opacity;
+      }
+    }
     // NPCs breathe, wave & turn toward hero when nearby; strolling villagers walk around plaza
     for (const npc of rt.npcs) {
       npc.update?.(dt, rt.ambientElapsed, rt.player.group.position, { reducedMotion: false });
@@ -554,8 +582,12 @@ export function initWorld(canvas, profile) {
     return null;
   }
 
+  const reducedMotion = prefersReducedMotion();
+  const atmo = resolveAtmosphereProfile({ reducedMotion, lowFps: false });
+
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.enabled = atmo.shadowsEnabled;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -568,15 +600,25 @@ export function initWorld(canvas, profile) {
   const camera = new THREE.PerspectiveCamera(46, width / height, 0.4, 165);
   renderer.setSize(width, height, false);
 
-  // Genshin-inspired warm afternoon 3-light rig (matching arena warmth, no shadow maps)
-  const hemi = new THREE.HemisphereLight(0xfff5e4, 0x4c7c4e, 0.96);
-  const sun = new THREE.DirectionalLight(0xffe1b0, 1.25);
-  sun.position.set(14, 16, 9);
-  const fill = new THREE.DirectionalLight(0xfff7eb, 0.58);
+  // Warm golden-hour afternoon 3-light rig + compact 512px soft shadows for hero/NPC/houses
+  const hemi = new THREE.HemisphereLight(0xfff1d6, 0x4c7c4e, 0.94);
+  const sun = new THREE.DirectionalLight(0xffd9a0, 1.32);
+  sun.position.set(15, 13, 10);
+  sun.castShadow = atmo.shadowsEnabled;
+  sun.shadow.mapSize.set(VILLAGE_SHADOW_CONFIG.mapSize, VILLAGE_SHADOW_CONFIG.mapSize);
+  sun.shadow.bias = VILLAGE_SHADOW_CONFIG.bias;
+  sun.shadow.radius = VILLAGE_SHADOW_CONFIG.radius;
+  const sb = VILLAGE_SHADOW_CONFIG.bounds;
+  sun.shadow.camera.left = -sb;
+  sun.shadow.camera.right = sb;
+  sun.shadow.camera.top = sb;
+  sun.shadow.camera.bottom = -sb;
+  sun.shadow.camera.near = VILLAGE_SHADOW_CONFIG.near;
+  sun.shadow.camera.far = VILLAGE_SHADOW_CONFIG.far;
+  const fill = new THREE.DirectionalLight(0xfff7eb, 0.56);
   fill.position.set(4, 8, 16);
   scene.add(hemi, sun, fill);
 
-  const reducedMotion = prefersReducedMotion();
   const skyDome = buildVillageSkyDome();
   scene.add(skyDome.mesh);
 
@@ -584,7 +626,7 @@ export function initWorld(canvas, profile) {
   scene.add(mountains.group);
 
   const clouds = buildVillageClouds();
-  const motes = reducedMotion ? null : buildVillageMotes(VILLAGE_MOTE_COUNT);
+  const motes = atmo.motesEnabled ? buildVillageMotes(atmo.motesCount) : null;
   // Start hidden during the 20-frame baseline FPS probe (visible immediately if reduced-motion for static clouds)
   clouds.group.visible = reducedMotion;
   scene.add(clouds.group);
@@ -595,10 +637,19 @@ export function initWorld(canvas, profile) {
 
   const env = createVillageEnvironment();
   scene.add(env.group);
+  // Receive soft shadows on ground/plaza/roads; cast shadows selectively on hero, NPCs, houses & stalls
+  applyShadowFlags(env.ground, { receive: true });
+  applyShadowFlags(env.plaza, { receive: true });
+  applyShadowFlags(env.northRoad, { receive: true });
+  applyShadowFlags(env.eastRoad, { receive: true });
+  for (const caster of env.shadowCasters || []) {
+    applyShadowFlags(caster, { cast: true, receive: true });
+  }
 
   const player = createPlayerActor(profile, { buildWeaponFn: buildHeroWeapon });
   player.group.position.set(0, 0, 3.6);
   player.group.rotation.y = Math.PI;
+  applyShadowFlags(player.group, { cast: true });
   scene.add(player.group);
 
   // Mount preloaded hero.vrm immediately if ready, or hot-swap once preload finishes (fallback: chibi stays visible)
@@ -618,10 +669,12 @@ export function initWorld(canvas, profile) {
 
   const npcs = createVillageNpcs();
   for (const npc of npcs) {
+    applyShadowFlags(npc.group, { cast: true });
     scene.add(npc.group);
   }
 
   const strollers = createStrollingVillagers();
+  applyShadowFlags(strollers.group, { cast: true });
   scene.add(strollers.group);
 
   const monsters = createMonsterSpawns();
@@ -640,12 +693,20 @@ export function initWorld(canvas, profile) {
     scene.add(sp.group);
   }
 
+  const bloomHalos = [
+    ...(env.bloomHalos || []),
+    ...(bossGate.bloomHalo ? [bossGate.bloomHalo] : []),
+    ...(dailyGate.bloomHalo ? [dailyGate.bloomHalo] : []),
+  ];
+
   const rt = {
     canvas,
     renderer,
     scene,
     camera,
+    sunLight: sun,
     fillLight: fill,
+    bloomHalos,
     maxPixelRatio: 1.5,
     env,
     skyDome,
@@ -776,9 +837,11 @@ export function initWorld(canvas, profile) {
     onLowFps(report) {
       rt.maxPixelRatio = 1.0;
       rt.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rt.maxPixelRatio));
+      if (rt.sunLight) rt.sunLight.castShadow = false;
+      rt.renderer.shadowMap.enabled = false;
       if (rt.fillLight) rt.fillLight.visible = false;
       if (rt.motes) {
-        rt.motes.activeCount = Math.floor(rt.motes.totalCount * 0.4);
+        rt.motes.activeCount = Math.floor(rt.motes.totalCount * 0.35);
         rt.motes.geo.setDrawRange(0, rt.motes.activeCount);
       }
       if (rt.clouds) rt.clouds.group.visible = false;
@@ -790,7 +853,7 @@ export function initWorld(canvas, profile) {
         }
       }
       console.log(
-        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> pixelRatio<=1.0, fillLight=off, wildlife=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
+        `perf ${report.label}: lowFps=${report.avgFps.toFixed(1)} (<50) -> shadows=off, pixelRatio<=1.0, fillLight=off, wildlife=off, strollers=off, motes=${rt.motes ? rt.motes.activeCount : 0}`,
       );
     },
   });
@@ -913,6 +976,30 @@ export function onInteract(cb) {
   return () => {
     interactListeners.delete(cb);
   };
+}
+
+export function getVillagePerfStats() {
+  if (!runtime || runtime.disposed) return null;
+  return {
+    lastReport: runtime.perfMeter?.lastReport || null,
+    drawCalls: runtime.renderer?.info?.render?.calls ?? 0,
+    triangles: runtime.renderer?.info?.render?.triangles ?? 0,
+    shadowsEnabled: Boolean(runtime.renderer?.shadowMap?.enabled),
+    heroVrmActive: Boolean(runtime.player?.hasVrm?.()),
+    cameraZoom: runtime.cameraZoom,
+    motesActive: runtime.motes ? runtime.motes.activeCount : 0,
+    ambientEnabled: Boolean(runtime.ambientEnabled),
+  };
+}
+
+export function setVillageZoom(zoom) {
+  if (!runtime || runtime.disposed) return null;
+  runtime.cameraZoom = clampCameraZoom(zoom);
+  syncCamera(runtime, true);
+  if (!runtime.paused) {
+    runtime.renderer.render(runtime.scene, runtime.camera);
+  }
+  return runtime.cameraZoom;
 }
 
 export function onSignHover(cb) {

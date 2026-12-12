@@ -391,6 +391,11 @@ export function createPlayerActor(profile, { buildWeaponFn = null } = {}) {
     }
     vrm.scene.position.set(0, 0, 0);
     vrm.scene.rotation.set(0, 0, 0);
+    vrm.scene.traverse((obj) => {
+      if (obj.isMesh && !obj.userData?.isOutline) {
+        obj.castShadow = true;
+      }
+    });
     if (vrm.scene.parent !== vrmHost) {
       vrmHost.add(vrm.scene);
     }
@@ -1035,13 +1040,17 @@ export function createBossGate() {
   const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(1.48, 24), portalDiscMat);
   portalDisc.position.set(0, 2.15, 0);
 
+  const gateBloom = createSoftGlowSprite('rgba(167, 139, 250, 0.72)', 3.6, 0.45);
+  gateBloom.sprite.position.set(0, 2.25, 0.15);
+  gateBloom.sprite.visible = false;
+
   const hitbox = new THREE.Mesh(
     new THREE.BoxGeometry(5.2, 4.6, 1.8),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hitbox.position.set(0, 2.3, 0);
 
-  group.add(leftPillar, rightPillar, lintel, crest, portalRing, portalDisc, hitbox);
+  group.add(leftPillar, rightPillar, lintel, crest, portalRing, portalDisc, gateBloom.sprite, hitbox);
 
   let nameplateSprite = null;
   let nameplateTex = null;
@@ -1054,10 +1063,12 @@ export function createBossGate() {
       portalRingMat.color.set('#a78bfa');
       portalDiscMat.color.set(0x7c3aed);
       portalDiscMat.opacity = 0.62;
+      gateBloom.sprite.visible = true;
     } else {
       portalRingMat.color.set('#64748b');
       portalDiscMat.color.set(0x334155);
       portalDiscMat.opacity = 0.32;
+      gateBloom.sprite.visible = false;
     }
 
     if (nameplateSprite) {
@@ -1081,6 +1092,7 @@ export function createBossGate() {
     id: 'boss1',
     group,
     position,
+    bloomHalo: { sprite: gateBloom.sprite, baseScale: 3.6, baseOpacity: 0.45 },
     setUnlocked,
     refreshLabel: () => setUnlocked(lastUnlocked),
   };
@@ -1120,13 +1132,16 @@ export function createDailyGate() {
   );
   disc.position.set(0, 1.68, 0);
 
+  const dailyBloom = createSoftGlowSprite('rgba(46, 196, 182, 0.72)', 2.75, 0.48);
+  dailyBloom.sprite.position.set(0, 1.75, 0.14);
+
   const hitbox = new THREE.Mesh(
     new THREE.BoxGeometry(3.8, 3.6, 1.4),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hitbox.position.set(0, 1.8, 0);
 
-  group.add(leftPillar, rightPillar, arch, ring, disc, hitbox);
+  group.add(leftPillar, rightPillar, arch, ring, disc, dailyBloom.sprite, hitbox);
 
   let nameplateSprite = null;
   let nameplateTex = null;
@@ -1148,6 +1163,7 @@ export function createDailyGate() {
     id: 'daily_dungeon',
     group,
     position,
+    bloomHalo: { sprite: dailyBloom.sprite, baseScale: 2.75, baseOpacity: 0.48 },
     refreshLabel,
   };
 }
@@ -1970,6 +1986,10 @@ export function createVillageEnvironment() {
   return {
     group,
     ground,
+    plaza,
+    northRoad,
+    eastRoad,
+    shadowCasters: [guildHall, mentorHouse, stallWest, stallEast, fountain],
     colliders,
     tapMarker,
     tapMarkerMat,
