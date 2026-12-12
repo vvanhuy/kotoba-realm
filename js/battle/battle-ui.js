@@ -24,7 +24,7 @@ import { toast } from '../core/ui.js';
 import { renderChibiSvg } from '../screens/title.js';
 import { createArena } from '../three-d/arena.js';
 import { ARENA_FX_CONFIG, buildTurnSequence } from '../three-d/arena-math.js';
-import { answer, createBattle } from './engine.js';
+import { answer, computeMonsterMaxHp, createBattle } from './engine.js';
 import { TOPIC_META, runeDamageMultiplier } from './runes.js';
 import { pickAdaptiveCard } from './srs.js';
 import { createTutorialState, markTutorialSeen, resolveTutorialMode } from './tutorial.js';
@@ -311,7 +311,11 @@ export function openBattle(monsterId, profile, options = {}) {
   const allCards = Array.isArray(customPool) && customPool.length > 0 ? customPool : loadCards(workingProfile.id);
   const officialCards = Array.isArray(customPool) && customPool.length > 0 ? customPool : loadCards();
 
-  let battleState = createBattle(monster, 100);
+  const battleMaxHp = computeMonsterMaxHp({
+    targetTurns: monster.targetTurns || (monster.isBoss ? 10 : 5),
+    playerLevel: startLevel,
+  });
+  let battleState = createBattle({ ...monster, maxHp: battleMaxHp }, 100);
   let totalGainedXp = 0;
   let didLevelUp = false;
   let didRankUp = false;

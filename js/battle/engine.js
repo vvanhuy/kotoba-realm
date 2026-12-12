@@ -10,13 +10,42 @@ const HEAL_AMOUNT = 15;
 const DEFAULT_PLAYER_MAX_HP = 100;
 
 /**
- * Pure HP balancer: derives monster maxHp from target number of normal correct answers
- * and average damage per hit, rounded to the nearest multiple of 5 (min 20).
+ * Maps player level to the typical Leitner box of active words (1..5),
+ * used to derive monster HP directly from real engine damageFor().
  */
-export function computeMonsterMaxHp({ targetTurns = 5, avgDamage = 26 } = {}) {
+export function expectedBoxForPlayerLevel(playerLevel = 1) {
+  const lv = Math.max(1, Math.floor(Number(playerLevel) || 1));
+  if (lv <= 2) return 1;
+  if (lv <= 4) return 2;
+  if (lv <= 7) return 3;
+  if (lv <= 10) return 4;
+  return 5;
+}
+
+/**
+ * Pure HP balancer: derives monster maxHp from target number of normal correct answers
+ * using real engine damageFor() for the player's level (rounded to a multiple of 5, min 20).
+ */
+export function computeMonsterMaxHp({ targetTurns = 5, playerLevel = 1, box = null } = {}) {
   const turns = Math.max(1, Number(targetTurns) || 5);
-  const avg = Math.max(5, Number(avgDamage) || 26);
-  const raw = Math.round((turns * avg) / 5) * 5;
+  const resolvedBox =
+    box !== null && box !== undefined
+      ? Math.min(5, Math.max(1, Math.floor(Number(box) || 1)))
+      : expectedBoxForPlayerLevel(playerLevel);
+  const realNormalDmg = damageFor({
+    box: resolvedBox,
+    streak: 0,
+    weakness: 1,
+    fast: false,
+    maxHp: 9999,
+  });
+  // For 5-turn targets (e.g. Slime), pad +0.55 normal hits so BOTH unstreaked normal hits
+  // (ceil(HP/dmg) = 6) and consecutive streaked hits (combo 1+1+1.5+2 = 5.5 < 5.55 -> 5 hits)
+  // land cleanly in the 5-6 question target window across every player level.
+  const raw =
+    turns <= 5
+      ? Math.ceil((turns * realNormalDmg + realNormalDmg * 0.55) / 5) * 5
+      : Math.round((turns * realNormalDmg) / 5) * 5;
   return Math.max(20, raw);
 }
 

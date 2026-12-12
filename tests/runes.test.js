@@ -12,7 +12,13 @@ import {
   runeDamageMultiplier,
   getUnlockedRunes,
 } from '../js/battle/runes.js';
-import { answer, computeMonsterMaxHp, createBattle, damageFor } from '../js/battle/engine.js';
+import {
+  answer,
+  computeMonsterMaxHp,
+  createBattle,
+  damageFor,
+  expectedBoxForPlayerLevel,
+} from '../js/battle/engine.js';
 import { MONSTERS } from '../data/monsters.js';
 import { WORDS } from '../data/words.js';
 
@@ -111,49 +117,59 @@ test('monsters have distinct weakTopic and topic weakness deals 1.5x damage + eq
   assert.ok(runeAndWeakRes.events.includes('rune'));
 });
 
-test('computeMonsterMaxHp balances battle length: Slime takes 5-6 normal hits and crit stays clearly stronger', () => {
-  assert.equal(computeMonsterMaxHp({ targetTurns: 5, avgDamage: 26 }), 130);
-  assert.equal(computeMonsterMaxHp({ targetTurns: 10, avgDamage: 30 }), 300);
+test('computeMonsterMaxHp derives HP from real engine damageFor across player levels (5-6 hits for Slime, ~10 for Boss)', () => {
+  // Verify Lv.1 Slime HP is derived from REAL engine damageFor (no assumed avgDamage constant)
+  const lv1Box = expectedBoxForPlayerLevel(1);
+  const lv1NormalDmg = damageFor({ box: lv1Box, streak: 0, weakness: 1, fast: false, maxHp: 9999 });
+  assert.equal(lv1NormalDmg, 15);
+  assert.equal(MONSTERS.slime.maxHp, computeMonsterMaxHp({ targetTurns: 5, playerLevel: 1 }));
 
-  // Simulate normal consecutive box=1 hits (no crit, no weakness) against real MONSTERS.slime
-  let state = createBattle(MONSTERS.slime, 100);
-  let turnsBox1 = 0;
-  while (state.status === 'ongoing' && turnsBox1 < 20) {
-    const res = answer(state, {
-      correct: true,
-      box: 1,
-      questionType: 'meaning',
-      cardTopic: 'feelings',
-      elapsedMs: 5500,
-      limitMs: 8000,
-    });
-    state = res.state;
-    turnsBox1 += 1;
-  }
-  assert.ok(
-    turnsBox1 >= 5 && turnsBox1 <= 6,
-    `Expected Slime to take 5-6 normal box=1 hits, got ${turnsBox1} (maxHp=${MONSTERS.slime.maxHp})`,
-  );
+  // Test across multiple player levels: both unstreaked normal hits (damageFor) AND streaked hits (answer) take 5-6 turns
+  for (const playerLevel of [1, 3, 5, 8]) {
+    const box = expectedBoxForPlayerLevel(playerLevel);
+    const hp = computeMonsterMaxHp({ targetTurns: 5, playerLevel });
+    const realNormalDmg = damageFor({ box, streak: 0, weakness: 1, fast: false, maxHp: hp });
 
-  // Simulate box=2 normal consecutive hits -> also 5-6 hits
-  let state2 = createBattle(MONSTERS.slime, 100);
-  let turnsBox2 = 0;
-  while (state2.status === 'ongoing' && turnsBox2 < 20) {
-    const res = answer(state2, {
-      correct: true,
-      box: 2,
-      questionType: 'meaning',
-      cardTopic: 'feelings',
-      elapsedMs: 5500,
-      limitMs: 8000,
-    });
-    state2 = res.state;
-    turnsBox2 += 1;
+    // Unstreaked normal hits (e.g. learner occasionally misses, resetting streak)
+    const noStreakTurns = Math.ceil(hp / realNormalDmg);
+    assert.ok(
+      noStreakTurns >= 5 && noStreakTurns <= 6,
+      `Lv.${playerLevel} (box ${box}, dmg ${realNormalDmg}, hp ${hp}): expected 5-6 unstreaked turns, got ${noStreakTurns}`,
+    );
+
+    // Consecutive streaked normal hits (no crit, no weakness) through real answer()
+    let state = createBattle({ ...MONSTERS.slime, maxHp: hp }, 100);
+    let streakedTurns = 0;
+    while (state.status === 'ongoing' && streakedTurns < 20) {
+      const res = answer(state, {
+        correct: true,
+        box,
+        questionType: 'meaning',
+        cardTopic: 'feelings',
+        elapsedMs: 5500,
+        limitMs: 8000,
+      });
+      state = res.state;
+      streakedTurns += 1;
+    }
+    assert.ok(
+      streakedTurns >= 5 && streakedTurns <= 6,
+      `Lv.${playerLevel} (box ${box}, hp ${hp}): expected 5-6 streaked turns, got ${streakedTurns}`,
+    );
   }
-  assert.ok(
-    turnsBox2 >= 5 && turnsBox2 <= 6,
-    `Expected Slime to take 5-6 normal box=2 hits, got ${turnsBox2}`,
-  );
+
+  // Boss targetTurns=10 scales from real engine normal damage (~10 unstreaked hits)
+  for (const playerLevel of [1, 3, 8]) {
+    const box = expectedBoxForPlayerLevel(playerLevel);
+    const bossHp = computeMonsterMaxHp({ targetTurns: 10, playerLevel });
+    const realNormalDmg = damageFor({ box, streak: 0, weakness: 1, fast: false, maxHp: bossHp });
+    const bossTurns = Math.ceil(bossHp / realNormalDmg);
+    assert.equal(
+      bossTurns,
+      10,
+      `Lv.${playerLevel} Boss (hp ${bossHp}, dmg ${realNormalDmg}) should take 10 unstreaked normal hits`,
+    );
+  }
 
   // Crit clearly exceeds normal hit
   const norm = damageFor({ box: 1, streak: 0, weakness: 1, fast: false, maxHp: MONSTERS.slime.maxHp });
