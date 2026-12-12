@@ -2591,19 +2591,31 @@
     left: 50%;
     transform: translateX(-50%);
     align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
     max-width: 96%;
     z-index: 11;
   }
 
   .battle-overlay.is-3d-active .stage-turn-pill {
-    font-size: 14px;
-    padding: 3px 10px;
+    font-size: 13px;
+    padding: 3px 9px;
+  }
+
+  .battle-overlay.is-3d-active .stage-daily-banner {
+    font-size: 12px;
+    padding: 2px 9px;
   }
 
   .battle-overlay.is-3d-active .stage-phase-pill,
   .battle-overlay.is-3d-active .stage-weakness-pill {
-    font-size: 14px;
-    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 2px 7px;
+    white-space: normal;
+    max-width: 100%;
+    text-align: left;
+    overflow-wrap: break-word;
   }
 
   /* Enemy card + phase/weakness pills stacked top-left so phase badge sits directly under enemy HP */
@@ -2768,8 +2780,17 @@
   }
 
   .battle-result-card.kr-dq-panel {
-    padding: 16px 14px;
+    padding: 16px 12px;
     max-width: 100%;
+  }
+
+  .battle-result-actions {
+    flex-wrap: wrap;
+  }
+
+  .battle-result-actions > button {
+    white-space: normal;
+    line-height: 1.25;
   }
 
   .battle-result-reviewed-title,
@@ -2778,7 +2799,8 @@
   .battle-result-xp-sub,
   .result-stat-label,
   .battle-result-keyhint {
-    font-size: 14px;
+    font-size: 13px;
+    overflow-wrap: break-word;
   }
 
   .battle-narration-line {
@@ -3061,16 +3083,19 @@
 .skill-btn-name-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   min-width: 0;
 }
 
 .skill-btn-name {
   font-family: var(--font-serif);
-  font-size: 1.12rem;
+  font-size: 1.06rem;
   font-weight: 800;
   color: var(--text);
-  white-space: nowrap;
+  line-height: 1.22;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .battle-skill-btn.is-power .skill-btn-name {
@@ -3197,22 +3222,28 @@
 
   .battle-skill-btn {
     min-height: 54px;
-    padding: 8px 8px;
+    padding: 7px 7px;
     gap: 5px;
+    align-items: flex-start;
   }
 
   .skill-btn-name {
-    font-size: 16px;
+    font-size: 0.9rem;
+    line-height: 1.18;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   .skill-btn-desc {
-    font-size: 14px;
+    font-size: 0.74rem;
     white-space: normal;
-    line-height: 1.2;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.22;
   }
 
   .skill-weak-badge {
-    font-size: 14px;
+    font-size: 0.68rem;
   }
 
   .battle-spell-form {

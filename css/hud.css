@@ -406,3 +406,50 @@
   font-size: 0.9rem;
   line-height: 1.5;
 }
+
+@media (max-width: 480px) {
+  .hud-bar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+
+  .hud-player-card {
+    max-width: calc(100vw - 158px);
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .hud-avatar {
+    width: 34px;
+    height: 34px;
+  }
+
+  .hud-name {
+    font-size: 0.84rem;
+  }
+
+  .hud-meter-track {
+    min-width: 36px;
+  }
+
+  .hud-actions {
+    max-width: 136px;
+    gap: 4px;
+  }
+
+  .hud-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 7px;
+    font-size: 1rem;
+  }
+
+  .hud-ai-pill {
+    font-size: 0.7rem;
+    padding: 3px 8px;
+    max-width: 142px;
+    text-align: right;
+  }
+}
